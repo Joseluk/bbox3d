@@ -265,3 +265,13 @@ test "a vertex lets pass the normals that lean to none of its edges, and no othe
     // Without edges every normal passes.
     assert made(Mesh.from_grid(4, 4, 1.0, 0, false)).is_in_vertex_ring(Vec3.ONE, 0, 0, Vec3.AXIS_X, tolerance)
 }
+
+test "meshes that are different have different hashes" {
+    // From `test_hash.c`. No two of these are alike.
+    let hashes: Vec<u64> = []
+    for x in 2..11u32 { for z in 2..11u32 { hashes.push(made(Mesh.from_grid(x, z, 1.0, 1, false)).hash) } }
+    for radial in 3..13u32 { for tubular in 3..13u32 { hashes.push(made(Mesh.from_torus(radial, tubular, 1.0, 0.25)).hash) } }
+    hashes.sort_unstable()
+    assert hashes.len() == 181 && hashes[0] != 0
+    for i in 1..hashes.len() { assert hashes[i] != hashes[i - 1] }
+}

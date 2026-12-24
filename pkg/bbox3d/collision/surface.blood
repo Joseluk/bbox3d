@@ -72,8 +72,7 @@ impl TriangleSurface for MeshSurface {
 @derive(Copy)
 pub struct Toucher {
     pub kind: ToucherKind
-    /// Which one, if it is a hull, and else any. It is not in `ToucherKind` so that there always is one: the compiler can read what is behind it
-    /// before it knows what kind this is.
+    /// Which one, if it is a hull, and else any, like `Solids.no_hull`. It is here and not in `ToucherKind`, so that there always is one.
     pub hull: view Hull
 }
 
