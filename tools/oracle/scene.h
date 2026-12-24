@@ -18,6 +18,7 @@
 //   hull BODY HULL KEYS                            another
 //   destroy BODY
 //   destroy-shape SHAPE UPDATE-MASS
+//   sensor-events SHAPE 0|1
 //   gravity X Y Z
 //   sleeping 0|1                                   for the whole world, as is the next one
 //   hit-threshold SPEED

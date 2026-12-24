@@ -24,6 +24,7 @@
 #define b3CreateHullShape Record_CreateHullShape
 #define b3DestroyBody Record_DestroyBody
 #define b3DestroyShape Record_DestroyShape
+#define b3Shape_EnableSensorEvents Record_EnableSensorEvents
 #define b3Body_SetTransform Record_SetTransform
 #define b3Body_SetTargetTransform Record_SetTargetTransform
 #define b3Body_SetLinearVelocity Record_SetLinearVelocity

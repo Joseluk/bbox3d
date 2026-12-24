@@ -30,6 +30,7 @@ pub enum Command {
     Hull { body: u64, hull: u64, def: u64 },
     Destroy { body: u64 },
     DestroyShape { shape: u64, update_mass: bool },
+    SensorEvents { shape: u64, on: bool },
     Gravity { v: bbox3d.Vec3 },
     Sleeping { on: bool },
     HitThreshold { speed: f32 },
@@ -207,6 +208,8 @@ priv fn shape_def(text: str, mut w: Words) -> bbox3d.ShapeDef fails { BadScene }
             "group" => d.filter.group_index = signed(text, mut w)?
             "contact-events" => d.enable_contact_events = flag(text, mut w)?
             "hit-events" => d.enable_hit_events = flag(text, mut w)?
+            "sensor" => d.is_sensor = flag(text, mut w)?
+            "sensor-events" => d.enable_sensor_events = flag(text, mut w)?
             "make-contacts" => d.invoke_contact_creation = flag(text, mut w)?
             "update-mass" => d.update_body_mass = flag(text, mut w)?
             "speculative" => d.enable_speculative_contact = flag(text, mut w)?
@@ -324,6 +327,11 @@ priv fn command(name: str, text: str, mut w: Words) -> Command fails { BadScene 
             let dt = float(text, mut w)?
             let sub_steps = signed(text, mut w)?
             return .Step { dt, sub_steps }
+        }
+        "sensor-events" => {
+            let shape = whole(text, mut w)?
+            let on = flag(text, mut w)?
+            return .SensorEvents { shape, on }
         }
         "destroy-shape" => {
             let shape = whole(text, mut w)?

@@ -34,6 +34,8 @@ void CreateShower( b3WorldId world, Random* r );
 // random_world.c
 void CreateRandomWorld( b3WorldId world, Random* r );
 void StepRandomWorld( b3WorldId world, Random* r, int step );
+// The same with sensors on every type of body, and with some that are fast.
+void CreateSensorWorld( b3WorldId world, Random* r );
 
 // own.c, for the others too.
 b3BodyId AddGround( b3WorldId world, float halfWidth );

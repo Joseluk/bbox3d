@@ -59,6 +59,8 @@ const Key g_shapeKeys[] = {
 	SHAPE( "group", 'i', 1, filter.groupIndex ),
 	SHAPE( "contact-events", 'b', 1, enableContactEvents ),
 	SHAPE( "hit-events", 'b', 1, enableHitEvents ),
+	SHAPE( "sensor", 'b', 1, isSensor ),
+	SHAPE( "sensor-events", 'b', 1, enableSensorEvents ),
 	SHAPE( "make-contacts", 'b', 1, invokeContactCreation ),
 	SHAPE( "update-mass", 'b', 1, updateBodyMass ),
 	SHAPE( "speculative", 'b', 1, enableSpeculativeContact ),

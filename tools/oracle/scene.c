@@ -1,5 +1,6 @@
 #include "scene.h"
 
+#include "sensors.h"
 #include "stream.h"
 
 #include <stdlib.h>
@@ -9,7 +10,7 @@ typedef enum Op
 {
 	opBody, opSphere, opCapsule, opHull, opDestroy, opDestroyShape, opGravity, opSleeping, opHitThreshold, opMove, opTarget,
 	opVelocity, opSpin, opForce, opTorque, opImpulse, opCenterImpulse, opAngularImpulse, opAwake, opEnable, opType, opRay,
-	opOverlap, opCast, opStep, opCount,
+	opOverlap, opCast, opSensorEvents, opStep, opCount,
 } Op;
 
 // How many of each kind of number a command has: first whole ones, then floats, then whole ones again.
@@ -42,6 +43,7 @@ static const struct
 	[opRay] = { "ray", 0, 6 },
 	[opOverlap] = { "overlap", 0, 6 },
 	[opCast] = { "cast", 0, 7 },
+	[opSensorEvents] = { "sensor-events", 2 },
 	[opStep] = { "step", 0, 1, 1 },
 };
 
@@ -497,7 +499,7 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 		const float* f = c->f;
 		b3Vec3 v = { f[0], f[1], f[2] };
 		b3Vec3 u = { f[3], f[4], f[5] };
-		b3BodyId body = bodies[c->op == opDestroyShape || c->n[0] >= s->bodyCount ? 0 : c->n[0]];
+		b3BodyId body = bodies[c->op == opDestroyShape || c->op == opSensorEvents || c->n[0] >= s->bodyCount ? 0 : c->n[0]];
 		switch ( c->op )
 		{
 			case opBody:
@@ -517,6 +519,9 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 				break;
 			case opDestroyShape:
 				b3DestroyShape( shapes[c->n[0]], c->n[1] != 0 );
+				break;
+			case opSensorEvents:
+				b3Shape_EnableSensorEvents( shapes[c->n[0]], c->n[1] != 0 );
 				break;
 			case opGravity:
 				b3World_SetGravity( world, v );
@@ -599,6 +604,7 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 				if ( w != NULL )
 				{
 					PutStep( w, world, bodies, bodyCount, step == 0 );
+					PutSensors( w, world, shapes, shapeCount );
 					BeginInput( w, step + 1 );
 				}
 				step += 1;

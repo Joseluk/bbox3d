@@ -14,6 +14,7 @@ typedef struct Live
 
 static Live s_live[MOST];
 static int s_count;
+static bool s_sensors;
 
 static bool Chance( Random* r, uint32_t one, uint32_t of )
 {
@@ -64,12 +65,17 @@ static void AddBody( b3WorldId world, Random* r )
 		{
 			shape.filter.groupIndex = (int)RandomBelow( r, 5 ) - 2;
 		}
+		if ( s_sensors )
+		{
+			shape.isSensor = Chance( r, 1, 4 );
+			shape.enableSensorEvents = Chance( r, 7, 8 );
+		}
 		AddAnyShape( id, r, &shape, RandomRange( r, 0.15f, 0.7f ) );
 	}
 	s_live[s_count++] = (Live){ id, def.type, def.isEnabled };
 }
 
-void CreateRandomWorld( b3WorldId world, Random* r )
+static void CreateWorld( b3WorldId world, Random* r )
 {
 	s_count = 0;
 	b3BodyId ground = AddGround( world, 20.0f );
@@ -88,6 +94,33 @@ void CreateRandomWorld( b3WorldId world, Random* r )
 	for ( int i = 0; i < count; ++i )
 	{
 		AddBody( world, r );
+	}
+}
+
+void CreateRandomWorld( b3WorldId world, Random* r )
+{
+	s_sensors = false;
+	CreateWorld( world, r );
+}
+
+void CreateSensorWorld( b3WorldId world, Random* r )
+{
+	s_sensors = true;
+	CreateWorld( world, r );
+	// Some that stay where they are: a large one, and thin ones that the fast go through.
+	b3BodyDef bodyDef = b3DefaultBodyDef();
+	bodyDef.position = (b3Pos){ 0.0f, 2.0f, 0.0f };
+	b3BodyId body = b3CreateBody( world, &bodyDef );
+	b3ShapeDef def = b3DefaultShapeDef();
+	def.isSensor = true;
+	def.enableSensorEvents = true;
+	b3BoxHull large = b3MakeBoxHull( 1.5f, 1.0f, 1.5f );
+	b3CreateHullShape( body, &def, &large.base );
+	for ( int i = 0; i < 3; ++i )
+	{
+		b3Transform transform = { RandomVec3In( r, -1.5f, 1.5f ), RandomRotation( r ) };
+		b3BoxHull thin = b3MakeTransformedBoxHull( 0.02f, 2.0f, 2.0f, transform );
+		b3CreateHullShape( body, &def, &thin.base );
 	}
 }
 
@@ -130,8 +163,28 @@ static void Ask( b3WorldId world, Random* r )
 	}
 }
 
+// What only a world with sensors has.
+static void ActOnSensors( Random* r )
+{
+	b3BodyId id = s_live[RandomBelow( r, (uint32_t)s_count )].id;
+	b3ShapeId shape;
+	if ( Chance( r, 1, 2 ) )
+	{
+		b3Body_SetLinearVelocity( id, RandomVec3In( r, -100.0f, 100.0f ) );
+	}
+	else if ( b3Body_GetShapes( id, &shape, 1 ) == 1 )
+	{
+		b3Shape_EnableSensorEvents( shape, Chance( r, 2, 3 ) );
+	}
+}
+
 static void Act( b3WorldId world, Random* r )
 {
+	if ( s_sensors && s_count > 0 && Chance( r, 1, 4 ) )
+	{
+		ActOnSensors( r );
+		return;
+	}
 	uint32_t what = RandomBelow( r, 24 );
 	if ( what < 4 )
 	{

@@ -68,6 +68,7 @@ priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldErr
         .Hull { body, hull, def } => p.shapes.push(p.world.create_hull(p.bodies[body], s.shapes[def], p.hulls[hull])?)
         .Destroy { body } => p.world.destroy_body(p.bodies[body])?
         .DestroyShape { shape, update_mass } => p.world.destroy_shape(p.shapes[shape], update_mass)?
+        .SensorEvents { shape, on } => p.world.enable_sensor_events(p.shapes[shape], on)?
         .Gravity { v } => p.world.set_gravity(v)?
         .Sleeping { on } => p.world.enable_sleeping(on)
         .HitThreshold { speed } => p.world.set_hit_event_threshold(speed)?

@@ -277,7 +277,7 @@ b3BodyId Record_CreateBody( b3WorldId world, const b3BodyDef* def )
 static b3ShapeDef ShapeDef( const b3ShapeDef* def )
 {
 	b3ShapeDef defaults = b3DefaultShapeDef();
-	if ( def->isSensor || def->materialCount > 0 || def->enableCustomFiltering || def->enablePreSolveEvents )
+	if ( def->materialCount > 0 || def->enableCustomFiltering || def->enablePreSolveEvents )
 	{
 		Fail( "a scene cannot say this of a shape" );
 	}
@@ -329,6 +329,12 @@ void Record_DestroyShape( b3ShapeId shape, bool updateBodyMass )
 {
 	fprintf( s_file, "destroy-shape %d %d\n", (int)(intptr_t)b3Shape_GetUserData( shape ) - 1, updateBodyMass );
 	b3DestroyShape( shape, updateBodyMass );
+}
+
+void Record_EnableSensorEvents( b3ShapeId shape, bool flag )
+{
+	fprintf( s_file, "sensor-events %d %d\n", (int)(intptr_t)b3Shape_GetUserData( shape ) - 1, flag );
+	b3Shape_EnableSensorEvents( shape, flag );
 }
 
 void Record_SetTransform( b3BodyId body, b3Pos position, b3Quat rotation )

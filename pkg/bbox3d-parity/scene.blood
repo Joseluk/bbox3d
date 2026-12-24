@@ -21,6 +21,7 @@ priv fn play(scene_path: str, path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio
         while p.step(scene)? {
             put_answers(mut w, p)
             put_step(mut w, p, step == 0)
+            put_sensors(mut w, p.world, p.shapes)
             step += 1
             w.input(step)
             if w.out.len() > 1 << 20 {

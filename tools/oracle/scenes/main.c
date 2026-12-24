@@ -69,6 +69,7 @@ static const SceneCode s_scenes[] = {
 	{ "bounces", 3, 300, NULL, CreateBounces },
 	{ "fast", 5, 120, NULL, CreateFast },
 	{ "random-world", 40, 300, NULL, CreateRandomWorld, StepRandomWorld },
+	{ "sensor-world", 40, 300, NULL, CreateSensorWorld, StepRandomWorld },
 	{ "overflow", 1, 200, NULL, CreateOverflowColorPile_ },
 	// The number that Box3D's own test of determinism expects.
 	{ "query-spawn", 1, 1000, NULL, CreateQuerySpawn_, NULL, AfterQuerySpawn, 0xF3AD9BA6 },
