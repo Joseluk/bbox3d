@@ -63,6 +63,16 @@ pub fn World.shape_materials(w: World, id: ShapeId) -> Vec<SurfaceMaterial> fail
     if w.shapes[shape].material_count > 1 { w.shape_materials[shape].clone() } else { [w.shapes[shape].material] }
 }
 
+/// How many materials a shape has. It has always one.
+pub fn World.shape_material_count(w: World, id: ShapeId) -> i32 fails { WorldError } { w.shapes[w.shape_index(id)?.to_u64()].material_count }
+
+/// One of the materials of a shape. It fails if there is none at that place.
+pub fn World.mesh_material(w: World, id: ShapeId, index: i32) -> SurfaceMaterial fails { WorldError } {
+    let shape = w.shape_index(id)?.to_u64()
+    if index < 0 || index >= w.shapes[shape].material_count { fail .InvalidInput }
+    if index == 0 { w.shapes[shape].material } else { w.shape_materials[shape][index.to_u64()] }
+}
+
 /// Changes one of the materials of a shape. It fails if there is none at that place.
 pub fn World.set_mesh_material(mut w: World, id: ShapeId, index: i32, material: SurfaceMaterial) fails { WorldError } {
     if !material.is_valid() { fail .InvalidInput }

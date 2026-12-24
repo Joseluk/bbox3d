@@ -137,9 +137,8 @@ priv fn act_on_meshes(mut m: MeshWorld, mut r: Random) fails { bbox3d.WorldError
         if made is .Some(mesh) { m.world.set_mesh(shape, mesh, scale)? }
         return
     }
-    let materials = m.world.shape_materials(shape)?
-    let index = r.below(materials.len().to_u32())
-    if what == 6 { m.world.set_mesh_material(shape, index.to_i32(), any_material(mut r))? } else { m.world.set_material(shape, materials[index.to_u64()])? }
+    let index = r.below(m.world.shape_material_count(shape)?.to_u32()).to_i32()
+    if what == 6 { m.world.set_mesh_material(shape, index, any_material(mut r))? } else { m.world.set_material(shape, m.world.mesh_material(shape, index)?)? }
 }
 
 priv fn put_world_cast(mut w: Writer, hit: bbox3d.RayHit) {
