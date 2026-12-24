@@ -6,7 +6,8 @@
 # The scenes are those of Box3D's own benchmarks that bbox3d can play, in their full size, and a shower of single bodies in place
 # of the rain of ragdolls. Both sides play the same file with the same calls (tools/oracle/scene.h), on one thread, and have to end
 # with the same bits. The first step is left out, as Box3D's benchmark does. Both are built as fast as their compilers can make
-# them, for x86-64-v3. They run by turns, RUNS times (5), and of each scene the fastest counts.
+# them, for x86-64-v3. For ours that is thin LTO: with full LTO it is slower. They run by turns, RUNS times (5), and of each
+# scene the fastest counts.
 #
 # With a SCENE or more, only those are played, in the small size that tools/parity.sh uses, and nothing is written to `site`:
 # to see that it all works.
@@ -28,7 +29,7 @@ case $(uname -s) in MINGW* | MSYS*) windows=1 out=$(cygpath -m "$out") box3d=$(c
 blood=$(command -v blood || command -v blood.exe)
 
 for which in scenes avx2; do sh tools/oracle/build.sh "$box3d" "$out" $which; done
-"$blood" build bbox3d_bench.main --opt 3 --lto full -o "$out/bbox3d-bench$exe" > "$out/build.txt" 2>&1 || { cat "$out/build.txt" >&2; exit 1; }
+"$blood" build bbox3d_bench.main --opt 3 --lto thin -o "$out/bbox3d-bench$exe" > "$out/build.txt" 2>&1 || { cat "$out/build.txt" >&2; exit 1; }
 
 rm -f "$out"/*.scene "$out"/theirs.*.tsv "$out"/ours.*.tsv
 write=$out/scenes
