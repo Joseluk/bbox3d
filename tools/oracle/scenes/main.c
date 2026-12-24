@@ -50,11 +50,33 @@ PLAIN( CreateWagonLedge )
 PLAIN( CreateWagonCurb )
 PLAIN( CreateTrees25 )
 PLAIN( CreateMeshDropBenchmark )
+PLAIN( CreateRain )
+PLAIN( CreateSpinner )
+PLAIN_STEP( StepRain )
 PLAIN_STEP( StepWagon )
 PLAIN_STEP( StepWagonCurb )
 PLAIN_STEP( StepJunkyard )
 PLAIN_STEP( StepSleep )
 PLAIN_STEP( StepLargeWorld )
+
+static FallingRagdollData s_ragdolls;
+
+static void CreateRagdolls( b3WorldId world, Random* r )
+{
+	(void)r;
+	s_ragdolls = CreateFallingRagdolls( world );
+}
+
+static bool AfterRagdolls( b3WorldId world )
+{
+	bool over = UpdateFallingRagdolls( world, &s_ragdolls );
+	// The number that Box3D's own test of determinism expects. It is only of the ragdolls.
+	if ( over && s_ragdolls.hash != 0xACFD7F3B )
+	{
+		Fail( "ragdolls ends with %08x, and Box3D says that it is acfd7f3b", s_ragdolls.hash );
+	}
+	return over;
+}
 
 static FallingHingeData s_hinges;
 
@@ -132,9 +154,13 @@ static const SceneCode s_scenes[] = {
 #endif
 	{ "trees", 1, STEPS( 200, 500 ), NULL, CreateTrees25_ },
 	{ "mesh-drop", 1, STEPS( 170, 170 ), NULL, CreateMeshDropBenchmark_ },
+	{ "rain", 1, STEPS( 400, 400 ), GetRainCapacity, CreateRain_, StepRain_ },
+	{ "spinner", 1, STEPS( 300, 800 ), GetSpinnerCapacity, CreateSpinner_ },
 #ifndef SCENES_LARGE
-	{ "mesh-world", 40, 300, NULL, CreateMeshWorld, StepRandomWorld },
+	{ "mesh-world", 40, 300, NULL, CreateMeshWorld, StepRandomWorld, RunsAway },
 	{ "mesh-fall", 1, 400, NULL, CreateMeshFall, NULL, AfterMeshFall },
+	// This ends when all sleep.
+	{ "ragdolls", 1, 1000, NULL, CreateRagdolls, NULL, AfterRagdolls },
 	{ "mesh-drops", 8, 300, NULL, CreateMeshDrops },
 	{ "mesh-mix", 4, 180, NULL, CreateMeshMix },
 	{ "ghosts", 90, 240, NULL, CreateGhosts, NULL, AfterGhosts },
