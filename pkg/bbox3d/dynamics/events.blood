@@ -49,7 +49,8 @@ pub trait StepHooks {
         max_f32(restitution_a, restitution_b)
     }
 
-    /// Whether two shapes can have a contact, if one of them asks for custom filtering.
+    /// Whether two shapes can have a contact, if one of them asks for custom filtering. For the new pairs of a step it is asked in the order of
+    /// the shapes. The answer must not depend on what was asked before.
     fn should_collide(mut self_: Self, shape_a: ShapeId, shape_b: ShapeId) -> bool { true }
 
     /// Whether a contact that touches is solved in this step, if one of its shapes asks for it.

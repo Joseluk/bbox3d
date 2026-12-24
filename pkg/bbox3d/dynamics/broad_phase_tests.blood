@@ -176,3 +176,55 @@ test "a body that was moving leaves the tree in order when it is destroyed" {
     w.step(DT, 4)?
     assert moved_nodes(w) == 0 && !w.broad_phase.trees[2].needs_rebuild()
 }
+
+/// Writes down what it is asked, and lets two of three pairs collide.
+priv struct Recorder { asked: Vec<u64> }
+impl StepHooks for Recorder {
+    fn should_collide(mut self_: Recorder, shape_a: ShapeId, shape_b: ShapeId) -> bool {
+        self_.asked.push(pair_key(shape_a.index1 - 1, shape_b.index1 - 1, 0))
+        (shape_a.index1 + shape_b.index1) % 3 != 0
+    }
+}
+
+/// Whether the box of a shape is marked as moved in its tree.
+priv fn is_shape_moved(w: World, shape: u64) -> bool {
+    let key = w.shapes[shape].proxy_key
+    let tree = tree_index(key)
+    let node = w.broad_phase.trees[tree].proxies[proxy_index(key).to_u64()].node
+    w.broad_phase.trees[tree].nodes[node.to_u64()].is_moved()
+}
+
+test "the user is asked once about each new pair, in the order of the shapes" {
+    let w = World.new(WorldDef {})?
+    let ground = w.create_body(BodyDef { position: Pos.new(0.0, -1.0, 0.0) })?
+    let _ = w.create_hull(ground, ShapeDef {}, Hull.from_box(20.0, 1.0, 20.0))?
+    for i in 0..60i32 {
+        let kind: BodyType = if i % 20 == 7 { .Kinematic } else { .Dynamic }
+        let at = Pos.new((i % 4).to_f32() * 0.9, 1.0 + (i / 16).to_f32() * 0.95, ((i / 4) % 4).to_f32() * 0.9)
+        let id = w.create_body(BodyDef { body_type: kind, position: at, linear_velocity: Vec3.new((i % 5).to_f32(), 0.0, (i % 3).to_f32()) })?
+        // Two shapes on each body, which never meet, and some that nobody is asked about.
+        let filter = Filter { category_bits: 1u64 << (i % 3).to_u32(), mask_bits: if i % 7 == 0 { 5 } else { DEFAULT_MASK_BITS } }
+        let _ = w.create_hull(id, ShapeDef { filter: filter, enable_custom_filtering: i % 4 != 0 }, Hull.from_cube(0.5))?
+        let _ = w.create_sphere(id, ShapeDef { filter: filter, enable_custom_filtering: i % 4 == 0 }, Sphere { radius: 0.55 })?
+    }
+    let hooks = Recorder { asked: [] }
+    let count: u64 = 0
+    for _step in 0..40 {
+        let wanted: Vec<u64> = []
+        for i in 0..w.shapes.len() {
+            for j in i + 1..w.shapes.len() {
+                let a = w.shapes[i]
+                let b = w.shapes[j]
+                let key = pair_key(i.to_i32(), j.to_i32(), 0)
+                if (a.flags | b.flags) & SHAPE_CUSTOM_FILTERING == 0 || w.broad_phase.pairs.contains(key) { continue }
+                if a.body == b.body || !a.filter.should_collide(b.filter) || !should_bodies_collide(w, a.body, b.body) { continue }
+                if w.fat_aabbs[i].overlaps(w.fat_aabbs[j]) && (is_shape_moved(w, i) || is_shape_moved(w, j)) { wanted.push(key) }
+            }
+        }
+        hooks.asked.clear()
+        w.step_with(mut hooks, 1.0 / 60.0, 4)?
+        assert hooks.asked == wanted
+        count += wanted.len()
+    }
+    assert count > 1000
+}

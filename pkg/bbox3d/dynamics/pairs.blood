@@ -15,7 +15,7 @@ priv struct Candidate { a: i32 = 0, b: i32 = 0 }
 
 /// What finding pairs needs, kept between steps.
 pub struct PairBuffers {
-    /// The new pairs, to be sorted: the order of contacts does not depend on how the trees are made.
+    /// The new pairs, to be sorted: the order of contacts, and of what the user is asked, does not depend on how the trees are made.
     priv keys: Vec<u64> = []
     /// What is still to be looked at, and before it what was.
     priv meetings: Vec<Meeting> = []
@@ -33,13 +33,13 @@ pub fn update_pairs<H: StepHooks>(mut w: World, mut hooks: H) {
     found.keys.clear()
     grow_to(mut found.candidates, CANDIDATES, Candidate {})
     grow_to(mut found.meetings, 2 * SIBLINGS, Meeting {})
-    for other in 0..2u64 { collide_trees(w, mut hooks, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[other].nodes) }
-    collide_with_itself(w, mut hooks, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[2].node_end().to_u64())
+    for other in 0..2u64 { collide_trees(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[other].nodes) }
+    collide_with_itself(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[2].node_end().to_u64())
     w.broad_phase.trees[0].clear_moved()
     found.keys.sort_unstable()
     for key in found.keys {
         let (a, b, child) = pair_of_key(key)
-        create_contact(mut w, a, b, child)
+        if is_allowed(w, mut hooks, a, b) { create_contact(mut w, a, b, child) }
     }
     std.mem.swap(mut found, mut w.step.pairs)
     let _ = w.broad_phase.trees[2].rebuild(false)
@@ -47,7 +47,7 @@ pub fn update_pairs<H: StepHooks>(mut w: World, mut hooks: H) {
 }
 
 /// Every two nodes that are together in a box, against each other. No pair is found twice, for two shapes are apart in only one place.
-priv fn collide_with_itself<H: StepHooks>(w: World, mut hooks: H, mut found: PairBuffers, nodes: [TreeNode], end: u64) {
+priv fn collide_with_itself(w: World, mut found: PairBuffers, nodes: [TreeNode], end: u64) {
     let count: u64 = 0
     let pair: u64 = 2
     while pair < end {
@@ -58,7 +58,7 @@ priv fn collide_with_itself<H: StepHooks>(w: World, mut hooks: H, mut found: Pai
         count = count + (if hit { 1u64 } else { 0 }) * (if moved { 1 } else { 0 })
         pair = pair + 2
         if count == SIBLINGS || pair >= end {
-            collide_nodes(w, mut hooks, mut found, nodes, nodes, count)
+            collide_nodes(w, mut found, nodes, nodes, count)
             count = 0
         }
     }
@@ -68,22 +68,20 @@ priv fn collide_with_itself<H: StepHooks>(w: World, mut hooks: H, mut found: Pai
 priv const SIBLINGS: u64 = 32
 
 /// Finds the pairs of a shape in one tree with a shape in another.
-priv fn collide_trees<H: StepHooks>(w: World, mut hooks: H, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode]) {
+priv fn collide_trees(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode]) {
     found.meetings[0] = Meeting { a: 1, b: 1 }
-    collide_nodes(w, mut hooks, mut found, nodes_a, nodes_b, 1)
+    collide_nodes(w, mut found, nodes_a, nodes_b, 1)
 }
 
 /// Goes through the first meetings, and all that is inside.
-priv fn collide_nodes<H: StepHooks>(
-    w: World, mut hooks: H, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64,
-) {
+priv fn collide_nodes(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64) {
     let next: u64 = 0
     let count = start
     while next < count {
         let (left, end, candidates) = meet_nodes(mut found.meetings, mut found.candidates, nodes_a, nodes_b, next, count)
         next = left
         count = end
-        look_up_candidates(w, mut hooks, mut found, candidates)
+        look_up_candidates(w, mut found, candidates)
         if count + 4 > found.meetings.len() { grow_to(mut found.meetings, count + 4, Meeting {}) }
     }
 }
@@ -147,21 +145,26 @@ priv const OF_B: [u32; 4] = [0, 0x0808, 0x8080, 0x8888]
 @inline(always)
 priv fn inside_or_itself(node: TreeNode, itself: u32) -> u32 { if node.is_leaf() { itself } else { 2 * node.index().to_u32() + 3 } }
 
-/// Keeps the candidates that need a contact and have none.
-priv fn look_up_candidates<H: StepHooks>(w: World, mut hooks: H, mut found: PairBuffers, count: u64) {
+/// Keeps the candidates that may have a contact and have none.
+priv fn look_up_candidates(w: World, mut found: PairBuffers, count: u64) {
     for candidate in found.candidates[0..count] {
         let key = pair_key(candidate.a, candidate.b, 0)
         if w.broad_phase.pairs.contains(key) { continue }
         let (a, b, _child) = pair_of_key(key)
-        if should_make_pair(w, mut hooks, a, b) { found.keys.push(key) }
+        if may_collide(w, a, b) { found.keys.push(key) }
     }
 }
 
-/// Whether two shapes whose boxes overlap can have a contact. What is asked does not depend on where they are.
-priv fn should_make_pair<H: StepHooks>(w: World, mut hooks: H, a: i32, b: i32) -> bool {
+/// Whether two shapes whose boxes overlap can have a contact, before the user is asked. It does not depend on where they are.
+priv fn may_collide(w: World, a: i32, b: i32) -> bool {
     let shape_a = w.shapes[a.to_u64()]
     let shape_b = w.shapes[b.to_u64()]
-    if shape_a.body == shape_b.body || !shape_a.filter.should_collide(shape_b.filter) || !should_bodies_collide(w, shape_a.body, shape_b.body) { return false }
-    if (shape_a.flags | shape_b.flags) & SHAPE_CUSTOM_FILTERING == 0 { return true }
+    shape_a.body != shape_b.body && shape_a.filter.should_collide(shape_b.filter) && should_bodies_collide(w, shape_a.body, shape_b.body)
+}
+
+/// What the user says about two shapes, if one of them wants the user to be asked.
+@inline
+priv fn is_allowed<H: StepHooks>(w: World, mut hooks: H, a: i32, b: i32) -> bool {
+    if (w.shapes[a.to_u64()].flags | w.shapes[b.to_u64()].flags) & SHAPE_CUSTOM_FILTERING == 0 { return true }
     hooks.should_collide(w.shape_id(a), w.shape_id(b))
 }
