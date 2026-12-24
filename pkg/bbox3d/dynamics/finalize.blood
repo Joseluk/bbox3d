@@ -12,30 +12,113 @@ pub fn finalize_bodies<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes) {
     let n = w.sets[awake].sims.len()
     grow_to(mut w.body_events, n, BodyMoveEvent {})
     w.body_events.truncate(n)
-    for i in 0..n { finalize_body(mut w, mut hooks, t, i) }
+    for i in 0..(n + 7) / 8 {
+        let start = 8 * i
+        let end = std.num.min(start + 8, n)
+        let places = new_places(w.sets[awake].states[start..end], w.sets[awake].sims[start..end])
+        for k in start..end { finalize_body(mut w, mut hooks, t, k, places[k - start]) }
+    }
 }
 
-priv fn finalize_body<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes, i: u64) {
+/// Where a body is after a step, and how fast it was.
+@derive(Copy)
+priv struct NewPlace {
+    center: Pos = Pos {},
+    transform: WorldTransform = WorldTransform {},
+    /// The speed of the farthest point.
+    max_velocity: f32 = 0.0,
+    /// How far that point went. Counts how far the body was pushed out of others.
+    max_delta: f32 = 0.0,
+    inv_inertia_world: Matrix3 = Matrix3 {},
+}
+
+/// Computes the new places of up to eight bodies at once.
+priv fn new_places(states: [BodyState], sims: [BodySim]) -> [NewPlace; 8] {
+    let zero = splat_x8(0.0)
+    let velocities: [simd<f32, 8>; 8] = [zero; 8]
+    let deltas: [simd<f32, 8>; 8] = [zero; 8]
+    let places: [simd<f32, 8>; 8] = [zero; 8]
+    let extents: [simd<f32, 8>; 8] = [zero; 8]
+    let inertias: [simd<f32, 8>; 8] = [zero; 8]
+    let inertia_zz: [f32; 8] = [0.0; 8]
+    let count = std.num.min(std.num.min(states.len, sims.len), 8)
+    for i in 0..count {
+        let sim = sims[i]
+        let q = sim.transform.q
+        let m = sim.inv_inertia_local
+        velocities[i] = states[i].velocity
+        deltas[i] = states[i].delta
+        places[i] = std.simd.f32x8.from_array([q.v.x, q.v.y, q.v.z, q.s, sim.center.x, sim.center.y, sim.center.z, 0.0])
+        extents[i] = std.simd.f32x8.from_array([
+            sim.max_extent.x, sim.max_extent.y, sim.max_extent.z, 0.0, sim.local_center.x, sim.local_center.y, sim.local_center.z, 0.0,
+        ])
+        inertias[i] = std.simd.f32x8.from_array([m.cx.x, m.cx.y, m.cx.z, m.cy.x, m.cy.y, m.cy.z, m.cz.x, m.cz.y])
+        inertia_zz[i] = m.cz.z
+    }
+    let v = transpose_x8(velocities)
+    let d = transpose_x8(deltas)
+    let p = transpose_x8(places)
+    let e = transpose_x8(extents)
+    let m = transpose_x8(inertias)
+    let old_q = Quatx8 { v: Vec3x8 { x: p[0], y: p[1], z: p[2] }, s: p[3] }
+    let delta = Vec3x8 { x: d[0], y: d[1], z: d[2] }
+    let turn = Quatx8 { v: Vec3x8 { x: d[4], y: d[5], z: d[6] }, s: d[7] }
+    let extent = Vec3x8 { x: e[0], y: e[1], z: e[2] }
+    let local_center = Vec3x8 { x: e[4], y: e[5], z: e[6] }
+    let inv_inertia_local = Matrix3x8 {
+        cx: Vec3x8 { x: m[0], y: m[1], z: m[2] }, cy: Vec3x8 { x: m[3], y: m[4], z: m[5] },
+        cz: Vec3x8 { x: m[6], y: m[7], z: std.simd.f32x8.from_array(inertia_zz) },
+    }
+
+    let center = Vec3x8 { x: p[4], y: p[5], z: p[6] }.add(delta)
+    let q = turn.mul(old_q).normalize()
+    let origin = center.add(q.rotate(local_center).neg())
+    let turning = reach_x8(old_q.inv_rotate(Vec3x8 { x: v[4], y: v[5], z: v[6] }), extent)
+    let max_velocity = length_x8(Vec3x8 { x: v[0], y: v[1], z: v[2] }) + turning
+    let max_delta = length_x8(delta) + splat_x8(2.0) * reach_x8(old_q.inv_rotate(turn.v), extent)
+    let rotation = Matrix3x8.from_quat(q)
+    let inertia = rotation.mul(inv_inertia_local).mul(rotation.transpose())
+
+    let a = transpose_x8([center.x, center.y, center.z, max_velocity, origin.x, origin.y, origin.z, max_delta])
+    let b = transpose_x8([q.v.x, q.v.y, q.v.z, q.s, zero, zero, zero, zero])
+    let c = transpose_x8([inertia.cx.x, inertia.cx.y, inertia.cx.z, inertia.cy.x, inertia.cy.y, inertia.cy.z, inertia.cz.x, inertia.cz.y])
+    let out: [NewPlace; 8] = [NewPlace {}; 8]
+    for i in 0..count {
+        let a: [f32; 8] = std.simd.f32x8.to_array(a[i])
+        let b: [f32; 8] = std.simd.f32x8.to_array(b[i])
+        let c: [f32; 8] = std.simd.f32x8.to_array(c[i])
+        out[i] = NewPlace {
+            center: Pos.new(a[0], a[1], a[2]),
+            transform: WorldTransform { p: Pos.new(a[4], a[5], a[6]), q: Quat.new(b[0], b[1], b[2], b[3]) },
+            max_velocity: a[3], max_delta: a[7],
+            inv_inertia_world: Matrix3 { cx: Vec3.new(c[0], c[1], c[2]), cy: Vec3.new(c[3], c[4], c[5]), cz: Vec3.new(c[6], c[7], inertia.cz.z.lane(i)) },
+        }
+    }
+    out
+}
+
+@inline(always)
+priv fn length_x8(a: Vec3x8) -> simd<f32, 8> { std.simd.f32x8.sqrt(a.dot(a)) }
+
+/// How far a turn by `a` moves what is `extent` from the center along each axis, at most.
+@inline(always)
+priv fn reach_x8(a: Vec3x8, extent: Vec3x8) -> simd<f32, 8> {
+    let b = Vec3x8 { x: std.simd.f32x8.abs(a.x), y: std.simd.f32x8.abs(a.y), z: std.simd.f32x8.abs(a.z) }
+    length_x8(Vec3x8 { x: b.y * extent.z + b.z * extent.y, y: b.z * extent.x + b.x * extent.z, z: b.x * extent.y + b.y * extent.x })
+}
+
+priv fn finalize_body<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes, i: u64, place: NewPlace) {
     let awake = AWAKE_SET.to_u64()
-    let state = w.sets[awake].states[i]
     let sim = w.sets[awake].sims[i]
     let at = sim.body.to_u64()
-    let v = state.linear_velocity()
-    let old_q = sim.transform.q
-    let local_omega = old_q.inv_rotate(state.angular_velocity())
-    let local_turn = old_q.inv_rotate(state.delta_rotation().v)
-
-    let center = sim.center.offset(state.delta_position())
-    let q = state.delta_rotation().mul(old_q).normalize()
-    let transform = WorldTransform { p: center.offset(q.rotate(sim.local_center).neg()), q: q }
-
-    // The speed of the farthest point. For sleep, how far it was pushed out of others counts too, though less.
-    let max_velocity = v.length() + local_omega.abs().modified_cross(sim.max_extent).length()
-    let max_delta = state.delta_position().length() + 2.0 * local_turn.abs().modified_cross(sim.max_extent).length()
+    let center = place.center
+    let transform = place.transform
+    let max_velocity = place.max_velocity
+    let max_delta = place.max_delta
+    // For sleep, how far it was pushed counts too, though less.
     let sleep_velocity = max_f32(max_velocity, 0.5 * t.inv_dt * max_delta)
 
-    let rotation = Matrix3.from_quat(q)
-    let state_flags = state.flags()
+    let state_flags = w.sets[awake].states[i].flags()
     w.sets[awake].states[i].set_deltas(Vec3.ZERO, Quat.IDENTITY, state_flags & ~BODY_TRANSIENT)
     w.bodies[at].move_index = i.to_i32()
     w.bodies[at].sleep_velocity = sleep_velocity
@@ -61,13 +144,15 @@ priv fn finalize_body<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes, i:
     if is_fast {
         w.sets[awake].sims[i].flags = flags | BODY_IS_FAST
         if flags & BODY_IS_BULLET != 0 { w.step.bullets.push(i.to_i32()) } else { solve_continuous(mut w, mut hooks, i, t.dt) }
-        rotation = Matrix3.from_quat(w.sets[awake].sims[i].transform.q)
+        // It may have been stopped before it got there.
+        let rotation = Matrix3.from_quat(w.sets[awake].sims[i].transform.q)
+        w.sets[awake].sims[i].inv_inertia_world = rotation.mul(sim.inv_inertia_local).mul(rotation.transpose())
     } else {
         w.sets[awake].sims[i].flags = flags
         w.sets[awake].sims[i].center0 = center
-        w.sets[awake].sims[i].rotation0 = q
+        w.sets[awake].sims[i].rotation0 = transform.q
+        w.sets[awake].sims[i].inv_inertia_world = place.inv_inertia_world
     }
-    w.sets[awake].sims[i].inv_inertia_world = rotation.mul(sim.inv_inertia_local).mul(rotation.transpose())
 
     // One body that moves keeps its whole island awake.
     let island = body.island.to_u64()

@@ -61,16 +61,6 @@ priv fn perp_x8(a: Vec3x8) -> Vec3x8 {
     p.scale(s)
 }
 
-/// `m * a` with the sums in the order of `Matrix3.mul_vec`.
-@inline(always)
-priv fn mul_full_x8(cx: Vec3x8, cy: Vec3x8, cz: Vec3x8, a: Vec3x8) -> Vec3x8 {
-    Vec3x8 {
-        x: cx.x * a.x + cy.x * a.y + cz.x * a.z,
-        y: cx.y * a.x + cy.y * a.y + cz.y * a.z,
-        z: cx.z * a.x + cy.z * a.y + cz.z * a.z,
-    }
-}
-
 /// One vector from each lane.
 @inline(always)
 priv fn gather_vec3(v: [Vec3; 8]) -> Vec3x8 {
@@ -238,12 +228,13 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     c.friction_impulse_x = warm * friction_impulse.dot(tangent1)
     c.friction_impulse_y = warm * friction_impulse.dot(tangent2)
 
-    let turned_a: [Vec3x8; 3] = [Vec3x8.zero(); 3]
-    let turned_b: [Vec3x8; 3] = [Vec3x8.zero(); 3]
+    let none = Vec3x8.zero()
+    let turned_a = Matrix3x8 { cx: none, cy: none, cz: none }
+    let turned_b = turned_a
     let dc = Vec3x8.zero()
     if any_recycled {
-        turned_a = [gather_vec3(turned_ax), gather_vec3(turned_ay), gather_vec3(turned_az)]
-        turned_b = [gather_vec3(turned_bx), gather_vec3(turned_by), gather_vec3(turned_bz)]
+        turned_a = Matrix3x8 { cx: gather_vec3(turned_ax), cy: gather_vec3(turned_ay), cz: gather_vec3(turned_az) }
+        turned_b = Matrix3x8 { cx: gather_vec3(turned_bx), cy: gather_vec3(turned_by), cz: gather_vec3(turned_bz) }
         dc = gather_vec3(centers)
     }
 
@@ -270,8 +261,8 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
 
         if any_recycled {
             // The same as `update_recycled_manifolds`, to the bit.
-            let q_a = mul_full_x8(turned_a[0], turned_a[1], turned_a[2], r_a)
-            let q_b = mul_full_x8(turned_b[0], turned_b[1], turned_b[2], r_b)
+            let q_a = turned_a.mul_vec(r_a)
+            let q_b = turned_b.mul_vec(r_b)
             let dp = dc.add(q_b.sub(q_a))
             let now = std.simd.f32x8.from_array(base_separations) + dp.dot(normal)
             separation = blend_x8(separation, now, recycled_mask)
