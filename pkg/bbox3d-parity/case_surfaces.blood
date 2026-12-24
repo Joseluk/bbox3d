@@ -1,0 +1,263 @@
+/// A whole mesh next to a hull or a sphere, and worlds of meshes: the same as `tools/oracle/cases/surfaces.c`.
+namespace bbox3d_parity
+
+priv fn place_on_mesh(mut r: Random, mesh: bbox3d.Mesh, scale: bbox3d.Vec3, shape: Shape) -> bbox3d.Transform {
+    let t = mesh.triangles[r.below(mesh.triangle_count().to_u32()).to_u64()].corners
+    let a = scale.mul(mesh.vertices[t[0].to_u64()])
+    let b = scale.mul(mesh.vertices[t[1].to_u64()])
+    let c = scale.mul(mesh.vertices[t[2].to_u64()])
+    let place = r.below(4)
+    let u = if place == 0 { 0.0 } else { r.unit() }
+    let v = if place <= 1 { 0.0 } else { r.unit() }
+    let on = a.add(b.sub(a).scale(u * (1.0 - v)).add(c.sub(a).scale(v)))
+    let up = bbox3d.normal_from_points(a, b, c)
+    if scale.x * scale.y * scale.z < 0.0 { up = up.neg() }
+    let q = random_turn(mut r)
+    let cloud = shape_cloud(shape)
+    let lowest = bbox3d.point_support(cloud.0, q.inv_rotate(up.neg()))
+    let depth = r.below(8)
+    let gap = if depth == 0 { 0.0 } else if depth == 1 { -r.range(0.0, 0.5) } else { r.range(-0.03, 0.03) }
+    let point = q.rotate(cloud.0[lowest])
+    bbox3d.Transform { p: on.mul_add(cloud.1 + gap, up).sub(point), q: q }
+}
+
+priv fn case_surface(mut w: Writer, mut r: Random) {
+    let made = random_mesh(mut r)
+    let scale = random_scale(mut r)
+    let kind = if r.below(4) == 0 { ShapeKind.Sphere } else { ShapeKind.Hull }
+    let shape = random_shape(mut r, kind)
+    let .Some(mesh) = move made else { return }
+    for _ in 0..4 {
+        let xf = place_on_mesh(mut r, mesh, scale, shape)
+        let speculative = r.below(4) != 0
+        let ghosts = r.below(3) != 0
+        let capacity: u32 = if r.below(6) == 0 { r.below(10) } else { 8 }
+        let options = bbox3d.SurfaceOptions { speculative: speculative, handle_ghosts: ghosts, capacity: capacity }
+        let manifolds = match shape {
+            .Hull(h) => bbox3d.collide_mesh_and_hull(mesh, scale, h, xf, options)
+            .Sphere(s) => bbox3d.collide_mesh_and_sphere(mesh, scale, s, xf, options)
+            .Capsule(c) => bbox3d.collide_mesh_and_capsule(mesh, scale, c, xf, options)
+        }
+        w.begin("surface")
+        w.i32("kind", if kind == .Hull { 2 } else { 0 })
+        w.transform("at", xf)
+        w.bool("speculative", speculative)
+        w.bool("ghosts", ghosts)
+        w.i32("manifolds", manifolds.len().to_i32())
+        w.end()
+        for m in manifolds { put_surface_manifold(mut w, m) }
+    }
+}
+
+priv struct MeshWorld {
+    world: bbox3d.World
+    bodies: Vec<bbox3d.BodyId> = []
+    shapes: Vec<bbox3d.ShapeId> = []
+    /// Of those that were made as one.
+    meshes: Vec<bbox3d.Mesh> = []
+    scales: Vec<bbox3d.Vec3> = []
+}
+
+priv fn any_material(mut r: Random) -> bbox3d.SurfaceMaterial {
+    let m = bbox3d.SurfaceMaterial {}
+    m.friction = r.range(0.0, 1.0)
+    m.restitution = if r.below(3) == 0 { r.range(0.0, 1.0) } else { 0.0 }
+    m.rolling_resistance = if r.below(3) == 0 { r.range(0.0, 0.5) } else { 0.0 }
+    m.user_material_id = r.below(100).to_u64()
+    if r.below(4) == 0 { m.tangent_velocity = r.vec3_in(-1.0, 1.0) }
+    m
+}
+
+priv fn add_mesh_body(mut m: MeshWorld, mut r: Random) fails { bbox3d.WorldError } {
+    let def = bbox3d.BodyDef {}
+    let kind = r.below(6)
+    def.body_type = if kind == 0 { bbox3d.BodyType.Kinematic } else if kind == 1 { bbox3d.BodyType.Dynamic } else { bbox3d.BodyType.Static }
+    def.position = bbox3d.Pos.from_vec3(r.vec3_in(-1.0, 1.0))
+    def.rotation = random_turn(mut r)
+    if kind == 0 { def.angular_velocity = r.vec3_in(-1.0, 1.0) }
+    def.gravity_scale = 0.0
+    let shape = bbox3d.ShapeDef {}
+    for _ in 0..r.below(5) { shape.materials.push(any_material(mut r)) }
+    shape.material = any_material(mut r)
+    shape.is_sensor = r.below(8) == 0
+    shape.enable_sensor_events = shape.is_sensor
+    shape.enable_hit_events = r.below(2) == 0
+    shape.invoke_contact_creation = r.below(2) == 0
+    let made = random_mesh(mut r)
+    let scale = random_scale(mut r)
+    let .Some(mesh) = move made else { return }
+    let body = m.world.create_body(def)?
+    m.bodies.push(body)
+    m.shapes.push(m.world.create_mesh(body, shape, mesh, scale)?)
+    m.meshes.push(mesh)
+    m.scales.push(scale)
+}
+
+priv fn add_touching(mut m: MeshWorld, mut r: Random) fails { bbox3d.WorldError } {
+    let which = r.below(m.meshes.len().to_u32()).to_u64()
+    let kind = random_kind(mut r)
+    let shape = random_shape(mut r, kind)
+    let local = place_on_mesh(mut r, m.meshes[which], m.scales[which], shape)
+    let t = m.world.body_transform(m.bodies[which])?
+    let xf = (bbox3d.Transform { p: t.p.to_vec3(), q: t.q }).mul(local)
+    let def = bbox3d.BodyDef { body_type: .Dynamic, position: bbox3d.Pos.from_vec3(xf.p), rotation: xf.q.normalize() }
+    let speed: f32 = if r.below(4) == 0 { 60.0 } else { 1.0 }
+    def.linear_velocity = r.vec3_in(-speed, speed)
+    def.angular_velocity = r.vec3_in(-1.0, 1.0)
+    def.is_bullet = r.below(4) == 0
+    def.enable_contact_recycling = r.below(4) != 0
+    let shape_def = bbox3d.ShapeDef { material: any_material(mut r) }
+    shape_def.enable_hit_events = r.below(2) == 0
+    shape_def.enable_sensor_events = r.below(2) == 0
+    shape_def.enable_speculative_contact = r.below(4) != 0
+    let body = m.world.create_body(def)?
+    m.bodies.push(body)
+    m.shapes.push(create_shape(mut m.world, body, shape_def, shape)?)
+}
+
+priv fn act_on_meshes(mut m: MeshWorld, mut r: Random) fails { bbox3d.WorldError } {
+    let which = r.below(m.bodies.len().to_u32()).to_u64()
+    let body = m.bodies[which]
+    let shape = m.shapes[which]
+    let what = r.below(8)
+    match what {
+        0 => return m.world.set_linear_velocity(body, r.vec3_in(-5.0, 5.0))?
+        1 => {
+            let p = r.vec3_in(-1.0, 1.0)
+            return m.world.set_transform(body, bbox3d.Pos.from_vec3(p), random_turn(mut r))?
+        }
+        2 => return m.world.set_awake(body, r.below(2) == 0)?
+        3 => return m.world.set_friction(shape, r.range(0.0, 1.0))?
+        _ => ()
+    }
+    if which >= m.meshes.len() { return }
+    if what < 6 {
+        let made = random_mesh(mut r)
+        let scale = random_scale(mut r)
+        if made is .Some(mesh) { m.world.set_mesh(shape, mesh, scale)? }
+        return
+    }
+    let materials = m.world.shape_materials(shape)?
+    let index = r.below(materials.len().to_u32())
+    if what == 6 { m.world.set_mesh_material(shape, index.to_i32(), any_material(mut r))? } else { m.world.set_material(shape, materials[index.to_u64()])? }
+}
+
+priv fn put_world_cast(mut w: Writer, hit: bbox3d.RayHit) {
+    w.begin("cast")
+    w.i32("shape", hit.shape.index1)
+    w.vec3("point", hit.point.to_vec3())
+    w.vec3("normal", hit.normal)
+    w.f32("fraction", hit.fraction)
+    w.u64("material", hit.user_material_id)
+    w.i32("triangle", hit.triangle_index)
+    w.end()
+}
+
+priv fn ask_meshes(mut w: Writer, mut r: Random, m: MeshWorld) fails { bbox3d.WorldError } {
+    let filter = bbox3d.QueryFilter {}
+    let start = r.vec3_in(-4.0, 4.0)
+    let from = bbox3d.Pos.from_vec3(start)
+    let along = r.vec3_in(-1.0, 1.0).sub(start)
+    let _ = m.world.cast_ray(from, along.scale(2.0), filter, { hit =>
+        put_world_cast(mut w, hit)
+        hit.fraction
+    })?
+    let radius = r.range(0.0, 0.5)
+    let points = [bbox3d.Vec3.ZERO, r.vec3_in(-0.5, 0.5)]
+    let _ = m.world.cast_shape(from, bbox3d.ShapeProxy.new(points, radius), along, filter, { hit =>
+        put_world_cast(mut w, hit)
+        hit.fraction
+    })?
+    let near = r.vec3_in(-1.5, 1.5)
+    let _ = m.world.overlap_shape(bbox3d.Pos.from_vec3(near), bbox3d.ShapeProxy.new(points, radius), filter, { shape =>
+        w.begin("overlap")
+        w.i32("shape", shape.index1)
+        w.end()
+        true
+    })?
+    let mover = bbox3d.Capsule { center1: points[0], center2: points[1], radius: radius + 0.05 }
+    m.world.collide_mover(bbox3d.Pos.from_vec3(near), mover, filter, { shape, planes =>
+        for p in planes {
+            w.begin("plane")
+            w.i32("shape", shape.index1)
+            w.vec3("normal", p.plane.normal)
+            w.f32("offset", p.plane.offset)
+            w.vec3("point", p.point)
+            w.i32("triangle", p.triangle_index)
+            w.i32("material", p.material_index)
+            w.end()
+        }
+        true
+    })?
+    let fraction = m.world.cast_mover(from, mover, along, filter, { _shape => true })?
+    let body = m.bodies[r.below(m.bodies.len().to_u32()).to_u64()]
+    let (distance, closest) = m.world.closest_point_of_body(body, near)?
+    let found = m.world.cast_ray_at_body(body, from, along, filter, 1.0, m.world.body_transform(body)?)?
+    let hit = found ?? bbox3d.RayHit {}
+    w.begin("asked")
+    w.f32("mover", fraction)
+    w.f32("distance", distance)
+    w.vec3("closest", closest)
+    w.bool("hit", found is .Some(_))
+    w.f32("fraction", hit.fraction)
+    w.i32("triangle", hit.triangle_index)
+    w.u64("material", hit.user_material_id)
+    w.end()
+}
+
+priv fn put_mesh_world(mut w: Writer, m: MeshWorld, solved: bool) fails { bbox3d.WorldError } {
+    let c = m.world.counters()
+    // A step without contacts, or that solves nothing, leaves the counts of an earlier one.
+    let counted = solved && c.awake_contact_count > 0
+    w.begin("world")
+    w.i32("contacts", c.contact_count)
+    w.i32("recycled", c.recycled_contact_count)
+    w.i32("sat calls", if counted { c.sat_call_count } else { 0 })
+    w.i32("sat hits", if counted { c.sat_cache_hit_count } else { 0 })
+    w.i32("distance iterations", c.toi.distance.to_i32())
+    w.i32("root iterations", c.toi.root.to_i32())
+    w.end()
+    for i in 0..m.bodies.len() {
+        let t = m.world.body_transform(m.bodies[i])?
+        w.begin("body")
+        w.transform("transform", bbox3d.Transform { p: t.p.to_vec3(), q: t.q })
+        w.vec3("velocity", m.world.body_linear_velocity(m.bodies[i])?)
+        w.vec3("spin", m.world.body_angular_velocity(m.bodies[i])?)
+        w.bool("awake", m.world.is_body_awake(m.bodies[i])?)
+        w.f32("mass", m.world.body_mass(m.bodies[i])?)
+        w.aabb("box", m.world.shape_aabb(m.shapes[i])?)
+        w.end()
+    }
+    for e in m.world.contact_hit_events() {
+        w.begin("hit")
+        w.i32("shape a", e.shape_a.index1)
+        w.i32("shape b", e.shape_b.index1)
+        w.vec3("point", e.point.to_vec3())
+        w.vec3("normal", e.normal)
+        w.f32("speed", e.approach_speed)
+        w.u64("material a", e.user_material_id_a)
+        w.u64("material b", e.user_material_id_b)
+        w.end()
+    }
+}
+
+priv fn mesh_bodies(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
+    let def = bbox3d.WorldDef { hit_event_threshold: 0.2, enable_restitution_propagation: r.below(2) == 0 }
+    let m = MeshWorld { world: bbox3d.World.new(def)? }
+    for _ in 0..1 + r.below(2) { add_mesh_body(mut m, mut r)? }
+    if m.bodies.is_empty() { return }
+    for _ in 0..1 + r.below(12) { add_touching(mut m, mut r)? }
+    for step in 0..8u64 {
+        if step > 2 && r.below(2) == 0 { act_on_meshes(mut m, mut r)? }
+        let solved = r.below(8) != 0
+        m.world.step(if solved { 1.0 / 60.0 } else { 0.0 }, 1 + r.below(4).to_i32())?
+        if m.world.find_fault() is .Some(fault) { w.wrong(fault) }
+        put_mesh_world(mut w, m, solved)?
+        put_manifolds(mut w, m.world, m.shapes, step)
+        ask_meshes(mut w, mut r, m)?
+    }
+}
+
+priv fn case_mesh_bodies(mut w: Writer, mut r: Random) {
+    try { mesh_bodies(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a call on the world was refused") }
+}

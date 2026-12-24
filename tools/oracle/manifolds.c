@@ -2,6 +2,35 @@
 
 #include <stdlib.h>
 
+void PutSurfaceManifold( Writer* w, const b3Manifold* m )
+{
+	Begin( w, "manifold" );
+	PutI32( w, "points", m->pointCount );
+	PutVec3( w, "normal", m->normal );
+	PutF32( w, "twist impulse", m->twistImpulse );
+	PutVec3( w, "friction impulse", m->frictionImpulse );
+	PutVec3( w, "rolling impulse", m->rollingImpulse );
+	End( w );
+	for ( int j = 0; j < m->pointCount; ++j )
+	{
+		const b3ManifoldPoint* p = m->points + j;
+		Begin( w, "manifold point" );
+		PutVec3( w, "anchor a", p->anchorA );
+		PutVec3( w, "anchor b", p->anchorB );
+		PutF32( w, "separation", p->separation );
+		PutF32( w, "base separation", p->baseSeparation );
+		PutF32( w, "normal impulse", p->normalImpulse );
+		PutF32( w, "total normal impulse", p->totalNormalImpulse );
+		PutF32( w, "normal velocity", p->normalVelocity );
+		PutU32( w, "feature", p->featureId );
+		PutI32( w, "triangle", p->triangleIndex );
+		PutU32( w, "triangle feature", p->triangleFeature );
+		PutU32( w, "mesh flags", p->meshFlags );
+		PutBool( w, "persisted", p->persisted );
+		End( w );
+	}
+}
+
 static void PutContact( Writer* w, const b3ContactData* c )
 {
 	Begin( w, "mesh contact" );
@@ -13,32 +42,7 @@ static void PutContact( Writer* w, const b3ContactData* c )
 	End( w );
 	for ( int i = 0; i < c->manifoldCount; ++i )
 	{
-		const b3Manifold* m = c->manifolds + i;
-		Begin( w, "manifold" );
-		PutI32( w, "points", m->pointCount );
-		PutVec3( w, "normal", m->normal );
-		PutF32( w, "twist impulse", m->twistImpulse );
-		PutVec3( w, "friction impulse", m->frictionImpulse );
-		PutVec3( w, "rolling impulse", m->rollingImpulse );
-		End( w );
-		for ( int j = 0; j < m->pointCount; ++j )
-		{
-			const b3ManifoldPoint* p = m->points + j;
-			Begin( w, "manifold point" );
-			PutVec3( w, "anchor a", p->anchorA );
-			PutVec3( w, "anchor b", p->anchorB );
-			PutF32( w, "separation", p->separation );
-			PutF32( w, "base separation", p->baseSeparation );
-			PutF32( w, "normal impulse", p->normalImpulse );
-			PutF32( w, "total normal impulse", p->totalNormalImpulse );
-			PutF32( w, "normal velocity", p->normalVelocity );
-			PutU32( w, "feature", p->featureId );
-			PutI32( w, "triangle", p->triangleIndex );
-			PutU32( w, "triangle feature", p->triangleFeature );
-			PutU32( w, "mesh flags", p->meshFlags );
-			PutBool( w, "persisted", p->persisted );
-			End( w );
-		}
+		PutSurfaceManifold( w, c->manifolds + i );
 	}
 }
 
