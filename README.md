@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Joseluk/bbox3d/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Joseluk/bbox3d/ci.yml?branch=main&style=flat-square&label=ci"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-dc1f3a?style=flat-square"></a>
   <img alt="Blood 0.0.21" src="https://img.shields.io/badge/Blood-0.0.21-dc1f3a?style=flat-square">
 </p>

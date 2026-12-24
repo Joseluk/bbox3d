@@ -8,6 +8,7 @@ import html
 import re
 
 import cards
+import mark
 from results import ROOT, SITE, difference, method_text, read_results, revision, time_text
 
 
@@ -70,6 +71,7 @@ def write_page(about, rows):
 
 def main():
     about, rows = read_results()
+    mark.main()
     write_page(about, rows)
     write_readme(about, rows)
     cards.main(about, rows)
