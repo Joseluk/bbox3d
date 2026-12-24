@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bbox3d: Box3D, ported to Blood</title>
+<meta name="description" content="Box3D, ported to Blood: a 3D physics engine for games, with the same result, bit for bit.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0c0c0c">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://joseluk.github.io/bbox3d/">
+<meta property="og:title" content="bbox3d: Box3D, ported to Blood">
+<meta property="og:description" content="Box3D, ported to Blood: a 3D physics engine for games, with the same result, bit for bit.">
+<meta property="og:image" content="https://joseluk.github.io/bbox3d/card.png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="840">
+<meta property="og:image:alt" content="bbox3d: Box3D, ported to Blood. Boxes in a pile, with blood.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="preload" as="font" type="font/woff2" href="fonts/openmono-kinky-400.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/openmono-brand-500.woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="hidden" aria-hidden="true">
+  <filter id="ink-1" x="-12%" y="-25%" width="124%" height="150%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.055 0.085" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="3.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <filter id="ink-2" x="-12%" y="-25%" width="124%" height="150%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.055 0.085" numOctaves="2" seed="19"/><feDisplacementMap in="SourceGraphic" scale="3.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <filter id="ink-3" x="-12%" y="-25%" width="124%" height="150%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.055 0.085" numOctaves="2" seed="31"/><feDisplacementMap in="SourceGraphic" scale="3.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+</svg>
+
+<nav class="corner" aria-label="Elsewhere"><a href="https://blood-lang.org">blood</a><a href="https://github.com/Joseluk/bbox3d">github</a></nav>
+
+<header class="hero">
+  <div>
+  <h1><img src="lockup.svg" width="484" height="128" alt="bbox3d"></h1>
+  <p class="lead"><b><span class="stamp">Box3D</span>, ported to Blood.</b><br>
+  Erin Catto's 3D physics engine for games, from C.<br>
+  the <span class="stamp">same bits</span>, after every step.</p>
+  <div class="tabs">
+    <p class="command"><code>blood pkg add github:Joseluk/bbox3d@v0.1.0 <span style="white-space:nowrap">--name=bbox3d</span> <span style="white-space:nowrap">--path=pkg/bbox3d</span></code></p>
+  </div>
+  <p class="facts"><span>MIT</span><span>pure Blood</span><span>no FFI</span><span>Blood 0.0.21</span><br>
+  <a href="https://github.com/Joseluk/bbox3d" class="out">github</a><a href="https://github.com/erincatto/box3d" class="out">box3d</a><a href="#status">status</a><!-- if speed -->
+<a href="results.tsv">results.tsv</a><!-- end -->
+</p>
+  </div>
+  <img class="pile" src="pile.svg" width="760" height="500" alt="Boxes in a pile, with blood.">
+</header>
+
+<main>
+<section aria-labelledby="what">
+  <div class="rail">
+    <h2 id="what">What it is</h2>
+  </div>
+  <div class="prose">
+    <p><a href="https://github.com/erincatto/box3d">Box3D</a> is a 3D physics engine for games. <b>bbox3d</b> is a port of it from C to <a href="https://blood-lang.org">Blood</a>.</p>
+    <p>bodies made of spheres, capsules and convex hulls fall, stack, slide, roll, bounce and sleep, on one thread. there are forces, wind, water and explosions, rays, overlaps and casts, and events.</p>
+    <p>one package, with no FFI, no capabilities and no dependencies.</p>
+  </div>
+</section>
+
+<section aria-labelledby="bits">
+  <div class="rail">
+    <h2 id="bits">Same bits</h2>
+    <p>the state is the same as Box3D's, bit for bit, after every step.</p>
+  </div>
+  <dl class="status">
+    <div><dt>compared</dt><dd><b>905 million values, 0 different,</b> on Windows and on Linux</dd></div>
+    <div><dt>two programs</dt><dd>one in C calls Box3D, one in Blood calls bbox3d. both make the same inputs from a seed, and play the same scenes.</dd></div>
+    <div><dt>the bits</dt><dd>both write their results as bits. a script compares them.</dd></div>
+    <div><dt>no tolerance</dt><dd>one bit that differs is a bug. nothing is rounded.</dd></div>
+    <div><dt>no empty pass</dt><dd>a comparison that compared nothing fails.</dd></div>
+  </dl>
+</section>
+
+<!-- if speed -->
+<section aria-labelledby="speed">
+  <div class="rail">
+    <h2 id="speed">Speed</h2>
+    <p><b>bbox3d</b> beside <b>Box3D</b>, on the same scenes.</p>
+  </div>
+  <div>
+    <table class="bars" role="table">
+      <caption class="hidden">Time taken by bbox3d and by Box3D</caption>
+      <colgroup><col class="c-work"><col class="c-bar"><col class="c-gain"><col class="c-time"><col class="c-time"></colgroup>
+      <thead><tr role="row"><th scope="col">scene</th><th scope="col" class="bar"><span class="red">bbox3d</span> <span>Box3D</span></th><th scope="col">difference</th><th scope="col">bbox3d</th><th scope="col">Box3D</th></tr></thead>
+      <tbody>
+{{rows}}
+      </tbody>
+    </table>
+    <p class="foot"><em>{{method}}</em> <a class="red" href="#verify">verify ↓</a></p>
+    <p class="foot"><em>{{commits}}</em></p>
+  </div>
+</section>
+
+<!-- end -->
+<section aria-labelledby="status">
+  <div class="rail">
+    <h2 id="status">Status</h2>
+    <p>bbox3d is new. its API may still change.</p>
+  </div>
+  <dl class="status">
+    <div><dt>first stage</dt><dd><b>done.</b> shapes, contacts, stacking, sleep, forces, queries and events</dd></div>
+    <div><dt>same bits</dt><dd><b>done.</b> CI compares them for every change</dd></div>
+    <div><dt>speed</dt><!-- if no_speed -->
+<dd><b>later.</b> nothing is timed yet</dd><!-- end -->
+<!-- if speed -->
+<dd><b>first times,</b> above</dd><!-- end -->
+</div>
+    <div><dt>after that</dt><dd>joints, meshes, height fields, compounds, sensors, character movers, recording and threads</dd></div>
+  </dl>
+</section>
+
+<section aria-labelledby="verify">
+  <div class="rail">
+    <h2 id="verify">Repeat it</h2>
+    <p>you need Blood 0.0.21.</p>
+  </div>
+  <div>
+    <p class="file">sh</p>
+<pre class="shell"><i class="c"># get it, and run its tests</i>
+<i class="w">git</i> clone https://github.com/Joseluk/bbox3d &amp;&amp; <i class="w">cd</i> bbox3d
+<i class="w">blood</i> test --release
+<!-- if parity -->
+
+<i class="c"># Box3D, at the revision that is ported</i>
+<i class="w">git</i> clone https://github.com/erincatto/box3d ../box3d
+<i class="w">git</i> -C ../box3d checkout <i class="n">{{box3d_short}}</i>
+
+<i class="c"># compare the bits. needs Clang</i>
+<i class="k">sh</i> <i class="w">tools/parity.sh</i> ../box3d
+<!-- end -->
+<!-- if bench -->
+
+<i class="c"># time both</i>
+<i class="k">sh</i> <i class="w">tools/bench.sh</i> ../box3d
+<!-- end -->
+
+<i class="c"># make this page again from site/results.tsv</i>
+<i class="w">python</i> tools/report.py</pre>
+    <p class="foot"><em>ported from Box3D <a href="https://github.com/erincatto/box3d/commit/{{box3d}}">{{box3d_short}}</a></em></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>MIT · built on the work of <a href="https://github.com/erincatto/box3d">Erin Catto</a> · written in <a href="https://blood-lang.org">Blood</a></p>
+</footer>
+<script src="tabs.js"></script>
+<script src="bars.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+name: Bug report
+description: Something bbox3d does wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Include the smallest scene or program that shows it, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: box3d
+    attributes:
+      label: What does Box3D do?
+      description: If you tried the same thing there, paste the result.
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: The bbox3d commit, `blood --version`, and your operating system.
+    validations:
+      required: true
