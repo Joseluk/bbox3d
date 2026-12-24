@@ -54,6 +54,7 @@ pub fn Hull.from_transformed_box(hx: f32, hy: f32, hz: f32, transform: Transform
     fill_soa(mut hull)
     group_edges(mut hull)
     group_sides(mut hull)
+    set_outer_radius(mut hull)
     set_hash(mut hull)
     hull
 }

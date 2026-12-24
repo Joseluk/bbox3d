@@ -72,6 +72,7 @@ priv fn finish_hull(mut h: Hull) -> bool {
     for i in 1..h.points.len() { bounds = bounds.add_point(h.points[i]) }
     h.aabb = bounds
     if !set_bulk_properties(mut h) { return false }
+    set_outer_radius(mut h)
     set_hash(mut h)
     true
 }
@@ -124,6 +125,11 @@ priv fn group_edges(mut h: Hull) {
             cosine: std.simd.f32x8.from_array(rows[8])
         })
     }
+}
+
+priv fn set_outer_radius(mut h: Hull) {
+    h.outer_radius = 0.0
+    for p in h.points { h.outer_radius = max_f32(h.outer_radius, p.distance(h.center)) }
 }
 
 /// Works out the directions of the edges and the sides of the faces, to clip one face by another.

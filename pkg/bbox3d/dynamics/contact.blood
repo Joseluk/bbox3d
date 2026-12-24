@@ -29,6 +29,9 @@ pub const SIM_RECYCLED: u32 = 0x2000000
 pub const SIM_RECYCLE_HINT: u32 = 0x4000000
 /// The boxes of the shapes overlapped in the last step, and still do unless one of them is new. See `StepBuffers.grown`.
 pub const SIM_BOXES_OVERLAP: u32 = 0x8000000
+/// The shapes do not touch and `ContactGap` has a face that parted them: one of the first shape, or one of the second.
+pub const SIM_GAP_A: u32 = 0x10000000
+pub const SIM_GAP_B: u32 = 0x20000000
 
 /// Ties a contact into the list of contacts of a body. A key is twice the id of a contact, plus which side of it.
 @derive(Copy)
@@ -85,4 +88,16 @@ pub struct ContactSurface {
     pub restitution: f32 = 0.0,
     pub rolling_resistance: f32 = 0.0,
     pub tangent_velocity: Vec3 = Vec3 {},
+}
+
+/// For two hulls that do not touch, the face that parted them last, in a list that goes with `World.contacts`. As long as the ball around
+/// the other hull stays in front of it, they are known to be apart without looking at either.
+@align(32) @derive(Copy)
+pub struct ContactGap {
+    /// Of the face, in the frame of its body.
+    pub normal: Vec3 = Vec3 {},
+    /// How far along the normal, from the origin of its body, the center of the other hull has to be.
+    pub reach: f32 = 0.0,
+    /// The center of the other hull, in the frame of that one's body.
+    pub center: Vec3 = Vec3 {},
 }

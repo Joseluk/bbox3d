@@ -20,6 +20,7 @@ pub struct World {
     /// By the same ids. Apart, for the narrow phase and the solver.
     priv contact_sims: Vec<ContactSim>
     priv contact_surfaces: Vec<ContactSurface>
+    priv contact_gaps: Vec<ContactGap>
     priv contact_ids: IdPool
     priv manifolds: ManifoldPool
     priv islands: Vec<Island>

@@ -28,7 +28,8 @@ pub fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32) {
     let center_b = xf_b.q.rotate(Vec3.new(pose_b.local_center.lane(0), pose_b.local_center.lane(1), pose_b.local_center.lane(2)))
     collide_shapes(mut w, at, c.shape_a.to_u64(), c.shape_b.to_u64(), xf)
     let touching = update_convex_contact(mut w, mut hooks, id, xf_a, xf_b, center_a, center_b)
-    w.contact_sims[at].flags = if touching { w.contact_sims[at].flags | SIM_TOUCHING } else { w.contact_sims[at].flags & ~SIM_TOUCHING }
+    let flags = w.contact_sims[at].flags & ~(SIM_TOUCHING | SIM_GAP_A | SIM_GAP_B)
+    w.contact_sims[at].flags = flags | (if touching { SIM_TOUCHING } else { remember_gap(mut w, at) })
     if touching != was_touching {
         w.contact_sims[at].flags = w.contact_sims[at].flags | (if touching { SIM_STARTED_TOUCHING } else { SIM_STOPPED_TOUCHING })
         w.step.changed.set(id)
@@ -61,6 +62,25 @@ priv fn collide_shapes(mut w: World, contact: u64, shape_a: u64, shape_b: u64, x
             w.step.local.point_count = 0
         }
     }
+}
+
+/// Keeps the face that parted the hulls of a contact, if it was one, and gives the flag that says so.
+priv fn remember_gap(mut w: World, contact: u64) -> u32 {
+    let cache = w.contacts[contact].sat_cache
+    if cache.kind != .FaceA && cache.kind != .FaceB { return 0 }
+    let c = w.contact_sims[contact]
+    if w.shapes[c.shape_a.to_u64()].geometry is .Hull { hull: a } && w.shapes[c.shape_b.to_u64()].geometry is .Hull { hull: b } {
+        let on_a = cache.kind == .FaceA
+        let (hull, other) = if on_a { (a.to_u64(), b.to_u64()) } else { (b.to_u64(), a.to_u64()) }
+        let plane = w.hulls.hulls[hull].planes[(if on_a { cache.index_a } else { cache.index_b }).to_u64()]
+        let center = w.hulls.hulls[other].center
+        // Much more than what rounding can do, so that the exact test would say the same.
+        let slack = LINEAR_SLOP + GAP_ROUNDING * (abs_f32(plane.offset) + center.abs().dot(Vec3.ONE) + 10.0 * w.hulls.hulls[other].outer_radius)
+        let reach = plane.offset + w.hulls.hulls[other].outer_radius + SPECULATIVE_DISTANCE + slack
+        w.contact_gaps[contact] = ContactGap { normal: plane.normal, reach: reach, center: center }
+        return if on_a { SIM_GAP_A } else { SIM_GAP_B }
+    }
+    0
 }
 
 /// Gives a contact the points of `StepBuffers.local`, keeping the impulses of those that were there. `center_a` and `center_b` go from

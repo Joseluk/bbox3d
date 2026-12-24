@@ -47,6 +47,7 @@ pub fn create_contact(mut w: World, first: i32, second: i32, child: i32) {
         w.contacts.push(Contact {})
         w.contact_sims.push(ContactSim {})
         w.contact_surfaces.push(ContactSurface {})
+        w.contact_gaps.push(ContactGap {})
     }
     let at = id.to_u64()
 
