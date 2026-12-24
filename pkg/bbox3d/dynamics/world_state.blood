@@ -122,7 +122,7 @@ pub fn World.counters(w: World) -> Counters {
     let c = Counters {
         toi: w.step.toi, joint_count: w.joints.ids.count(),
         body_count: w.body_ids.count(), shape_count: w.shape_ids.count(), contact_count: w.contact_ids.count(), island_count: w.island_ids.count(),
-        hull_count: w.hulls.len(), recycled_contact_count: w.step.recycled_contacts, sat_call_count: w.step.sat_calls, sat_cache_hit_count: w.step.sat_cache_hits,
+        hull_count: w.solids.hulls.len(), recycled_contact_count: w.step.recycled_contacts, sat_call_count: w.step.sat_calls, sat_cache_hit_count: w.step.sat_cache_hits,
         static_tree_height: w.broad_phase.trees[0].height(),
         tree_height: std.num.max(w.broad_phase.trees[1].height(), w.broad_phase.trees[2].height()),
     }

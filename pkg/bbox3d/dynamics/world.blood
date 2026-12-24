@@ -15,7 +15,7 @@ pub struct World {
     priv shape_names: Vec<str>
     /// The boxes of the shapes in the trees. Apart, for the narrow phase.
     priv fat_aabbs: Vec<AABB>
-    priv hulls: HullTable
+    priv solids: Solids
     /// Of the shapes that are sensors.
     priv sensors: Vec<Sensor>
     /// Always empty: what `World.sensor_overlaps` gives of a shape that is no sensor.

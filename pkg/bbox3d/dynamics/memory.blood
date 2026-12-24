@@ -31,6 +31,9 @@ priv fn bytes_of<T>(items: Vec<T>) -> u64 { items.cap() * std.mem.size_of<T>() }
 priv fn IdPool.byte_count(pool: IdPool) -> u64 { bytes_of(pool.free) }
 priv fn BitSet.byte_count(set: BitSet) -> u64 { bytes_of(set.words) }
 
+/// Without the items.
+priv fn SharedTable.byte_count<T>(t: SharedTable<T>) -> u64 { bytes_of(t.uses) + t.ids.byte_count() }
+
 /// How much memory a tree holds.
 pub fn DynamicTree.byte_count(t: DynamicTree) -> u64 {
     let b = t.rebuild_buffers
@@ -41,8 +44,8 @@ pub fn DynamicTree.byte_count(t: DynamicTree) -> u64 {
 /// How much memory a hull holds.
 pub fn Hull.byte_count(h: Hull) -> u64 {
     std.mem.size_of<Hull>() + bytes_of(h.points) + bytes_of(h.edges) + bytes_of(h.planes) + bytes_of(h.vertex_edges) + bytes_of(h.face_edges) +
-        bytes_of(h.edge_cosines) + bytes_of(h.soa_points) + bytes_of(h.soa_normals) + bytes_of(h.edge_groups) + bytes_of(h.edge_axes) + bytes_of(h.side_groups) +
-        bytes_of(h.face_sides)
+        bytes_of(h.edge_cosines) + bytes_of(h.soa_points) + bytes_of(h.soa_normals) + bytes_of(h.soa_offsets) + bytes_of(h.edge_groups) + bytes_of(h.edge_lines) +
+        bytes_of(h.edge_axes) + bytes_of(h.side_groups) + bytes_of(h.face_sides)
 }
 
 /// How much memory a world holds. It goes through its lists, so do not ask in every step.
@@ -51,7 +54,7 @@ pub fn World.memory_use(w: World) -> MemoryUse {
         bodies: bytes_of(w.bodies) + bytes_of(w.body_names) + w.body_ids.byte_count(),
         sets: bytes_of(w.sets) + w.set_ids.byte_count(),
         shapes: bytes_of(w.shapes) + bytes_of(w.shape_names) + bytes_of(w.fat_aabbs) + w.shape_ids.byte_count(),
-        hulls: bytes_of(w.hulls.uses) + w.hulls.ids.byte_count(),
+        hulls: w.solids.hulls.byte_count(),
         sensors: bytes_of(w.sensors),
         contacts: bytes_of(w.contacts) + bytes_of(w.contact_sims) + bytes_of(w.contact_surfaces) + bytes_of(w.contact_gaps) + w.contact_ids.byte_count(),
         joints: w.joints.byte_count(),
@@ -63,7 +66,7 @@ pub fn World.memory_use(w: World) -> MemoryUse {
         step: w.step.byte_count(),
     }
     for set in w.sets { m.sets += bytes_of(set.sims) + bytes_of(set.states) + bytes_of(set.contacts) + bytes_of(set.joints) + bytes_of(set.islands) }
-    for hull in w.hulls.hulls { m.hulls += hull.byte_count() }
+    for hull in w.solids.hulls.items { m.hulls += hull.byte_count() }
     for s in w.sensors { m.sensors += bytes_of(s.hits) + bytes_of(s.before) + bytes_of(s.now) }
     for island in w.islands { m.islands += bytes_of(island.bodies) + bytes_of(island.contacts) + bytes_of(island.joints) }
     for color in w.graph.colors { m.graph += color.bodies.byte_count() + bytes_of(color.convex) + bytes_of(color.others) + bytes_of(color.joints) }

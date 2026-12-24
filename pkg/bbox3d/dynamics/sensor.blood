@@ -120,12 +120,12 @@ priv fn is_visitor<H: StepHooks>(
     if visitor.flags & SHAPE_SENSOR_EVENTS == 0 || visitor.body == sensor.body || !sensor.filter.should_collide(visitor.filter) { return false }
     if (sensor.flags | visitor.flags) & SHAPE_CUSTOM_FILTERING != 0 && !hooks.should_collide(w.shape_id(index), w.shape_id(other)) { return false }
 
-    let hulls: [Hull] = w.hulls.hulls
+    let solids: Solids = w.solids
     let to_sensor = transform.inv_mul(w.sim_at(visitor.body).transform.relative_to(Pos.ZERO))
     let core = visitor.geometry.core_points()
     points.clear()
-    for p in visitor.geometry.cloud(hulls, core) { points.push(to_sensor.point(p)) }
-    sensor.geometry.overlaps(hulls, Transform.IDENTITY, ShapeProxy.new(points, visitor.geometry.radius()))
+    for p in visitor.geometry.cloud(solids, core) { points.push(to_sensor.point(p)) }
+    sensor.geometry.overlaps(solids, Transform.IDENTITY, ShapeProxy.new(points, visitor.geometry.radius()))
 }
 
 /// Puts visitors in the order of their places, each once: one that went through can be there at the end as well.

@@ -1,0 +1,18 @@
+/// What the shapes of a world are made of and share. A shape has only a place in here.
+namespace bbox3d
+
+pub struct Solids { pub hulls: SharedTable<Hull>, pub meshes: SharedTable<Mesh> }
+
+pub fn Solids.new() -> Solids { Solids { hulls: SharedTable.new<Hull>(), meshes: SharedTable.new<Mesh>() } }
+
+impl Shareable for Hull {
+    fn content_hash(self_: Self) -> u64 { self_.hash }
+    fn is_alike(self_: Self, other: Self) -> bool { self_.same(other) }
+    fn nothing() -> Self { Hull {} }
+}
+
+impl Shareable for Mesh {
+    fn content_hash(self_: Self) -> u64 { self_.hash }
+    fn is_alike(self_: Self, other: Self) -> bool { self_.same(other) }
+    fn nothing() -> Self { Mesh {} }
+}

@@ -44,13 +44,13 @@ priv fn collide_shapes(mut w: World, contact: u64, shape_a: u64, shape_b: u64, x
             let first = hull.to_u64()
             match w.shapes[shape_b].geometry {
                 .Hull { hull: second } => {
-                    write_hull_contact(mut w.step.local, mut w.contacts[contact].sat_cache, mut w.step.collide[0], w.hulls.hulls[first],
-                        w.hulls.hulls[second.to_u64()], xf)
+                    write_hull_contact(mut w.step.local, mut w.contacts[contact].sat_cache, mut w.step.collide[0], w.solids.hulls.items[first],
+                        w.solids.hulls.items[second.to_u64()], xf)
                     w.step.sat_calls += 1
                     if w.contacts[contact].sat_cache.hit { w.step.sat_cache_hits += 1 }
                 }
-                .Capsule { capsule } => w.step.local = collide_hull_and_capsule(mut w.contacts[contact].simplex_cache, w.hulls.hulls[first], capsule, xf),
-                .Sphere { sphere } => w.step.local = collide_hull_and_sphere(mut w.contacts[contact].simplex_cache, w.hulls.hulls[first], sphere, xf),
+                .Capsule { capsule } => w.step.local = collide_hull_and_capsule(mut w.contacts[contact].simplex_cache, w.solids.hulls.items[first], capsule, xf),
+                .Sphere { sphere } => w.step.local = collide_hull_and_sphere(mut w.contacts[contact].simplex_cache, w.solids.hulls.items[first], sphere, xf),
             }
         }
         .Capsule { capsule } => match w.shapes[shape_b].geometry {
@@ -72,11 +72,11 @@ priv fn remember_gap(mut w: World, contact: u64) -> u32 {
     if w.shapes[c.shape_a.to_u64()].geometry is .Hull { hull: a } && w.shapes[c.shape_b.to_u64()].geometry is .Hull { hull: b } {
         let on_a = cache.kind == .FaceA
         let (hull, other) = if on_a { (a.to_u64(), b.to_u64()) } else { (b.to_u64(), a.to_u64()) }
-        let plane = w.hulls.hulls[hull].planes[(if on_a { cache.index_a } else { cache.index_b }).to_u64()]
-        let center = w.hulls.hulls[other].center
+        let plane = w.solids.hulls.items[hull].planes[(if on_a { cache.index_a } else { cache.index_b }).to_u64()]
+        let center = w.solids.hulls.items[other].center
         // Much more than what rounding can do, so that the exact test would say the same.
-        let slack = LINEAR_SLOP + GAP_ROUNDING * (abs_f32(plane.offset) + center.abs().dot(Vec3.ONE) + 10.0 * w.hulls.hulls[other].outer_radius)
-        let reach = plane.offset + w.hulls.hulls[other].outer_radius + SPECULATIVE_DISTANCE + slack
+        let slack = LINEAR_SLOP + GAP_ROUNDING * (abs_f32(plane.offset) + center.abs().dot(Vec3.ONE) + 10.0 * w.solids.hulls.items[other].outer_radius)
+        let reach = plane.offset + w.solids.hulls.items[other].outer_radius + SPECULATIVE_DISTANCE + slack
         w.contact_gaps[contact] = ContactGap { normal: plane.normal, reach: reach, center: center }
         return if on_a { SIM_GAP_A } else { SIM_GAP_B }
     }
@@ -146,7 +146,7 @@ priv fn update_convex_contact<H: StepHooks>(
     w.contact_surfaces[at].restitution = hooks.mix_restitution(ma.restitution, ma.user_material_id, mb.restitution, mb.user_material_id)
     let rolling = max_f32(ma.rolling_resistance, mb.rolling_resistance)
     w.contact_surfaces[at].rolling_resistance = if ma.rolling_resistance > 0.0 || mb.rolling_resistance > 0.0 {
-        rolling * max_f32(roundness(w.shapes[a].geometry, w.hulls.hulls), roundness(w.shapes[b].geometry, w.hulls.hulls))
+        rolling * max_f32(roundness(w.shapes[a].geometry, w.solids), roundness(w.shapes[b].geometry, w.solids))
     } else { 0.0 }
     w.contact_surfaces[at].tangent_velocity = xf_a.q.rotate(ma.tangent_velocity).sub(xf_b.q.rotate(mb.tangent_velocity))
 
@@ -172,10 +172,10 @@ priv fn drop_manifold(mut w: World, contact: u64) {
 
 /// The radius that rolling resistance is a part of, for a contact. A hull has a little of it.
 @inline
-priv fn roundness(g: Geometry, hulls: [Hull]) -> f32 {
+priv fn roundness(g: Geometry, solids: Solids) -> f32 {
     match g {
         .Sphere { sphere } => sphere.radius,
         .Capsule { capsule } => capsule.radius,
-        .Hull { hull } => 0.25 * hulls[hull.to_u64()].inner_radius,
+        .Hull { hull } => 0.25 * solids.hulls.items[hull.to_u64()].inner_radius,
     }
 }

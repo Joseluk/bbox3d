@@ -51,7 +51,7 @@ pub fn World.apply_wind(mut w: World, id: ShapeId, wind: Vec3, drag: f32, lift: 
             let force = direction.mul_add(lift, lift_direction).scale(0.5 * density * area * speed * speed)
             Push { force: force, torque: lever.mul_add(capsule.radius, normal).cross(force) }
         }
-        .Hull { hull } => wind_on_hull(w.hulls.hulls[hull.to_u64()], body, wind, drag, lift, density),
+        .Hull { hull } => wind_on_hull(w.solids.hulls.items[hull.to_u64()], body, wind, drag, lift, density),
     }
 
     if drag > 0.0 {
@@ -114,7 +114,7 @@ pub fn World.apply_buoyancy(mut w: World, id: ShapeId, water: Water, wake: bool)
 
     let xf = w.sim_at(shape.body).transform
     let to_surface = water.position.sub(xf.p)
-    let under = shape.geometry.submerged(w.hulls.hulls, Plane { normal: xf.q.inv_rotate(water.normal), offset: water.normal.dot(to_surface) })
+    let under = shape.geometry.submerged(w.solids, Plane { normal: xf.q.inv_rotate(water.normal), offset: water.normal.dot(to_surface) })
     if under.volume <= 0.0 { return }
     let .Some(i) = awake_place(mut w, shape.body, wake) else { return }
     let body = pushed_body(w, i)
@@ -133,7 +133,7 @@ pub fn World.apply_buoyancy(mut w: World, id: ShapeId, water: Water, wake: bool)
     let torque = lever.cross(force)
 
     if water.angular_drag > 0.0 {
-        let whole = shape.geometry.mass(w.hulls.hulls, 1.0)
+        let whole = shape.geometry.mass(w.solids, 1.0)
         if whole.mass > 0.0 {
             let inertia = rotate_inertia(xf.q, whole.inertia).scale(displaced / whole.mass)
             let bound = inertia.max_abs_row_sum()

@@ -168,7 +168,7 @@ priv fn finalize_body<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes, i:
         let shape = body.head_shape
         while shape != NONE {
             let k = shape.to_u64()
-            w.shapes[k].aabb = w.shapes[k].geometry.fat_aabb(w.hulls.hulls, transform, SPECULATIVE_DISTANCE)
+            w.shapes[k].aabb = w.shapes[k].geometry.fat_aabb(w.solids, transform, SPECULATIVE_DISTANCE)
             if grow_fat_aabb(mut w, shape) { w.broad_phase.mark_moved(w.shapes[k].proxy_key, w.fat_aabbs[k]) }
             shape = w.shapes[k].next_shape
         }

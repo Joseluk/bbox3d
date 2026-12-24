@@ -9,14 +9,14 @@ priv fn relative_sweep(sim: BodySim, base: Pos) -> Sweep {
 }
 
 /// Whether a shape moved so far that it could have gone through something.
-priv fn is_shape_fast(shape: Shape, hulls: [Hull], centroid1: Vec3, centroid2: Vec3, rotation_chord: f32, safety_factor: f32) -> bool {
+priv fn is_shape_fast(shape: Shape, solids: Solids, centroid1: Vec3, centroid2: Vec3, rotation_chord: f32, safety_factor: f32) -> bool {
     let radius: f32 = match shape.geometry {
         .Sphere { sphere } => sphere.radius,
         .Capsule { capsule } => 0.5 * capsule.center1.distance(capsule.center2) + capsule.radius,
-        .Hull { hull } => hulls[hull.to_u64()].aabb.farthest_point(shape.local_centroid).distance(shape.local_centroid),
+        .Hull { hull } => solids.hulls.items[hull.to_u64()].aabb.farthest_point(shape.local_centroid).distance(shape.local_centroid),
     }
     let most = centroid1.distance(centroid2) + rotation_chord * radius
-    most > safety_factor * shape.geometry.min_extent(hulls)
+    most > safety_factor * shape.geometry.min_extent(solids)
 }
 
 /// When a fast shape meets another, if that is before `fraction`, or else `fraction`. A sensor stops nothing and goes to `found`.
@@ -32,12 +32,12 @@ priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, 
     let either = shape_a.flags | shape_b.flags
     if either & SHAPE_CUSTOM_FILTERING != 0 && !hooks.should_collide(w.shape_id(other), w.shape_id(fast)) { return fraction }
 
-    let hulls: [Hull] = w.hulls.hulls
+    let solids: Solids = w.solids
     let core_a = shape_a.geometry.core_points()
     let core_b = shape_b.geometry.core_points()
     let output = time_of_impact(ToiInput {
-        proxy_a: ShapeProxy.new(shape_a.geometry.cloud(hulls, core_a), shape_a.geometry.radius()),
-        proxy_b: ShapeProxy.new(shape_b.geometry.cloud(hulls, core_b), shape_b.geometry.radius()),
+        proxy_a: ShapeProxy.new(shape_a.geometry.cloud(solids, core_a), shape_a.geometry.radius()),
+        proxy_b: ShapeProxy.new(shape_b.geometry.cloud(solids, core_b), shape_b.geometry.radius()),
         sweep_a: relative_sweep(w.sim_at(shape_a.body), base),
         sweep_b: fast_sweep,
         max_fraction: fraction,
@@ -74,13 +74,13 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
         let at = id.to_u64()
         let shape = w.shapes[at]
         let box1 = shape.aabb
-        let box2 = shape.geometry.aabb(w.hulls.hulls, xf2).offset(base)
+        let box2 = shape.geometry.aabb(w.solids, xf2).offset(base)
         // Kept for the end, if the body is not stopped.
         w.shapes[at].aabb = box2
         let c1 = xf1.point(shape.local_centroid)
         let c2 = xf2.point(shape.local_centroid)
         // A sensor goes through everything.
-        if shape.flags & SHAPE_SENSOR == 0 && (is_bullet || is_shape_fast(shape, w.hulls.hulls, c1, c2, rotation_chord, body.safety_factor)) {
+        if shape.flags & SHAPE_SENSOR == 0 && (is_bullet || is_shape_fast(shape, w.solids, c1, c2, rotation_chord, body.safety_factor)) {
             let swept = box1.union(box2)
             let kinds: u64 = if is_bullet { 3 } else { 1 }
             for kind in 0..kinds {
@@ -119,7 +119,7 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
     id = body.head_shape
     while id != NONE {
         let at = id.to_u64()
-        if stopped { w.shapes[at].aabb = w.shapes[at].geometry.fat_aabb(w.hulls.hulls, w.sets[awake].sims[index].transform, SPECULATIVE_DISTANCE) }
+        if stopped { w.shapes[at].aabb = w.shapes[at].geometry.fat_aabb(w.solids, w.sets[awake].sims[index].transform, SPECULATIVE_DISTANCE) }
         if grow_fat_aabb(mut w, id) {
             if is_bullet { w.sets[awake].sims[index].flags = w.sets[awake].sims[index].flags | BODY_ENLARGE_BULLET_BOUNDS } else {
                 w.broad_phase.mark_moved(w.shapes[at].proxy_key, w.fat_aabbs[at])

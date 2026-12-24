@@ -20,7 +20,7 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
         bodies: Vec.with_capacity<Body>(body_count), body_ids: IdPool.new(), body_names: [],
         sets: move sets, set_ids: move set_ids,
         shapes: Vec.with_capacity<Shape>(shape_count), shape_ids: IdPool.new(), shape_names: [], fat_aabbs: Vec.with_capacity<AABB>(shape_count),
-        hulls: HullTable.new(), sensors: [], nobody: [],
+        solids: Solids.new(), sensors: [], nobody: [],
         contacts: Vec.with_capacity<Contact>(at_least(16, c.contact_count)),
         contact_sims: Vec.with_capacity<ContactSim>(at_least(16, c.contact_count)),
         contact_surfaces: Vec.with_capacity<ContactSurface>(at_least(16, c.contact_count)),
@@ -166,11 +166,11 @@ pub fn World.create_capsule(mut w: World, body: BodyId, def: ShapeDef, capsule: 
 /// Puts a hull on a body. The world keeps one copy of each hull, however many shapes have it.
 pub fn World.create_hull(mut w: World, body: BodyId, def: ShapeDef, hull: Hull) -> ShapeId fails { WorldError } {
     if hull.vertex_count() == 0 { fail .InvalidInput }
-    let id = w.hulls.add(hull)
+    let id = w.solids.hulls.add(hull)
     match try { w.create_shape(body, def, .Hull { hull: id })? } {
         .Ok(shape) => shape,
         .Err(e) => {
-            w.hulls.remove(id)
+            w.solids.hulls.remove(id)
             fail e
         }
     }
@@ -212,7 +212,7 @@ priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometr
     w.shapes[at] = Shape {
         id: id, generation: w.shapes[at].generation.wrapping_add(1), body: body, next_shape: head, flags: flags, density: def.density,
         explosion_scale: def.explosion_scale, filter: def.filter, material: def.material, geometry: geometry, user_data: def.user_data,
-        local_centroid: geometry.centroid(w.hulls.hulls), aabb_margin: geometry.aabb_margin(w.hulls.hulls),
+        local_centroid: geometry.centroid(w.solids), aabb_margin: geometry.aabb_margin(w.solids),
     }
     if w.bodies[b].set_index != DISABLED_SET { create_proxy(mut w, id, w.bodies[b].body_type, def.invoke_contact_creation) }
     if head != NONE { w.shapes[head.to_u64()].prev_shape = id }
@@ -254,14 +254,14 @@ priv fn release_shape(mut w: World, id: i32) {
 
 /// Gives up the hull of a shape, if it has one.
 pub fn release_hull(mut w: World, shape: i32) {
-    if w.shapes[shape.to_u64()].geometry is .Hull { hull } { w.hulls.remove(hull) }
+    if w.shapes[shape.to_u64()].geometry is .Hull { hull } { w.solids.hulls.remove(hull) }
 }
 
 /// Computes the box of a shape, and the fat one for a tree.
 pub fn update_shape_aabbs(mut w: World, shape: i32, kind: BodyType) {
     let at = shape.to_u64()
     let transform = w.sim_at(w.shapes[at].body).transform
-    let aabb = w.shapes[at].geometry.fat_aabb(w.hulls.hulls, transform, SPECULATIVE_DISTANCE)
+    let aabb = w.shapes[at].geometry.fat_aabb(w.solids, transform, SPECULATIVE_DISTANCE)
     w.shapes[at].aabb = aabb
     // Little for static ones, but not nothing, since the time of impact has a tolerance.
     w.fat_aabbs[at] = aabb.inflate(if kind == .Static { SPECULATIVE_DISTANCE } else { w.shapes[at].aabb_margin })

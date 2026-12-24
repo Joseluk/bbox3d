@@ -17,7 +17,7 @@ pub fn World.cast_mover(w: World, origin: Pos, mover: Capsule, translation: Vec3
                 let local = ShapeCastInput {
                     proxy: ShapeProxy.new(centers, mover.radius), translation: translation, max_fraction: at.max_fraction, can_encroach: mover.radius > 0.0,
                 }
-                let out = shape.geometry.shape_cast(w.hulls.hulls, w.sim_at(shape.body).transform.relative_to(origin), local)
+                let out = shape.geometry.shape_cast(w.solids, w.sim_at(shape.body).transform.relative_to(origin), local)
                 // Also of one that is not met.
                 if out.fraction != 0.0 { least = out.fraction }
             }
@@ -39,7 +39,7 @@ pub fn World.collide_mover(w: World, origin: Pos, mover: Capsule, filter: QueryF
             let index = user.to_i32()
             let shape = w.shapes[index.to_u64()]
             if !shape.filter.accepts(filter) { true } else {
-                let found = shape.geometry.collide_mover(w.hulls.hulls, w.sim_at(shape.body).transform.relative_to(origin), mover)
+                let found = shape.geometry.collide_mover(w.solids, w.sim_at(shape.body).transform.relative_to(origin), mover)
                 if found is .Some(plane) {
                     let planes: [PlaneResult; 1] = [plane]
                     f(w.shape_id(index), planes)

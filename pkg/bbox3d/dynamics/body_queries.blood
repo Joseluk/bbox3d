@@ -15,7 +15,7 @@ pub fn World.cast_ray_at_body(
         let shape = w.shapes[index.to_u64()]
         next = shape.next_shape
         if !shape.filter.accepts(filter) { continue }
-        let out = shape.geometry.ray_cast(w.hulls.hulls, transform, input)
+        let out = shape.geometry.ray_cast(w.solids, transform, input)
         if !out.hit || out.fraction > input.max_fraction { continue }
         best = Option.Some(ray_hit(w, index, origin, out))
         input.max_fraction = out.fraction
@@ -39,7 +39,7 @@ pub fn World.cast_shape_at_body(
         next = shape.next_shape
         if !shape.filter.accepts(filter) { continue }
         let input = ShapeCastInput { proxy: proxy, translation: translation, max_fraction: left, can_encroach: can_encroach }
-        let out = shape.geometry.shape_cast(w.hulls.hulls, transform, input)
+        let out = shape.geometry.shape_cast(w.solids, transform, input)
         if !out.hit || out.fraction > left { continue }
         best = Option.Some(ray_hit(w, index, origin, out))
         left = out.fraction
@@ -53,7 +53,7 @@ pub fn World.overlaps_body(w: World, id: BodyId, origin: Pos, proxy: ShapeProxy,
     let next = w.bodies[w.body_index(id)?.to_u64()].head_shape
     while next != NONE {
         let shape = w.shapes[next.to_u64()]
-        if shape.filter.accepts(filter) && shape.geometry.overlaps(w.hulls.hulls, transform, proxy) { return true }
+        if shape.filter.accepts(filter) && shape.geometry.overlaps(w.solids, transform, proxy) { return true }
         next = shape.next_shape
     }
     false
@@ -74,7 +74,7 @@ pub fn World.collide_mover_with_body(
         let shape = w.shapes[index.to_u64()]
         next = shape.next_shape
         if !shape.filter.accepts(filter) { continue }
-        if shape.geometry.collide_mover(w.hulls.hulls, transform, mover) is .Some(plane) { planes.push(BodyPlane { shape: w.shape_id(index), result: plane }) }
+        if shape.geometry.collide_mover(w.solids, transform, mover) is .Some(plane) { planes.push(BodyPlane { shape: w.shape_id(index), result: plane }) }
     }
 }
 
@@ -100,7 +100,7 @@ pub fn World.mover_impact_with_body(
         local_center: local_center, c1: pose1.relative_to(origin).point(local_center), c2: pose2.relative_to(origin).point(local_center), q1: pose1.q, q2: pose2.q,
     }
     let points: [Vec3; 2] = [mover.center1, mover.center2]
-    let hulls: [Hull] = w.hulls.hulls
+    let solids: Solids = w.solids
     let left: f32 = 1.0
     let best: Option<BodyImpact> = .None
     let next = w.bodies[body.to_u64()].head_shape
@@ -111,7 +111,7 @@ pub fn World.mover_impact_with_body(
         if !shape.filter.accepts(filter) { continue }
         let core = shape.geometry.core_points()
         let out = time_of_impact(ToiInput {
-            proxy_a: ShapeProxy.new(shape.geometry.cloud(hulls, core), shape.geometry.radius()), proxy_b: ShapeProxy.new(points, mover.radius),
+            proxy_a: ShapeProxy.new(shape.geometry.cloud(solids, core), shape.geometry.radius()), proxy_b: ShapeProxy.new(points, mover.radius),
             sweep_a: sweep, sweep_b: Sweep { c2: translation }, max_fraction: left,
         })
         if !(0.0 < out.fraction && out.fraction < left) { continue }
@@ -127,7 +127,7 @@ pub fn World.closest_point_of_body(w: World, id: BodyId, target: Vec3) -> (f32, 
     let body = w.body_index(id)?
     let transform = w.sim_at(body).transform.relative_to(Pos.ZERO)
     let points: [Vec3; 1] = [target]
-    let hulls: [Hull] = w.hulls.hulls
+    let solids: Solids = w.solids
     let least = std.f32.MAX
     let nearest = transform.p
     let next = w.bodies[body.to_u64()].head_shape
@@ -136,7 +136,7 @@ pub fn World.closest_point_of_body(w: World, id: BodyId, target: Vec3) -> (f32, 
         next = shape.next_shape
         let core = shape.geometry.core_points()
         let cache = SimplexCache {}
-        let out = shape_distance(ShapeProxy.new(points, 0.0), ShapeProxy.new(shape.geometry.cloud(hulls, core), shape.geometry.radius()), transform, false, mut cache)
+        let out = shape_distance(ShapeProxy.new(points, 0.0), ShapeProxy.new(shape.geometry.cloud(solids, core), shape.geometry.radius()), transform, false, mut cache)
         if out.distance < least {
             least = out.distance
             nearest = out.point_b

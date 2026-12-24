@@ -12,7 +12,7 @@ pub fn World.shape_geometry(w: World, id: ShapeId) -> Geometry fails { WorldErro
 /// The hull of a shape, if that is what it is.
 pub fn World.shape_hull(w: World, id: ShapeId) -> Option<view Hull> fails { WorldError } {
     match w.shapes[w.shape_index(id)?.to_u64()].geometry {
-        .Hull { hull } => Option.Some(w.hulls.hulls[hull.to_u64()]),
+        .Hull { hull } => Option.Some(w.solids.hulls.items[hull.to_u64()]),
         _ => .None,
     }
 }
@@ -81,8 +81,8 @@ priv fn change_geometry(mut w: World, shape: i32, geometry: Geometry) {
     let at = shape.to_u64()
     release_hull(mut w, shape)
     w.shapes[at].geometry = geometry
-    w.shapes[at].local_centroid = geometry.centroid(w.hulls.hulls)
-    w.shapes[at].aabb_margin = geometry.aabb_margin(w.hulls.hulls)
+    w.shapes[at].local_centroid = geometry.centroid(w.solids)
+    w.shapes[at].aabb_margin = geometry.aabb_margin(w.solids)
     reset_proxy(mut w, shape)
 }
 
@@ -101,9 +101,9 @@ pub fn World.set_hull(mut w: World, id: ShapeId, hull: Hull) fails { WorldError 
     if hull.vertex_count() == 0 { fail .InvalidInput }
     let shape = w.shape_index(id)?
     // The new one comes before the old one goes, which may be the same.
-    let new = w.hulls.add(hull)
+    let new = w.solids.hulls.add(hull)
     if w.shapes[shape.to_u64()].geometry is .Hull { hull: old } && old == new {
-        w.hulls.remove(new)
+        w.solids.hulls.remove(new)
         return
     }
     change_geometry(mut w, shape, .Hull { hull: new })
@@ -141,7 +141,7 @@ pub fn World.shape_aabb(w: World, id: ShapeId) -> AABB fails { WorldError } { w.
 
 pub fn World.shape_mass_data(w: World, id: ShapeId) -> MassData fails { WorldError } {
     let shape = w.shapes[w.shape_index(id)?.to_u64()]
-    shape.geometry.mass(w.hulls.hulls, shape.density)
+    shape.geometry.mass(w.solids, shape.density)
 }
 
 /// The point of a shape that is nearest to `target`. That one itself if it is inside.
@@ -151,7 +151,7 @@ pub fn World.closest_point(w: World, id: ShapeId, target: Vec3) -> Vec3 fails { 
     let core = shape.geometry.core_points()
     let points: [Vec3; 1] = [target]
     let cache = SimplexCache {}
-    let out = shape_distance(ShapeProxy.new(shape.geometry.cloud(w.hulls.hulls, core), shape.geometry.radius()), ShapeProxy.new(points, 0.0), transform.inv_mul(Transform.IDENTITY), true, mut cache)
+    let out = shape_distance(ShapeProxy.new(shape.geometry.cloud(w.solids, core), shape.geometry.radius()), ShapeProxy.new(points, 0.0), transform.inv_mul(Transform.IDENTITY), true, mut cache)
     transform.point(out.point_a)
 }
 
@@ -161,7 +161,7 @@ pub fn World.ray_cast_shape(w: World, id: ShapeId, origin: Pos, translation: Vec
     let index = w.shape_index(id)?
     let shape = w.shapes[index.to_u64()]
     let transform = w.sim_at(shape.body).transform.relative_to(origin)
-    let out = shape.geometry.ray_cast(w.hulls.hulls, transform, RayCastInput { translation: translation })
+    let out = shape.geometry.ray_cast(w.solids, transform, RayCastInput { translation: translation })
     if out.hit { Option.Some(ray_hit(w, index, origin, out)) } else { .None }
 }
 
