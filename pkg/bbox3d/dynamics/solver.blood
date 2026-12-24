@@ -96,7 +96,7 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
     let overflow = OVERFLOW_COLOR.to_u64()
     let k = contact_step(w, t)
     let warm: f32 = if w.enable_warm_starting { 1.0 } else { 0.0 }
-    let joint_step = JointStep { h: t.h, inv_h: t.inv_h, warm_starting: w.enable_warm_starting }
+    let joint_step = JointStep { h: t.h, inv_h: t.inv_h, warm_starting: w.enable_warm_starting, contact: k }
 
     hooks.phase(.Prepare)
     lay_out_colors(mut w)

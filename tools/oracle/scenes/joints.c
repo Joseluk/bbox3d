@@ -59,12 +59,16 @@ b3JointId AddAnyJoint( b3WorldId world, Random* r, b3BodyId a, b3BodyId b )
 	bool spring = Chance( r, 1, 2 );
 	bool motor = Chance( r, 1, 2 );
 	bool limit = Chance( r, 1, 2 );
+	// Some limits only hold against something that stands still. Between two bodies that fall, Box3D's own numbers grow without end. The
+	// cases of tools/oracle/cases/joints.c have these too, for a few steps.
+	bool anchored = b3Body_GetType( a ) != b3_dynamicBody || b3Body_GetType( b ) != b3_dynamicBody;
 	float hertz = RandomRange( r, 0.0f, 10.0f );
 	float damping = RandomRange( r, 0.0f, 2.0f );
 	float strength = RandomRange( r, 0.0f, 3000.0f );
 	float lower = RandomRange( r, -1.5f, 0.5f );
 	float upper = RandomRange( r, -0.5f, 1.5f );
-	switch ( RandomBelow( r, 3 ) )
+	float strong = RandomRange( r, 0.0f, 20000.0f );
+	switch ( RandomBelow( r, 13 ) )
 	{
 		case 0:
 		{
@@ -89,7 +93,7 @@ b3JointId AddAnyJoint( b3WorldId world, Random* r, b3BodyId a, b3BodyId b )
 			def.motorSpeed = RandomRange( r, -5.0f, 5.0f );
 			return b3CreateRevoluteJoint( world, &def );
 		}
-		default:
+		case 2:
 		{
 			b3SphericalJointDef def = b3DefaultSphericalJointDef();
 			def.base = RandomBase( r, def.base, a, b );
@@ -106,6 +110,160 @@ b3JointId AddAnyJoint( b3WorldId world, Random* r, b3BodyId a, b3BodyId b )
 			def.maxMotorTorque = strength;
 			def.motorVelocity = RandomVec3In( r, -3.0f, 3.0f );
 			return b3CreateSphericalJoint( world, &def );
+		}
+		case 3:
+		{
+			b3ParallelJointDef def = b3DefaultParallelJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			def.hertz = hertz;
+			def.dampingRatio = damping;
+			def.maxTorque = Chance( r, 1, 2 ) ? FLT_MAX : strength;
+			return b3CreateParallelJoint( world, &def );
+		}
+		case 4:
+		{
+			b3DistanceJointDef def = b3DefaultDistanceJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			// Two points in one place have no line between them.
+			b3Vec3 apart = b3MulSV( RandomRange( r, 0.5f, 1.5f ), b3RotateVector( RandomRotation( r ), b3Vec3_axisX ) );
+			def.base.localFrameA.p = b3Add( def.base.localFrameA.p, apart );
+			def.base.collideConnected = true;
+			def.length = RandomRange( r, 0.7f, 1.3f ) * b3Length( apart );
+			def.enableSpring = Chance( r, 3, 4 );
+			def.hertz = hertz;
+			def.dampingRatio = damping;
+			if ( spring )
+			{
+				def.lowerSpringForce = -strong;
+				def.upperSpringForce = strength;
+			}
+			// What goes away without end has long levers, and too much of that ends as too much jumping does.
+			def.enableLimit = limit || motor;
+			def.hertz = def.enableLimit && anchored == false ? 0.0f : hertz;
+			def.minLength = RandomRange( r, 0.5f, 1.0f ) * def.length;
+			def.maxLength = RandomRange( r, 1.0f, 2.0f ) * def.length;
+			def.enableMotor = motor;
+			def.maxMotorForce = strong;
+			def.motorSpeed = RandomRange( r, -2.0f, 2.0f );
+			return b3CreateDistanceJoint( world, &def );
+		}
+		case 5:
+		{
+			b3MotorJointDef def = b3DefaultMotorJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			def.linearVelocity = RandomVec3In( r, -1.0f, 1.0f );
+			def.angularVelocity = RandomVec3In( r, -1.0f, 1.0f );
+			def.maxVelocityForce = motor ? strong : 0.0f;
+			def.maxVelocityTorque = Chance( r, 1, 2 ) ? strength : 0.0f;
+			def.linearHertz = hertz;
+			def.linearDampingRatio = damping;
+			def.maxSpringForce = spring ? strong : 0.0f;
+			def.angularHertz = limit ? hertz : 0.0f;
+			def.angularDampingRatio = damping;
+			def.maxSpringTorque = strength;
+			return b3CreateMotorJoint( world, &def );
+		}
+		case 6:
+		{
+			b3PrismaticJointDef def = b3DefaultPrismaticJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			def.enableSpring = spring;
+			def.hertz = hertz;
+			def.dampingRatio = damping;
+			def.targetTranslation = RandomRange( r, -1.0f, 1.0f );
+			def.enableLimit = limit || Chance( r, 7, 8 );
+			def.lowerTranslation = b3MinFloat( lower, upper );
+			def.upperTranslation = b3MaxFloat( lower, upper );
+			def.enableMotor = motor;
+			def.maxMotorForce = strong;
+			def.motorSpeed = RandomRange( r, -2.0f, 2.0f );
+			return b3CreatePrismaticJoint( world, &def );
+		}
+		case 7:
+		{
+			b3WeldJointDef def = b3DefaultWeldJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			def.linearHertz = spring ? hertz : 0.0f;
+			def.linearDampingRatio = damping;
+			def.angularHertz = motor ? hertz : 0.0f;
+			def.angularDampingRatio = damping;
+			return b3CreateWeldJoint( world, &def );
+		}
+		case 8:
+		{
+			b3WheelJointDef def = b3DefaultWheelJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			def.enableSuspensionSpring = spring;
+			def.suspensionHertz = hertz;
+			def.suspensionDampingRatio = damping;
+			def.enableSuspensionLimit = limit && anchored;
+			def.lowerSuspensionLimit = b3MinFloat( lower, upper );
+			def.upperSuspensionLimit = b3MaxFloat( lower, upper );
+			def.enableSpinMotor = motor;
+			def.maxSpinTorque = strength;
+			def.spinSpeed = RandomRange( r, -5.0f, 5.0f );
+			def.enableSteering = Chance( r, 1, 2 );
+			def.steeringHertz = hertz;
+			def.steeringDampingRatio = damping;
+			def.targetSteeringAngle = RandomRange( r, -1.0f, 1.0f );
+			def.maxSteeringTorque = strength;
+			def.enableSteeringLimit = anchored && Chance( r, 1, 2 );
+			def.lowerSteeringLimit = RandomRange( r, -1.0f, 0.0f );
+			def.upperSteeringLimit = RandomRange( r, 0.0f, 1.0f );
+			return b3CreateWheelJoint( world, &def );
+		}
+		case 9:
+		{
+			b3MoverJointDef def = b3DefaultMoverJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			def.linearVelocity = RandomVec3In( r, -2.0f, 2.0f );
+			def.maxForce = strong;
+			return b3CreateMoverJoint( world, &def );
+		}
+		case 10:
+		{
+			b3PogoJointDef def = b3DefaultPogoJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			def.normal = b3RotateVector( RandomRotation( r ), b3Vec3_axisY );
+			def.restLength = RandomRange( r, 0.0f, 1.0f );
+			def.hertz = Chance( r, 7, 8 ) ? hertz : 0.0f;
+			def.dampingRatio = damping;
+			def.maxTensionForce = strength;
+			def.maxCompressionForce = strong;
+			def.impulse = RandomRange( r, -1.0f, 1.0f );
+			def.velocity = RandomRange( r, -1.0f, 1.0f );
+			return b3CreatePogoJoint( world, &def );
+		}
+		case 11:
+		{
+			b3MotionLockJointDef def = b3DefaultMotionLockJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			def.lockLinearX = spring || motor;
+			def.lockLinearY = spring || limit;
+			def.lockLinearZ = motor || limit;
+			def.lockAngularXY = Chance( r, 1, 2 );
+			return b3CreateMotionLockJoint( world, &def );
+		}
+		default:
+		{
+			b3TireJointDef def = b3DefaultTireJointDef();
+			def.base = RandomBase( r, def.base, a, b );
+			def.normal = b3RotateVector( RandomRotation( r ), b3Vec3_axisY );
+			def.radius = RandomRange( r, 0.1f, 0.5f );
+			def.halfWidth = spring ? 0.0f : RandomUnit( r ) * def.radius;
+			def.maxSuspensionLength = RandomRange( r, 0.0f, 0.5f );
+			def.restLength = def.maxSuspensionLength + ( motor ? 0.0f : RandomRange( r, 0.0f, 0.2f ) );
+			def.suspensionHertz = Chance( r, 7, 8 ) ? hertz : 0.0f;
+			def.suspensionDampingRatio = damping;
+			def.bumpDampingRatio = RandomRange( r, 0.0f, 2.0f );
+			def.maxSuspensionForce = Chance( r, 1, 2 ) ? FLT_MAX : strong;
+			def.bumpStopHertz = limit ? 10.0f * hertz : 0.0f;
+			def.lateralFriction = RandomRange( r, 0.0f, 1.0f );
+			def.rollingFriction = RandomRange( r, 0.0f, 1.0f );
+			def.rollingResistance = RandomRange( r, 0.0f, 0.1f );
+			def.brakeForce = Chance( r, 1, 2 ) ? strength : 0.0f;
+			def.tireForceHeight = RandomRange( r, -0.1f, 0.3f );
+			return b3CreateTireJoint( world, &def );
 		}
 	}
 }
@@ -144,12 +302,72 @@ void ChangeAnyJoint( b3JointId joint, Random* r )
 			f[2] = -f[0];
 			SetJoint( joint, "spherical-velocity", f );
 			break;
+		case b3_parallelJoint:
+			SetJoint( joint, "parallel-hertz", f );
+			break;
+		case b3_distanceJoint:
+			f[0] *= 0.2f;
+			SetJoint( joint, "distance-length", f );
+			break;
+		case b3_motorJoint:
+			f[0] *= -0.1f;
+			SetJoint( joint, "motor-velocity", f );
+			break;
+		case b3_prismaticJoint:
+			f[0] = 1.0f - f[1];
+			SetJoint( joint, "prismatic-speed", f );
+			break;
+		case b3_weldJoint:
+			SetJoint( joint, "weld-hertz", f );
+			break;
+		case b3_wheelJoint:
+			f[0] = 0.5f * f[1] - 0.7f;
+			SetJoint( joint, "wheel-angle", f );
+			break;
+		case b3_moverJoint:
+			f[0] *= -0.2f;
+			SetJoint( joint, "mover-velocity", f );
+			break;
+		case b3_pogoJoint:
+			f[0] *= 0.1f;
+			SetJoint( joint, "pogo-length", f );
+			break;
+		case b3_motionLockJoint:
+			f[0] = f[1] < 1.5f ? 1.0f : 0.0f;
+			SetJoint( joint, "lock-y", f );
+			break;
+		case b3_tireJoint:
+		{
+			b3Vec3 at = RandomVec3In( r, -0.5f, 0.5f );
+			b3Vec3 normal = b3RotateVector( RandomRotation( r ), b3Vec3_axisY );
+			memcpy( f, &at, sizeof( at ) );
+			memcpy( f + 3, &normal, sizeof( normal ) );
+			SetJoint( joint, "tire-contact", f );
+			break;
+		}
 		default:
 			break;
 	}
 }
 
-// Bodies of all shapes on a floor, in chains, trees and loops of joints of any kind. One of them hangs in the air.
+// Whether a world runs away: some bodies go faster than Box3D lets any go for long, and soon their numbers are none. That is where a
+// scene of random joints ends.
+bool RunsAway( b3WorldId world )
+{
+	b3BodyEvents events = b3World_GetBodyEvents( world );
+	for ( int i = 0; i < events.moveCount; ++i )
+	{
+		b3Vec3 v = b3Body_GetLinearVelocity( events.moveEvents[i].bodyId );
+		b3Vec3 w = b3Body_GetAngularVelocity( events.moveEvents[i].bodyId );
+		if ( b3LengthSquared( v ) > 1.0e6f || b3LengthSquared( w ) > 1.0e6f )
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Bodies of all shapes on a floor, in chains and trees of joints of any kind, now and then with two between the same bodies.
 void CreateContraptions( b3WorldId world, Random* r )
 {
 	enum { COUNT = 24 };
@@ -170,14 +388,18 @@ void CreateContraptions( b3WorldId world, Random* r )
 		bodies[i] = b3CreateBody( world, &def );
 		shape.density = RandomRange( r, 500.0f, 1500.0f );
 		AddAnyShape( bodies[i], r, &shape, RandomRange( r, 0.2f, 0.4f ) );
-		// To one of the last few, for chains that branch.
-		int last = i < 6 ? i : 6;
-		int other = i - 1 - (int)RandomBelow( r, (uint32_t)last );
+		// Each four are a chain, or a tree, that hangs from the first body or falls.
+		int start = ( i - 1 ) / 4 * 4;
+		if ( i - 1 == start && Chance( r, 1, 2 ) )
+		{
+			continue;
+		}
+		int other = i - 1 == start ? 0 : start + 1 + (int)RandomBelow( r, (uint32_t)( i - 1 - start ) );
 		bool first = Chance( r, 1, 2 );
 		AddAnyJoint( world, r, first ? bodies[i] : bodies[other], first ? bodies[other] : bodies[i] );
-		if ( i > 3 && Chance( r, 1, 6 ) )
+		if ( Chance( r, 1, 12 ) )
 		{
-			AddAnyJoint( world, r, bodies[i], bodies[RandomBelow( r, (uint32_t)i )] );
+			AddAnyJoint( world, r, bodies[other], bodies[i] );
 		}
 	}
 }

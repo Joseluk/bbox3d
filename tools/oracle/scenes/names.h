@@ -40,6 +40,16 @@
 #define b3Body_SetType Record_SetType
 #define b3CreateFilterJoint Record_CreateFilterJoint
 #define b3DestroyJoint Record_DestroyJoint
+#define b3CreateParallelJoint Record_CreateParallelJoint
+#define b3CreateDistanceJoint Record_CreateDistanceJoint
+#define b3CreateMotorJoint Record_CreateMotorJoint
+#define b3CreatePrismaticJoint Record_CreatePrismaticJoint
+#define b3CreateWeldJoint Record_CreateWeldJoint
+#define b3CreateWheelJoint Record_CreateWheelJoint
+#define b3CreateMoverJoint Record_CreateMoverJoint
+#define b3CreatePogoJoint Record_CreatePogoJoint
+#define b3CreateMotionLockJoint Record_CreateMotionLockJoint
+#define b3CreateTireJoint Record_CreateTireJoint
 #define b3CreateRevoluteJoint Record_CreateRevoluteJoint
 #define b3CreateSphericalJoint Record_CreateSphericalJoint
 #define b3RevoluteJoint_SetSpringHertz Record_RevoluteJoint_SetSpringHertz

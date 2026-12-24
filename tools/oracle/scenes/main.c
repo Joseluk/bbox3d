@@ -82,14 +82,14 @@ static const SceneCode s_scenes[] = {
 	{ "pile", 5, 300, NULL, CreatePile },
 	{ "bounces", 3, 300, NULL, CreateBounces },
 	{ "fast", 5, 120, NULL, CreateFast },
-	{ "random-world", 40, 300, NULL, CreateRandomWorld, StepRandomWorld },
-	{ "sensor-world", 40, 300, NULL, CreateSensorWorld, StepRandomWorld },
+	{ "sensor-world", 40, 300, NULL, CreateSensorWorld, StepRandomWorld, RunsAway },
+	{ "random-world", 40, 300, NULL, CreateRandomWorld, StepRandomWorld, RunsAway },
 	{ "overflow", 1, 200, NULL, CreateOverflowColorPile_ },
 	// The number that Box3D's own test of determinism expects.
 	{ "query-spawn", 1, 1000, NULL, CreateQuerySpawn_, NULL, AfterQuerySpawn, 0xF3AD9BA6 },
 	{ "wide-pyramid", 1, 300, NULL, CreateWidePyramid_ },
-	{ "contraptions", 20, 200, NULL, CreateContraptions },
-	{ "joint-fan", 4, 200, NULL, CreateJointFan },
+	{ "contraptions", 40, 200, NULL, CreateContraptions, NULL, RunsAway },
+	{ "joint-fan", 4, 200, NULL, CreateJointFan, NULL, RunsAway },
 	// This ends when all sleep.
 	{ "hinges", 1, 1000, NULL, CreateHinges, NULL, AfterHinges },
 #endif

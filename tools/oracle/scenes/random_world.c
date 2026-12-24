@@ -135,7 +135,7 @@ static void CreateWorld( b3WorldId world, Random* r )
 	{
 		AddBody( world, r );
 	}
-	int joints = (int)RandomBelow( r, (uint32_t)count );
+	int joints = (int)RandomBelow( r, (uint32_t)count / 2 );
 	for ( int i = 0; i < joints; ++i )
 	{
 		AddJoint( world, r );

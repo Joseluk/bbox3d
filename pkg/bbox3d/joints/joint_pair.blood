@@ -10,6 +10,8 @@ pub struct JointStep {
     pub h: f32 = 0.0,
     pub inv_h: f32 = 0.0,
     pub warm_starting: bool = true,
+    /// For a tire, that stands on the ground as a contact does.
+    pub contact: ContactStep = ContactStep {},
 }
 
 /// What solving a joint needs of its bodies, made anew in each step.
@@ -101,6 +103,22 @@ pub fn JointPair.push_turning(mut p: JointPair, c: JointBase, impulse: Vec3, tur
 pub fn JointPair.turn(mut p: JointPair, c: JointBase, impulse: Vec3) {
     p.w_a = p.w_a.sub(c.inv_i_a.mul_vec(impulse))
     p.w_b = p.w_b.add(c.inv_i_b.mul_vec(impulse))
+}
+
+/// The reverse of `push_turning`.
+@inline
+pub fn JointPair.pull_turning(mut p: JointPair, c: JointBase, impulse: Vec3, turn_a: Vec3, turn_b: Vec3) {
+    p.v_a = p.v_a.mul_add(c.inv_mass_a, impulse)
+    p.w_a = p.w_a.add(c.inv_i_a.mul_vec(turn_a))
+    p.v_b = p.v_b.mul_sub(c.inv_mass_b, impulse)
+    p.w_b = p.w_b.sub(c.inv_i_b.mul_vec(turn_b))
+}
+
+/// The reverse of `turn`.
+@inline
+pub fn JointPair.turn_back(mut p: JointPair, c: JointBase, impulse: Vec3) {
+    p.w_a = p.w_a.add(c.inv_i_a.mul_vec(impulse))
+    p.w_b = p.w_b.sub(c.inv_i_b.mul_vec(impulse))
 }
 
 /// How a row works against its error: the speed that it adds, and how much of the impulse of a rigid one it takes and gives back.
@@ -221,3 +239,11 @@ pub fn hold_points(mut p: JointPair, mut given: Vec3, c: JointBase, use_bias: bo
     given = given.add(impulse)
     p.push(c, r_a, r_b, impulse)
 }
+
+/// How fast the second point moves against the first.
+@inline
+pub fn point_speed(p: JointPair, r_a: Vec3, r_b: Vec3) -> Vec3 { p.v_b.add(p.w_b.cross(r_b)).sub(p.v_a.add(p.w_a.cross(r_a))) }
+
+/// How far the second frame is turned from the first, as a vector in the world. `rel_q` is the second one seen from the first.
+@inline
+pub fn turn_from_rest(q_a: Quat, rel_q: Quat) -> Vec3 { q_a.rotate(rel_q.delta_rotation(Quat.IDENTITY)).neg() }

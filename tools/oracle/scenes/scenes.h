@@ -40,6 +40,7 @@ void CreateBoxSpinner( b3WorldId world, Random* r );
 // joints.c, for the random worlds too.
 b3JointId AddAnyJoint( b3WorldId world, Random* r, b3BodyId a, b3BodyId b );
 void ChangeAnyJoint( b3JointId joint, Random* r );
+bool RunsAway( b3WorldId world );
 
 // random_world.c
 void CreateRandomWorld( b3WorldId world, Random* r );

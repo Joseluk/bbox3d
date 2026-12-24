@@ -99,9 +99,19 @@ priv fn remove_joint(mut w: World, id: i32, wake_bodies: bool) {
     take_joint(mut w, id)
     let sim = w.joints.sims[at]
     match sim.joint_type {
+        .Filter => ()
+        .Parallel => w.joints.parallels.release(sim.slot)
+        .Distance => w.joints.distances.release(sim.slot)
+        .Motor => w.joints.motors.release(sim.slot)
+        .Prismatic => w.joints.prismatics.release(sim.slot)
         .Revolute => w.joints.revolutes.release(sim.slot)
         .Spherical => w.joints.sphericals.release(sim.slot)
-        _ => ()
+        .Weld => w.joints.welds.release(sim.slot)
+        .Wheel => w.joints.wheels.release(sim.slot)
+        .Mover => w.joints.movers.release(sim.slot)
+        .Pogo => w.joints.pogos.release(sim.slot)
+        .MotionLock => w.joints.motion_locks.release(sim.slot)
+        .Tire => w.joints.tires.release(sim.slot)
     }
     w.joints.list[at].id = NONE
     w.joints.ids.release(id)

@@ -7,9 +7,19 @@ pub struct JointSource { pub a: u64, pub b: u64, pub def: JointDefs }
 
 @derive(Copy)
 pub enum JointDefs {
+    Parallel { def: bbox3d.ParallelJointDef },
+    Distance { def: bbox3d.DistanceJointDef },
     Filter { def: bbox3d.FilterJointDef },
+    Motor { def: bbox3d.MotorJointDef },
+    Prismatic { def: bbox3d.PrismaticJointDef },
     Revolute { def: bbox3d.RevoluteJointDef },
     Spherical { def: bbox3d.SphericalJointDef },
+    Weld { def: bbox3d.WeldJointDef },
+    Wheel { def: bbox3d.WheelJointDef },
+    Mover { def: bbox3d.MoverJointDef },
+    Pogo { def: bbox3d.PogoJointDef },
+    MotionLock { def: bbox3d.MotionLockJointDef },
+    Tire { def: bbox3d.TireJointDef },
 }
 
 /// What is changed in a joint, and to what.
@@ -18,9 +28,9 @@ pub struct JointChange { pub joint: u64, pub what: JointSetting, pub f: [f32; 8]
 
 @derive(Copy, Eq)
 pub enum JointSetting {
-    FrameA, FrameB, Collide, Tuning, ForceThreshold, TorqueThreshold, Wake,
-    RevoluteHertz, RevoluteDamping, RevoluteTarget, RevoluteLimits, RevoluteMotor, RevoluteSpeed, RevoluteTorque,
-    SphericalHertz, SphericalDamping, SphericalCone, SphericalVelocity, SphericalTorque,
+    FrameA, FrameB, Collide, Tuning, ForceThreshold, TorqueThreshold, Wake, ParallelHertz, ParallelDamping, ParallelTorque, DistanceLength,
+    MotorVelocity, PrismaticSpeed, RevoluteHertz, RevoluteDamping, RevoluteSpeed, RevoluteTorque, SphericalHertz, SphericalDamping,
+    SphericalVelocity, SphericalTorque, WeldHertz, WheelAngle, MoverVelocity, PogoLength, LockY, TireContact, TireBrake,
 }
 
 /// What a word stands for, and how many numbers go with it.
@@ -33,18 +43,27 @@ priv fn joint_setting(name: str, line: u64) -> (JointSetting, u64) fails { BadSc
         "force-threshold" => (.ForceThreshold, 1)
         "torque-threshold" => (.TorqueThreshold, 1)
         "wake" => (.Wake, 0)
+        "parallel-hertz" => (.ParallelHertz, 1)
+        "parallel-damping" => (.ParallelDamping, 1)
+        "parallel-torque" => (.ParallelTorque, 1)
+        "distance-length" => (.DistanceLength, 1)
+        "motor-velocity" => (.MotorVelocity, 3)
+        "prismatic-speed" => (.PrismaticSpeed, 1)
         "revolute-hertz" => (.RevoluteHertz, 1)
         "revolute-damping" => (.RevoluteDamping, 1)
-        "revolute-target" => (.RevoluteTarget, 1)
-        "revolute-limits" => (.RevoluteLimits, 2)
-        "revolute-motor" => (.RevoluteMotor, 1)
         "revolute-speed" => (.RevoluteSpeed, 1)
         "revolute-torque" => (.RevoluteTorque, 1)
         "spherical-hertz" => (.SphericalHertz, 1)
         "spherical-damping" => (.SphericalDamping, 1)
-        "spherical-cone" => (.SphericalCone, 1)
         "spherical-velocity" => (.SphericalVelocity, 3)
         "spherical-torque" => (.SphericalTorque, 1)
+        "weld-hertz" => (.WeldHertz, 1)
+        "wheel-angle" => (.WheelAngle, 1)
+        "mover-velocity" => (.MoverVelocity, 3)
+        "pogo-length" => (.PogoLength, 1)
+        "lock-y" => (.LockY, 1)
+        "tire-contact" => (.TireContact, 6)
+        "tire-brake" => (.TireBrake, 1)
         _ => fail unknown(name, line)
     }
 }
@@ -83,9 +102,19 @@ priv fn joint_source(text: str, mut w: Words) -> JointSource fails { BadScene } 
     let a = whole(text, mut w)?
     let b = whole(text, mut w)?
     let def: JointDefs = match kind {
+        "parallel" => .Parallel { def: parallel_def(text, mut w)? }
+        "distance" => .Distance { def: distance_def(text, mut w)? }
         "filter" => .Filter { def: filter_def(text, mut w)? }
+        "motor" => .Motor { def: motor_def(text, mut w)? }
+        "prismatic" => .Prismatic { def: prismatic_def(text, mut w)? }
         "revolute" => .Revolute { def: revolute_def(text, mut w)? }
         "spherical" => .Spherical { def: spherical_def(text, mut w)? }
+        "weld" => .Weld { def: weld_def(text, mut w)? }
+        "wheel" => .Wheel { def: wheel_def(text, mut w)? }
+        "mover" => .Mover { def: mover_def(text, mut w)? }
+        "pogo" => .Pogo { def: pogo_def(text, mut w)? }
+        "motion-lock" => .MotionLock { def: motion_lock_def(text, mut w)? }
+        "tire" => .Tire { def: tire_def(text, mut w)? }
         _ => fail unknown(kind, w.line)
     }
     JointSource { a, b, def }
@@ -97,6 +126,85 @@ priv fn filter_def(text: str, mut w: Words) -> bbox3d.FilterJointDef fails { Bad
         let key = word(text, mut w)
         if key.len() == 0 { return d }
         if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+    }
+}
+
+priv fn parallel_def(text: str, mut w: Words) -> bbox3d.ParallelJointDef fails { BadScene } {
+    let d = bbox3d.ParallelJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "hertz" => d.hertz = float(text, mut w)?
+            "damping" => d.damping_ratio = float(text, mut w)?
+            "max-torque" => d.max_torque = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn distance_def(text: str, mut w: Words) -> bbox3d.DistanceJointDef fails { BadScene } {
+    let d = bbox3d.DistanceJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "length" => d.length = float(text, mut w)?
+            "spring" => d.enable_spring = flag(text, mut w)?
+            "lower-force" => d.lower_spring_force = float(text, mut w)?
+            "upper-force" => d.upper_spring_force = float(text, mut w)?
+            "hertz" => d.hertz = float(text, mut w)?
+            "damping" => d.damping_ratio = float(text, mut w)?
+            "limit" => d.enable_limit = flag(text, mut w)?
+            "min" => d.min_length = float(text, mut w)?
+            "max" => d.max_length = float(text, mut w)?
+            "motor" => d.enable_motor = flag(text, mut w)?
+            "max-motor-force" => d.max_motor_force = float(text, mut w)?
+            "motor-speed" => d.motor_speed = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn motor_def(text: str, mut w: Words) -> bbox3d.MotorJointDef fails { BadScene } {
+    let d = bbox3d.MotorJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "velocity" => d.linear_velocity = vec3(text, mut w)?
+            "max-velocity-force" => d.max_velocity_force = float(text, mut w)?
+            "spin" => d.angular_velocity = vec3(text, mut w)?
+            "max-velocity-torque" => d.max_velocity_torque = float(text, mut w)?
+            "hertz" => d.linear_hertz = float(text, mut w)?
+            "damping" => d.linear_damping_ratio = float(text, mut w)?
+            "max-spring-force" => d.max_spring_force = float(text, mut w)?
+            "spin-hertz" => d.angular_hertz = float(text, mut w)?
+            "spin-damping" => d.angular_damping_ratio = float(text, mut w)?
+            "max-spring-torque" => d.max_spring_torque = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn prismatic_def(text: str, mut w: Words) -> bbox3d.PrismaticJointDef fails { BadScene } {
+    let d = bbox3d.PrismaticJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "spring" => d.enable_spring = flag(text, mut w)?
+            "hertz" => d.hertz = float(text, mut w)?
+            "damping" => d.damping_ratio = float(text, mut w)?
+            "target" => d.target_translation = float(text, mut w)?
+            "limit" => d.enable_limit = flag(text, mut w)?
+            "lower" => d.lower_translation = float(text, mut w)?
+            "upper" => d.upper_translation = float(text, mut w)?
+            "motor" => d.enable_motor = flag(text, mut w)?
+            "max-motor-force" => d.max_motor_force = float(text, mut w)?
+            "motor-speed" => d.motor_speed = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
     }
 }
 
@@ -145,11 +253,142 @@ priv fn spherical_def(text: str, mut w: Words) -> bbox3d.SphericalJointDef fails
     }
 }
 
+priv fn weld_def(text: str, mut w: Words) -> bbox3d.WeldJointDef fails { BadScene } {
+    let d = bbox3d.WeldJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "hertz" => d.linear_hertz = float(text, mut w)?
+            "spin-hertz" => d.angular_hertz = float(text, mut w)?
+            "damping" => d.linear_damping_ratio = float(text, mut w)?
+            "spin-damping" => d.angular_damping_ratio = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn wheel_def(text: str, mut w: Words) -> bbox3d.WheelJointDef fails { BadScene } {
+    let d = bbox3d.WheelJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "spring" => d.enable_suspension_spring = flag(text, mut w)?
+            "hertz" => d.suspension_hertz = float(text, mut w)?
+            "damping" => d.suspension_damping_ratio = float(text, mut w)?
+            "limit" => d.enable_suspension_limit = flag(text, mut w)?
+            "lower" => d.lower_suspension_limit = float(text, mut w)?
+            "upper" => d.upper_suspension_limit = float(text, mut w)?
+            "spin" => d.enable_spin_motor = flag(text, mut w)?
+            "max-spin-torque" => d.max_spin_torque = float(text, mut w)?
+            "spin-speed" => d.spin_speed = float(text, mut w)?
+            "steering" => d.enable_steering = flag(text, mut w)?
+            "steering-hertz" => d.steering_hertz = float(text, mut w)?
+            "steering-damping" => d.steering_damping_ratio = float(text, mut w)?
+            "steering-angle" => d.target_steering_angle = float(text, mut w)?
+            "max-steering-torque" => d.max_steering_torque = float(text, mut w)?
+            "steering-limit" => d.enable_steering_limit = flag(text, mut w)?
+            "steering-lower" => d.lower_steering_limit = float(text, mut w)?
+            "steering-upper" => d.upper_steering_limit = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn mover_def(text: str, mut w: Words) -> bbox3d.MoverJointDef fails { BadScene } {
+    let d = bbox3d.MoverJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "velocity" => d.linear_velocity = vec3(text, mut w)?
+            "max-force" => d.max_force = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn pogo_def(text: str, mut w: Words) -> bbox3d.PogoJointDef fails { BadScene } {
+    let d = bbox3d.PogoJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "normal" => d.normal = vec3(text, mut w)?
+            "hertz" => d.hertz = float(text, mut w)?
+            "damping" => d.damping_ratio = float(text, mut w)?
+            "rest" => d.rest_length = float(text, mut w)?
+            "max-tension" => d.max_tension_force = float(text, mut w)?
+            "max-compression" => d.max_compression_force = float(text, mut w)?
+            "impulse" => d.impulse = float(text, mut w)?
+            "speed" => d.velocity = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn motion_lock_def(text: str, mut w: Words) -> bbox3d.MotionLockJointDef fails { BadScene } {
+    let d = bbox3d.MotionLockJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "x" => d.lock_linear_x = flag(text, mut w)?
+            "y" => d.lock_linear_y = flag(text, mut w)?
+            "z" => d.lock_linear_z = flag(text, mut w)?
+            "xy" => d.lock_angular_xy = flag(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn tire_def(text: str, mut w: Words) -> bbox3d.TireJointDef fails { BadScene } {
+    let d = bbox3d.TireJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "normal" => d.normal = vec3(text, mut w)?
+            "radius" => d.radius = float(text, mut w)?
+            "half-width" => d.half_width = float(text, mut w)?
+            "max-length" => d.max_suspension_length = float(text, mut w)?
+            "rest" => d.rest_length = float(text, mut w)?
+            "hertz" => d.suspension_hertz = float(text, mut w)?
+            "damping" => d.suspension_damping_ratio = float(text, mut w)?
+            "bump-damping" => d.bump_damping_ratio = float(text, mut w)?
+            "max-force" => d.max_suspension_force = float(text, mut w)?
+            "stop-hertz" => d.bump_stop_hertz = float(text, mut w)?
+            "stop-damping" => d.bump_stop_damping_ratio = float(text, mut w)?
+            "lateral" => d.lateral_friction = float(text, mut w)?
+            "rolling" => d.rolling_friction = float(text, mut w)?
+            "resistance" => d.rolling_resistance = float(text, mut w)?
+            "brake" => d.brake_force = float(text, mut w)?
+            "height" => d.tire_force_height = float(text, mut w)?
+            "suspension-impulse" => d.suspension_impulse = float(text, mut w)?
+            "stop-impulse" => d.stop_impulse = float(text, mut w)?
+            "lateral-impulse" => d.lateral_impulse = float(text, mut w)?
+            "rolling-impulse" => d.rolling_impulse = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
 priv fn make_joint(mut w: bbox3d.World, a: bbox3d.BodyId, b: bbox3d.BodyId, defs: JointDefs) -> bbox3d.JointId fails { bbox3d.WorldError } {
     match defs {
+        .Parallel { def } => w.create_parallel_joint(bbox3d.ParallelJointDef { base: tie(def.base, a, b), ..def })?
+        .Distance { def } => w.create_distance_joint(bbox3d.DistanceJointDef { base: tie(def.base, a, b), ..def })?
         .Filter { def } => w.create_filter_joint(bbox3d.FilterJointDef { base: tie(def.base, a, b), ..def })?
+        .Motor { def } => w.create_motor_joint(bbox3d.MotorJointDef { base: tie(def.base, a, b), ..def })?
+        .Prismatic { def } => w.create_prismatic_joint(bbox3d.PrismaticJointDef { base: tie(def.base, a, b), ..def })?
         .Revolute { def } => w.create_revolute_joint(bbox3d.RevoluteJointDef { base: tie(def.base, a, b), ..def })?
         .Spherical { def } => w.create_spherical_joint(bbox3d.SphericalJointDef { base: tie(def.base, a, b), ..def })?
+        .Weld { def } => w.create_weld_joint(bbox3d.WeldJointDef { base: tie(def.base, a, b), ..def })?
+        .Wheel { def } => w.create_wheel_joint(bbox3d.WheelJointDef { base: tie(def.base, a, b), ..def })?
+        .Mover { def } => w.create_mover_joint(bbox3d.MoverJointDef { base: tie(def.base, a, b), ..def })?
+        .Pogo { def } => w.create_pogo_joint(bbox3d.PogoJointDef { base: tie(def.base, a, b), ..def })?
+        .MotionLock { def } => w.create_motion_lock_joint(bbox3d.MotionLockJointDef { base: tie(def.base, a, b), ..def })?
+        .Tire { def } => w.create_tire_joint(bbox3d.TireJointDef { base: tie(def.base, a, b), ..def })?
     }
 }
 
@@ -158,25 +397,35 @@ priv fn tie(base: bbox3d.JointDef, a: bbox3d.BodyId, b: bbox3d.BodyId) -> bbox3d
 priv fn change_joint(mut w: bbox3d.World, id: bbox3d.JointId, what: JointSetting, f: [f32; 8]) fails { bbox3d.WorldError } {
     let v = bbox3d.Vec3.new(f[0], f[1], f[2])
     let frame = bbox3d.Transform { p: v, q: bbox3d.Quat.new(f[3], f[4], f[5], f[6]) }
+    let on = f[0] != 0.0
     match what {
         .FrameA => w.set_joint_local_frame_a(id, frame)?
         .FrameB => w.set_joint_local_frame_b(id, frame)?
-        .Collide => w.set_joint_collide_connected(id, f[0] != 0.0)?
+        .Collide => w.set_joint_collide_connected(id, on)?
         .Tuning => w.set_joint_constraint_tuning(id, f[0], f[1])?
         .ForceThreshold => w.set_joint_force_threshold(id, f[0])?
         .TorqueThreshold => w.set_joint_torque_threshold(id, f[0])?
         .Wake => w.wake_joint_bodies(id)?
+        .ParallelHertz => w.set_parallel_spring_hertz(id, f[0])?
+        .ParallelDamping => w.set_parallel_spring_damping_ratio(id, f[0])?
+        .ParallelTorque => w.set_max_parallel_torque(id, f[0])?
+        .DistanceLength => w.set_distance_length(id, f[0])?
+        .MotorVelocity => w.set_motor_linear_velocity(id, v)?
+        .PrismaticSpeed => w.set_prismatic_motor_speed(id, f[0])?
         .RevoluteHertz => w.set_revolute_spring_hertz(id, f[0])?
         .RevoluteDamping => w.set_revolute_spring_damping_ratio(id, f[0])?
-        .RevoluteTarget => w.set_revolute_target_angle(id, f[0])?
-        .RevoluteLimits => w.set_revolute_limits(id, f[0], f[1])?
-        .RevoluteMotor => w.enable_revolute_motor(id, f[0] != 0.0)?
         .RevoluteSpeed => w.set_revolute_motor_speed(id, f[0])?
         .RevoluteTorque => w.set_max_revolute_motor_torque(id, f[0])?
         .SphericalHertz => w.set_spherical_spring_hertz(id, f[0])?
         .SphericalDamping => w.set_spherical_spring_damping_ratio(id, f[0])?
-        .SphericalCone => w.set_spherical_cone_limit(id, f[0])?
         .SphericalVelocity => w.set_spherical_motor_velocity(id, v)?
         .SphericalTorque => w.set_max_spherical_motor_torque(id, f[0])?
+        .WeldHertz => w.set_weld_linear_hertz(id, f[0])?
+        .WheelAngle => w.set_wheel_target_steering_angle(id, f[0])?
+        .MoverVelocity => w.set_mover_linear_velocity(id, v)?
+        .PogoLength => w.set_pogo_rest_length(id, f[0])?
+        .LockY => w.enable_motion_lock_linear(id, 1, on)?
+        .TireContact => w.set_tire_contact(id, v, bbox3d.Vec3.new(f[3], f[4], f[5]))?
+        .TireBrake => w.set_tire_brake_force(id, f[0])?
     }
 }

@@ -91,14 +91,35 @@ pub struct JointStore {
     pub sims: Vec<JointSim>
     pub ids: IdPool
     pub events: Vec<JointEvent>
+    pub parallels: JointPool<ParallelJoint>
+    pub distances: JointPool<DistanceJoint>
+    pub motors: JointPool<MotorJoint>
+    pub prismatics: JointPool<PrismaticJoint>
     pub revolutes: JointPool<RevoluteJoint>
     pub sphericals: JointPool<SphericalJoint>
+    pub welds: JointPool<WeldJoint>
+    pub wheels: JointPool<WheelJoint>
+    pub movers: JointPool<MoverJoint>
+    pub pogos: JointPool<PogoJoint>
+    pub motion_locks: JointPool<MotionLockJoint>
+    pub tires: JointPool<TireJoint>
 }
 
 pub fn JointStore.new() -> JointStore {
     JointStore {
         list: [], sims: [], ids: IdPool.new(), events: [],
-        revolutes: JointPool.new<RevoluteJoint>(), sphericals: JointPool.new<SphericalJoint>(),
+        parallels: JointPool.new<ParallelJoint>(),
+        distances: JointPool.new<DistanceJoint>(),
+        motors: JointPool.new<MotorJoint>(),
+        prismatics: JointPool.new<PrismaticJoint>(),
+        revolutes: JointPool.new<RevoluteJoint>(),
+        sphericals: JointPool.new<SphericalJoint>(),
+        welds: JointPool.new<WeldJoint>(),
+        wheels: JointPool.new<WheelJoint>(),
+        movers: JointPool.new<MoverJoint>(),
+        pogos: JointPool.new<PogoJoint>(),
+        motion_locks: JointPool.new<MotionLockJoint>(),
+        tires: JointPool.new<TireJoint>(),
     }
 }
 

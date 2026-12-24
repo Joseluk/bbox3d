@@ -464,9 +464,19 @@ static b3JointId CreateJoint( b3WorldId world, b3JointType type, const JointDefs
 	{                                                                                                                                \
 		return CreateJoint( world, TYPE, &(JointDefs){ .FIELD = *def } );                                                            \
 	}
+CREATE_JOINT( Parallel, parallel, b3_parallelJoint )
+CREATE_JOINT( Distance, distance, b3_distanceJoint )
 CREATE_JOINT( Filter, filter, b3_filterJoint )
+CREATE_JOINT( Motor, motor, b3_motorJoint )
+CREATE_JOINT( Prismatic, prismatic, b3_prismaticJoint )
 CREATE_JOINT( Revolute, revolute, b3_revoluteJoint )
 CREATE_JOINT( Spherical, spherical, b3_sphericalJoint )
+CREATE_JOINT( Weld, weld, b3_weldJoint )
+CREATE_JOINT( Wheel, wheel, b3_wheelJoint )
+CREATE_JOINT( Mover, mover, b3_moverJoint )
+CREATE_JOINT( Pogo, pogo, b3_pogoJoint )
+CREATE_JOINT( MotionLock, motionLock, b3_motionLockJoint )
+CREATE_JOINT( Tire, tire, b3_tireJoint )
 
 void Record_DestroyJoint( b3JointId joint, bool wakeAttached )
 {
