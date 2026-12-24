@@ -58,11 +58,9 @@ pub struct DynamicTree {
     priv count: i32 = 0
     /// Every node comes before those inside, as a rebuild leaves them. New proxies can break it.
     priv ordered: bool = true
-    // For rebuilding: the other list of nodes, and the leaves with the order they get.
+    /// For rebuilding: the other list of nodes.
     priv swap_nodes: Vec<TreeNode> = []
-    priv leaf_nodes: Vec<TreeNode> = []
-    priv leaf_indices: Vec<i32> = []
-    priv leaf_centers: Vec<Vec3> = []
+    priv rebuild_buffers: RebuildBuffers = RebuildBuffers {}
 }
 
 priv fn empty_node() -> TreeNode {
