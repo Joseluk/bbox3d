@@ -3,13 +3,16 @@
 /// `bbox3d-parity cases` prints the names of the cases.
 /// `bbox3d-parity run CASE SEED COUNT FILE [FIRST]` gives CASE as many inputs as COUNT, from FIRST on, and writes to FILE
 /// each of them and what comes out.
-/// `bbox3d-parity play SCENE FILE [THREADS]` plays a scene of `tools/oracle/scenes`, and writes what comes of each step.
+/// `bbox3d-parity play SCENE FILE` plays a scene of `tools/oracle/scenes`, and writes what comes of each step.
 ///
 /// `bbox3d-parity record SCENE FILE FROM` plays a scene and saves a recording of it, from the end of step FROM on.
 /// `bbox3d-parity replay RECORDING FILE` plays a recording, of either side, and writes where everything is after each frame.
 /// `bbox3d-parity same RECORDING RECORDING` says whether two recordings are the same, but for what lies between the fields of a snapshot.
 /// `bbox3d-parity saved SCENE SEED` plays a scene in two worlds, of which one is saved and taken back at random steps, and compares them.
 /// `bbox3d-parity fuzz RECORDING SEED FIRST COUNT [each]` spoils a recording in COUNT ways and plays what comes of it. With `each` it says which one it is at.
+///
+/// With `--threads N` before `play`, `record`, `replay` or `saved` the steps are made by N threads, and their work is cut in the smallest parts, so that also
+/// a small scene needs all of them. Of the two worlds of `saved` only the one that is taken back has them.
 ///
 /// To add a case: a function in a file of its own, its name here twice, and the same in `tools/oracle/cases`.
 namespace bbox3d_parity
@@ -75,15 +78,20 @@ priv fn run_case(name: str, mut w: Writer, mut r: Random) {
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    let args = std.os.args()
+    let given = std.os.args()
+    let threads: u64 = 1
+    let skipped: u64 = 0
+    if given.len() > 2 && given[0] == "--threads" {
+        threads = std.num.parse_u64(given[1]) catch { std.Malformed { .. } | std.Overflow { .. } => return usage() }
+        skipped = 2
+    }
+    let args = given.view_of()[skipped..]
     if args.len() == 1 && args[0] == "cases" {
         let names = ""
         for name in CASES { names.push("$name\n") }
         return try { std.sys.Stdio.write_out(names)?; 0 } catch { std.sys.IoError { .. } => 2 }
     }
-    if (args.len() == 3 || args.len() == 4) && args[0] == "play" {
-        let threads: u64 = 1
-        if args.len() == 4 { threads = try { std.num.parse_u64(args[3])? } catch { std.Malformed { .. } | std.Overflow { .. } => return usage() } }
+    if args.len() == 3 && args[0] == "play" {
         return try { provide { std.tasks.PoolTasks } { play(args[1], args[2], threads)? } } catch {
             std.sys.IoError { .. } | std.Malformed { .. } => {
                 std.sys.Stdio.eprintln("bbox3d-parity: cannot read ${args[1]}, or cannot write ${args[2]}")
@@ -93,9 +101,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     }
     if args.len() == 4 && args[0] == "record" {
         let from = std.num.parse_u64(args[3]) catch { std.Malformed { .. } | std.Overflow { .. } => return usage() }
-        return on_files(args[1], args[2], from, .Record)
+        return provide { std.tasks.PoolTasks } { on_files(args[1], args[2], from, threads, .Record) }
     }
-    if args.len() == 3 && args[0] == "replay" { return on_files(args[1], args[2], 0, .Replay) }
+    if args.len() == 3 && args[0] == "replay" { return provide { std.tasks.PoolTasks } { on_files(args[1], args[2], 0, threads, .Replay) } }
     if args.len() >= 5 && args[0] == "fuzz" {
         let numbers: [u64; 3] = [0, 0, 0]
         try { for i in 0..3u64 { numbers[i] = std.num.parse_u64(args[2 + i])? } } catch { std.Malformed { .. } | std.Overflow { .. } => return usage() }
@@ -106,9 +114,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     }
     if args.len() == 3 && args[0] == "saved" {
         let seed = std.num.parse_u64(args[2]) catch { std.Malformed { .. } | std.Overflow { .. } => return usage() }
-        return on_files(args[1], "", seed, .Saved)
+        return provide { std.tasks.PoolTasks } { on_files(args[1], "", seed, threads, .Saved) }
     }
-    if args.len() == 3 && args[0] == "same" { return on_files(args[1], args[2], 0, .Same) }
+    if args.len() == 3 && args[0] == "same" { return provide { std.tasks.PoolTasks } { on_files(args[1], args[2], 0, threads, .Same) } }
     if args.len() < 5 || args.len() > 6 || args[0] != "run" { return usage() }
     let numbers: [u64; 3] = [0, 0, 0]
     try {
@@ -126,8 +134,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
 
 priv fn usage() -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage: bbox3d-parity cases")
+    std.sys.Stdio.eprintln("       bbox3d-parity [--threads N] play | record | replay | saved ...")
     std.sys.Stdio.eprintln("       bbox3d-parity run CASE SEED COUNT FILE [FIRST]")
-    std.sys.Stdio.eprintln("       bbox3d-parity play SCENE FILE [THREADS]")
+    std.sys.Stdio.eprintln("       bbox3d-parity play SCENE FILE")
     std.sys.Stdio.eprintln("       bbox3d-parity record SCENE FILE FROM")
     std.sys.Stdio.eprintln("       bbox3d-parity replay RECORDING FILE")
     std.sys.Stdio.eprintln("       bbox3d-parity same RECORDING RECORDING")

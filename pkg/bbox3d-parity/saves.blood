@@ -43,19 +43,20 @@ priv fn save_and_go_back(mut p: bbox3d_scene.Player, mut shapes: bbox3d.Geometry
 }
 
 /// Says what went wrong, and then leaves that step of both worlds beside the scene. Prints how much was compared.
-priv fn play_saved(path: str, seed: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails {
+priv fn play_saved(path: str, seed: u64, threads: u64) -> str needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails {
     std.sys.IoError, std.Malformed, bbox3d_scene.BadScene, bbox3d_scene.Refused, bbox3d.RecordingError, bbox3d.WorldError,
 } {
     let scene = bbox3d_scene.Scene.parse(std.sys.Fs.read_text(path)?)?
     let steady = bbox3d_scene.Player.new(scene)?
     let jumping = bbox3d_scene.Player.new(scene)?
+    if threads > 1 { jumping.cut_work_finely()? }
     let shapes = bbox3d.GeometryTable.new()
     let r = Random.of(seed, 0)
     let (first, second) = (Writer.new(), Writer.new())
     let (step, saves, compared) = (0u64, 0u64, 0u64)
     let every = 2 + r.below(12)
     while steady.step(scene)? {
-        if !jumping.step(scene)? { return "ends too soon in the world that was saved" }
+        if !step_player(mut jumping, scene, threads)? { return "ends too soon in the world that was saved" }
         put_all(mut first, steady, step)
         put_all(mut second, jumping, step)
         step += 1
@@ -71,6 +72,8 @@ priv fn play_saved(path: str, seed: u64) -> str needs { std.sys.Fs, std.sys.Stdi
         if r.below(every) != 0 { continue }
         saves += 1
         let wrong = save_and_go_back(mut jumping, mut shapes, mut r)?
+        // It can be in a new world now.
+        if threads > 1 { jumping.cut_work_finely()? }
         if !wrong.is_empty() { return "$wrong, with seed $seed after step $step" }
     }
     std.sys.Stdio.eprintln("$path: taken back $saves times in $step steps, $compared bytes the same")

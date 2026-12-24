@@ -1,7 +1,7 @@
 /// Plays a scene and writes what comes of each step, as `PutStep` of `tools/oracle/scene.c` does.
 namespace bbox3d_parity
 
-/// `bbox3d-parity play SCENE FILE [THREADS]`. With threads the work is cut in the smallest parts, so that also a small scene needs all of them.
+/// `bbox3d-parity play SCENE FILE`
 priv fn play(scene_path: str, path: str, threads: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let text = std.sys.Fs.read_text(scene_path)?
     let scene = try { bbox3d_scene.Scene.parse(text)? } catch {
@@ -19,7 +19,7 @@ priv fn play(scene_path: str, path: str, threads: u64) -> u8 needs { std.sys.Fs,
         if threads > 1 { p.cut_work_finely()? }
         w.input(0)
         let step: u64 = 0
-        while if threads == 1 { p.step(scene)? } else { p.step_threads(scene, threads)? } {
+        while step_player(mut p, scene, threads)? {
             put_answers(mut w, p)
             put_step(mut w, p, step == 0)
             put_sensors(mut w, p.world, p.shapes)
@@ -50,6 +50,10 @@ priv fn play(scene_path: str, path: str, threads: u64) -> u8 needs { std.sys.Fs,
         return 2
     }
     failed
+}
+
+priv fn step_player(mut p: bbox3d_scene.Player, scene: bbox3d_scene.Scene, threads: u64) -> bool needs { std.tasks.Tasks } fails { bbox3d_scene.Refused } {
+    if threads == 1 { p.step(scene)? } else { p.step_threads(scene, threads)? }
 }
 
 priv fn put_shape(mut w: Writer, name: str, generation: str, id: bbox3d.ShapeId) {

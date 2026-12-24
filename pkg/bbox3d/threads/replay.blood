@@ -1,0 +1,31 @@
+/// Playing a recording with several threads. It gives the same bits, with however many threads it was recorded, and `Replay.has_diverged` looks whether it did.
+namespace bbox3d
+
+/// As `Replay.step_frame`, with up to `threads` threads. See `World.step_threads`.
+pub fn Replay.step_frame_threads(mut p: Replay, threads: u64) -> bool needs { std.tasks.Tasks } fails { RecordingError } {
+    let hooks = Vec.filled(std.num.clamp(threads, 1, MAX_WORKERS.to_u64()), NoHooks {})
+    p.step_frame_threads_with(mut hooks)?
+}
+
+/// As `Replay.step_frame_with`, with as many threads as there are hooks: from 1 to `MAX_WORKERS`. See `World.step_threads_with`.
+pub fn Replay.step_frame_threads_with<H: StepHooks + std.Portable + std.Storable>(mut p: Replay, mut hooks: Vec<H>) -> bool needs { std.tasks.Tasks } fails { RecordingError }
+    requires !hooks.is_empty() && hooks.len() <= MAX_WORKERS.to_u64()
+{
+    p.is_at_pre_step = false
+    let walk = FrameWalk {}
+    loop {
+        match play_to_step(mut p, mut walk)? {
+            .End { played } => return played
+            .Step { step } => {
+                let done = try { p.world.step_threads_with(mut hooks, step.dt, step.sub_steps)? }
+                end_replay_step(mut p, mut walk, done.is_ok())?
+            }
+        }
+    }
+}
+
+/// As `Replay.seek`, with up to `threads` threads.
+pub fn Replay.seek_threads(mut p: Replay, frame: u64, threads: u64) needs { std.tasks.Tasks } fails { RecordingError } {
+    go_near(mut p, frame)?
+    while p.frame < frame && p.step_frame_threads(threads)? {}
+}

@@ -160,55 +160,109 @@ pub fn Replay.sub_step_frame(mut p: Replay) fails { RecordingError } {
 }
 
 priv fn play_frame<H: StepHooks>(mut p: Replay, mut hooks: H, halves: bool) -> bool fails { RecordingError } {
-    if p.is_at_end { return false }
-    if !p.is_at_pre_step {
+    let walk = FrameWalk { halves: halves }
+    loop {
+        match play_to_step(mut p, mut walk)? {
+            .End { played } => return played
+            .Step { step } => {
+                let done = try { p.world.step_with(mut hooks, step.dt, step.sub_steps)? }
+                end_replay_step(mut p, mut walk, done.is_ok())?
+            }
+        }
+    }
+}
+
+/// How far the frame is that is played.
+@derive(Copy)
+priv struct FrameWalk { halves: bool = false, has_begun: bool = false, stepped: bool = false, made_bodies: bool = false }
+
+/// Why `play_to_step` stopped: for a step, which the caller has to do, since only it knows with how many threads, or because the frame is over.
+@derive(Copy)
+priv enum WalkStop { Step { step: StepRecord }, End { played: bool } }
+
+/// Goes on with a frame, up to its step or, after that, to its end.
+priv fn play_to_step(mut p: Replay, mut walk: FrameWalk) -> WalkStop fails { RecordingError } {
+    if p.is_at_end && !walk.stepped { return .End { played: false } }
+    if !p.is_at_pre_step && !walk.has_begun {
         p.queries.clear()
         p.hits.clear()
     }
-    let stepped = false
-    let made_bodies = false
+    walk.has_begun = true
     loop {
         if p.at >= p.end { break }
         let op = p.data[p.at]
         // After the step only the number of where everything is belongs to this frame.
-        if stepped && op != OP_STATE_HASH {
+        if walk.stepped && op != OP_STATE_HASH {
             if p.frame > p.policy.last && p.frame % p.policy.interval == 0 { keep_frame(mut p) }
-            return true
+            return .End { played: true }
         }
-        if halves && !p.is_at_pre_step && made_bodies && op == OP_STEP {
-            p.is_at_pre_step = true
-            return true
+        if op == OP_STEP {
+            if walk.halves && !p.is_at_pre_step && walk.made_bodies {
+                p.is_at_pre_step = true
+                return .End { played: true }
+            }
+            let step = read_step(mut p) catch { e => {
+                give_up(mut p)
+                fail e
+            } }
+            return .Step { step }
         }
-        play_record(mut p, mut hooks) catch { e => {
-            // Nothing after it can be trusted.
-            p.is_at_end = true
-            p.is_at_pre_step = false
+        play_record(mut p) catch { e => {
+            give_up(mut p)
             fail e
         } }
         if op == OP_DESTROY_WORLD { break }
-        if op == OP_CREATE_BODY { made_bodies = true }
-        if op == OP_STEP {
-            p.is_at_pre_step = false
-            p.frame += 1
-            stepped = true
-        } else if op == OP_STATE_HASH && p.has_diverged && p.diverge_frame.is_none() { p.diverge_frame = .Some(p.frame) }
+        if op == OP_CREATE_BODY { walk.made_bodies = true }
+        if op == OP_STATE_HASH && p.has_diverged && p.diverge_frame.is_none() { p.diverge_frame = .Some(p.frame) }
     }
-    p.is_at_end = true
-    p.is_at_pre_step = false
-    stepped
+    give_up(mut p)
+    .End { played: walk.stepped }
 }
 
-/// Plays the next record.
-priv fn play_record<H: StepHooks>(mut p: Replay, mut hooks: H) fails { RecordingError } {
+/// Nothing more is played: it is over, or nothing after this can be trusted.
+priv fn give_up(mut p: Replay) {
+    p.is_at_end = true
+    p.is_at_pre_step = false
+}
+
+/// After the world has done the step that `play_to_step` gave. What the recorded world took this one has to take too.
+priv fn end_replay_step(mut p: Replay, mut walk: FrameWalk, was_taken: bool) fails { RecordingError } {
+    if !was_taken {
+        give_up(mut p)
+        fail .Broken
+    }
+    p.is_at_pre_step = false
+    p.frame += 1
+    walk.stepped = true
+}
+
+/// The next record, without its operation, and goes on to the one after it.
+priv fn take_record(mut p: Replay) -> (u64, u64) fails { RecordingError } {
     if p.end - p.at < 4 { fail .Broken }
-    let op = p.data[p.at]
     let size = std.bytes.load_u24_le(p.data, p.at + 1).to_u64()
     let start = p.at + 4
     if size > p.end - start { fail .Broken }
     p.at = start + size
-    let r = ByteReader { data: p.data[start..start + size] }
+    (start, start + size)
+}
+
+/// The next record, which is of a step.
+priv fn read_step(mut p: Replay) -> StepRecord fails { RecordingError } {
+    let (start, end) = take_record(mut p)?
+    let r = ByteReader { data: p.data[start..end] }
+    let _ = r.u32()?
+    let step = next_step_record(mut r)?
+    if r.left() != 0 { fail .Broken }
+    step
+}
+
+/// Plays the next record.
+priv fn play_record(mut p: Replay) fails { RecordingError } {
+    let op = if p.at < p.end { p.data[p.at] } else { 0 }
+    let (start, end) = take_record(mut p)?
+    let r = ByteReader { data: p.data[start..end] }
     if names_world(op) { let _ = r.u32()? }
-    let known = try { play_operation(mut p.world, mut p.bodies, mut p.queries, mut p.hits, mut p.next_key, mut p.has_diverged, mut p.shapes, mut hooks, op, mut r)? } catch {
+    let known = try { play_operation(mut p.world, mut p.bodies, mut p.queries, mut p.hits, mut p.next_key, mut p.has_diverged, mut p.shapes, op, mut r)? } catch {
         // What the recorded world took this one has to take too.
         WorldError.StaleId | WorldError.InvalidInput | WorldError.TooManyShapes | WorldError.WrongJointType | WorldError.NotStatic => fail .Broken,
         _ => ?
@@ -217,9 +271,9 @@ priv fn play_record<H: StepHooks>(mut p: Replay, mut hooks: H) fails { Recording
 }
 
 /// Does what a record says. False if it is of a kind that is not known.
-priv fn play_operation<H: StepHooks>(
+priv fn play_operation(
     mut w: World, mut bodies: Vec<BodyId>, mut queries: Vec<ReplayQuery>, mut hits: Vec<ReplayHit>, mut next_key: u64, mut diverged: bool,
-    mut shapes: GeometryTable, mut hooks: H, op: u8, mut r: ByteReader,
+    mut shapes: GeometryTable, op: u8, mut r: ByteReader,
 ) -> bool fails { RecordingError, WorldError } {
     match op {
         OP_CREATE_BODY => {
@@ -248,7 +302,7 @@ priv fn play_operation<H: StepHooks>(
                 queries.push(move q)
                 return true
             }
-            return replay_call(mut w, mut hooks, mut shapes, op, mut r)? || replay_joint_call(mut w, op, mut r)?
+            return replay_call(mut w, mut shapes, op, mut r)? || replay_joint_call(mut w, op, mut r)?
         }
     }
     true
@@ -295,12 +349,17 @@ pub fn Replay.restart(mut p: Replay) fails { RecordingError } {
 
 /// Goes to the end of a frame, back or on, or to the last one if there are not so many. 0 is the beginning.
 pub fn Replay.seek(mut p: Replay, frame: u64) fails { RecordingError } {
+    go_near(mut p, frame)?
+    while p.frame < frame && p.step_frame()? {}
+}
+
+/// Goes to the last frame before `frame` that is known, unless going on from here is nearer.
+priv fn go_near(mut p: Replay, frame: u64) fails { RecordingError } {
     p.is_at_pre_step = false
     // The last one before it that was kept, so that the queries of the frame are played.
     let best: Option<u64> = .None
     for i in 0..p.keyframes.len() { if p.keyframes[i].frame < frame && (frame < p.frame || p.keyframes[i].frame > p.frame) { best = .Some(i) } }
     if best is .Some(i) { go_to_kept(mut p, i)? } else if frame < p.frame { p.restart()? }
-    while p.frame < frame && p.step_frame()? {}
 }
 
 priv fn go_to_kept(mut p: Replay, i: u64) fails { RecordingError } {

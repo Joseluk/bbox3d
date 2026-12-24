@@ -9,9 +9,11 @@ out=$1 name=$2 seed=$3 count=$4 builds=$5
 file=$out/$name.$seed
 failed=0
 
-# run PROGRAM FILE [THREADS]: what one side makes of it.
+# run PROGRAM FILE [OPTION...]: what one side makes of it. The options are for scenes.
 run() {
-    if [ "$count" = scene ]; then "$1" play "$file.scene" "$2" ${3:-}; else "$1" run "$name" "$seed" "$count" "$2"; fi
+    program=$1 to=$2
+    shift 2
+    if [ "$count" = scene ]; then "$program" "$@" play "$file.scene" "$to"; else "$program" run "$name" "$seed" "$count" "$to"; fi
 }
 # same TITLE THEIRS OURS
 same() {
@@ -35,7 +37,7 @@ same() {
         done
     fi
     # Where ours stops halfway, what it wrote until then tells more than that it did.
-    run "$out/bbox3d-parity" "$file.bbox3d" "${THREADS:-1}" || { echo "$name, seed $seed: bbox3d-parity failed"; failed=1; }
+    run "$out/bbox3d-parity" "$file.bbox3d" --threads "${THREADS:-1}" || { echo "$name, seed $seed: bbox3d-parity failed"; failed=1; }
     if same "$name, seed $seed" "$file.box3d" "$file.bbox3d"; then
         cp "$file.now" "$file.same"
         # And one bit changed is seen, or none of this means anything.

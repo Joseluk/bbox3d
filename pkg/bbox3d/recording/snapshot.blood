@@ -38,4 +38,5 @@ priv fn forget_step(mut w: World) {
     for c in mut w.step.runs.wide { c = WideContact.empty() }
     for c in mut w.step.runs.rest { c = WideRest.empty() }
     w.step.grown.reset(0)
+    w.step.blocks.forget()
 }

@@ -5,13 +5,13 @@ namespace bbox3d_parity
 priv enum Task { Record, Replay, Same, Saved }
 
 /// Does something with a file, or with two, and says what went wrong. `number` is a step or a seed.
-priv fn on_files(input: str, output: str, number: u64, task: Task) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn on_files(input: str, output: str, number: u64, threads: u64, task: Task) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
     let wrong = try {
         match task {
-            .Record => record(input, output, number)?
-            .Replay => replay(input, output)?
+            .Record => record(input, output, number, threads)?
+            .Replay => replay(input, output, threads)?
             .Same => compare_recordings(input, output)?
-            .Saved => play_saved(input, number)?
+            .Saved => play_saved(input, number, threads)?
         }
     } catch {
         std.sys.IoError { .. } => "cannot read or write a file"
@@ -40,14 +40,15 @@ priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoE
     bytes.into_vec()
 }
 
-priv fn record(scene_path: str, path: str, from: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails {
+priv fn record(scene_path: str, path: str, from: u64, threads: u64) -> str needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails {
     std.sys.IoError, std.Malformed, bbox3d_scene.BadScene, bbox3d_scene.Refused,
 } {
     let scene = bbox3d_scene.Scene.parse(std.sys.Fs.read_text(scene_path)?)?
     let p = bbox3d_scene.Player.new(scene)?
+    if threads > 1 { p.cut_work_finely()? }
     if from == 0 { p.world.start_recording() }
     let step: u64 = 0
-    while p.step(scene)? {
+    while step_player(mut p, scene, threads)? {
         step += 1
         if step == from { p.world.start_recording() }
     }
@@ -127,8 +128,9 @@ priv fn put_played_body(mut w: Writer, world: bbox3d.World, i: u64, id: bbox3d.B
     w.end()
 }
 
-priv fn replay(recording_path: str, path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bbox3d.RecordingError } {
+priv fn replay(recording_path: str, path: str, threads: u64) -> str needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, bbox3d.RecordingError, bbox3d.WorldError } {
     let p = bbox3d.Replay.new(read_file(recording_path)?)?
+    if threads > 1 { p.world.set_work_sizes(bbox3d.WorkSizes.LEAST)? }
     let file = std.sys.Fs.open(path, .Truncate)?
     defer close(move file)
     let w = Writer.new()
@@ -136,7 +138,7 @@ priv fn replay(recording_path: str, path: str) -> str needs { std.sys.Fs, std.sy
     put_frame(mut w, p, false)
     let ends: Vec<(u64, u64)> = [ended(p)]
     let frames = p.info().frame_count
-    while p.step_frame()? {
+    while if threads == 1 { p.step_frame()? } else { p.step_frame_threads(threads)? } {
         w.input(p.frame())
         put_frame(mut w, p, false)
         ends.push(ended(p))
@@ -149,7 +151,7 @@ priv fn replay(recording_path: str, path: str) -> str needs { std.sys.Fs, std.sy
     let places = [frames / 2, frames / 3, frames, 1]
     if frames > 0 {
         for i in 0..4u64 {
-            p.seek(places[i])?
+            if threads == 1 { p.seek(places[i])? } else { p.seek_threads(places[i], threads)? }
             w.input(frames + 1 + i)
             put_frame(mut w, p, true)
             if ended(p) != ends[places[i]] { wrong = "has other events after going back" }

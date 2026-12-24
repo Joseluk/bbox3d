@@ -1,0 +1,83 @@
+/// Recordings, replays and snapshots do not know how many threads there were.
+namespace bbox3d
+
+/// The recording of a world with some of everything, begun after some steps. `threads` as in `play_fair`, but with no hooks.
+priv fn record_fair(threads: [u64]) -> Vec<u8> needs { std.tasks.Tasks } fails { WorldError } {
+    let (w, ids) = fair(90)?
+    for step in 0..100u64 {
+        if step == 20 { w.start_recording() }
+        if step == 60 { w.set_linear_velocity(ids[5], Vec3.new(0.0, 9.0, 2.0))? }
+        if step == 70 { w.destroy_body(ids[9])? }
+        let n = threads[step % threads.len]
+        if n == 0 { w.step(DT, 4)? } else { w.step_threads(n, DT, 4)? }
+    }
+    w.stop_recording() ?? []
+}
+
+test "a world that is recorded with threads gives the bytes of one with one thread" {
+    provide { std.tasks.PoolTasks } {
+        let one = record_fair([0u64])?
+        assert one.len() > 10_000
+        assert record_fair([2u64])? == one
+        assert record_fair([8u64])? == one
+        assert record_fair([4u64, 0, 3, 0, 0])? == one
+    }
+}
+
+test "a recording is played with any number of threads, and goes back and on" {
+    provide { std.tasks.PoolTasks } {
+        let data = record_fair([0u64])?
+        for threads in [1u64, 2, 4, 8] {
+            let one = Replay.new(data.clone())?
+            let many = Replay.new(data.clone())?
+            many.world.set_work_sizes(WorkSizes.LEAST)?
+            while one.step_frame()? {
+                assert many.step_frame_threads(threads)? && digest(many.world) == digest(one.world)
+            }
+            assert !many.step_frame_threads(threads)? && many.is_at_end() && !many.has_diverged() && many.frame() == 80
+            for frame in [33u64, 7, 0, 61] {
+                one.seek(frame)?
+                many.seek_threads(frame, threads)?
+                assert many.frame() == frame && !many.has_diverged() && digest(many.world) == digest(one.world)
+            }
+        }
+    }
+}
+
+test "a replay with threads goes on where it stopped before a step" {
+    provide { std.tasks.PoolTasks } {
+        let w = World.new(WorldDef {})?
+        w.start_recording()
+        let _ = box_body(mut w, .Dynamic, 0.0, 1.0, 0.0, Vec3.splat(0.5))?
+        for _ in 0..3 { w.step(DT, 4)? }
+        let p = Replay.new(w.stop_recording() ?? [])?
+        p.sub_step_frame()?
+        assert p.is_at_pre_step() && p.frame() == 0
+        assert p.step_frame_threads(4)? && !p.is_at_pre_step() && p.frame() == 1
+        while p.step_frame_threads(4)? {}
+        assert p.frame() == 3 && !p.has_diverged()
+    }
+}
+
+test "a world goes back to a snapshot between steps with threads" {
+    provide { std.tasks.PoolTasks } {
+        let (steady, _) = fair(90)?
+        let (w, _) = fair(90)?
+        let shapes = GeometryTable.new()
+        for step in 0..90u64 {
+            steady.step(DT, 4)?
+            w.step_threads(4, DT, 4)?
+            if step % 15 == 9 {
+                let image = std.bytes.Bytes.new()
+                w.save_state(mut shapes, mut image)
+                // Another number of threads, since the lanes of either kind must not come back.
+                for i in 0..5u64 { if i % 2 == 0 { w.step_threads(3, DT, 4)? } else { w.step(DT, 4)? } }
+                w.load_state(mut shapes, image.view_of())?
+            }
+            for i in 0..steady.sets[AWAKE_SET.to_u64()].sims.len() {
+                let (a, b) = (steady.sets[AWAKE_SET.to_u64()].sims[i], w.sets[AWAKE_SET.to_u64()].sims[i])
+                assert a.body == b.body && hash_quat(hash_vec(1, a.center.to_vec3()), a.transform.q) == hash_quat(hash_vec(1, b.center.to_vec3()), b.transform.q)
+            }
+        }
+    }
+}

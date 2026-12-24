@@ -13,16 +13,20 @@ priv fn names_world(op: u8) -> bool {
     }
 }
 
-/// Does one operation. Says whether it is one that changes a world.
-priv fn replay_call<H: StepHooks>(mut w: World, mut hooks: H, mut shapes: GeometryTable, op: u8, mut r: ByteReader) -> bool fails { RecordingError, WorldError } {
+/// What a record of a step says.
+@derive(Copy)
+priv struct StepRecord { dt: f32, sub_steps: i32 }
+
+priv fn next_step_record(mut r: ByteReader) -> StepRecord fails { RecordingError } {
+    let s = StepRecord { dt: next_f32(mut r)?, sub_steps: r.i32()? }
+    if s.sub_steps > MOST_REPLAY_SUB_STEPS { fail .Broken }
+    s
+}
+
+/// Does one operation, but no step. Says whether it is one that changes a world.
+priv fn replay_call(mut w: World, mut shapes: GeometryTable, op: u8, mut r: ByteReader) -> bool fails { RecordingError, WorldError } {
     let world = w.world_id
     match op {
-        OP_STEP => {
-            let dt = next_f32(mut r)?
-            let sub_steps = r.i32()?
-            if sub_steps > MOST_REPLAY_SUB_STEPS { fail .Broken }
-            w.step_with(mut hooks, dt, sub_steps)?
-        }
         OP_WORLD_EXPLODE => w.explode(next_explosion(mut r)?)?,
         OP_WORLD_SET_RESTITUTION_ITERATIONS => w.set_restitution_iterations(r.u32()?),
         // A setting that no step reads.
