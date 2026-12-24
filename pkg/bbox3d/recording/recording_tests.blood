@@ -202,6 +202,26 @@ test "a query that finds something else is seen" {
     assert(p.has_diverged() && p.diverge_frame() is .Some(2))
 }
 
+test "a recording whose compound is of another version is not played" {
+    let b = CompoundBuilder.new()
+    b.add_sphere(Sphere { radius: 1.0 }, SurfaceMaterial {})
+    let .Some(compound) = b.build() else { return assert(false) }
+    let w = World.new(WorldDef {})?
+    w.start_recording()
+    let _ = w.create_compound(w.create_body(BodyDef {})?, ShapeDef {}, compound)?
+    let ball = w.create_body(BodyDef { body_type: .Dynamic, position: Pos.new(0.0, 3.0, 0.0) })?
+    let _ = w.create_sphere(ball, ShapeDef {}, Sphere { radius: 0.5 })?
+    run_steps(mut w, 10)?
+    let .Some(data) = w.stop_recording() else { return assert(false) }
+    assert(is_good(data)?)
+    // Its number of things, a kind and a size are before it.
+    let at = u64_at(data, 32) + 9
+    assert(data[at - 5] == COMPOUND_BYTES && u32_at(data, at - 4).to_u64() == compound_bytes(compound).len() && u64_at(data, at) == COMPOUND_VERSION)
+    data[at] = data[at] ^ 0x5A
+    let p = Replay.new(move data)?
+    assert((try { while p.step_frame()? {} }).is_err())
+}
+
 test "an empty world is recorded too" {
     let w = World.new(WorldDef {})?
     w.start_recording()

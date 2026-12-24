@@ -2,15 +2,16 @@
 namespace bbox3d_parity
 
 @derive(Copy)
-priv enum Task { Record, Replay, Same }
+priv enum Task { Record, Replay, Same, Saved }
 
-/// Does something with a file, or with two, and says what went wrong.
-priv fn on_files(input: str, output: str, from: u64, task: Task) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+/// Does something with a file, or with two, and says what went wrong. `number` is a step or a seed.
+priv fn on_files(input: str, output: str, number: u64, task: Task) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let wrong = try {
         match task {
-            .Record => record(input, output, from)?
+            .Record => record(input, output, number)?
             .Replay => replay(input, output)?
             .Same => compare_recordings(input, output)?
+            .Saved => play_saved(input, number)?
         }
     } catch {
         std.sys.IoError { .. } => "cannot read or write a file"
@@ -19,8 +20,8 @@ priv fn on_files(input: str, output: str, from: u64, task: Task) -> u8 needs { s
         bbox3d.RecordingError.NotARecording => "is no recording"
         bbox3d.RecordingError.OtherVersion => "is a recording of another version"
         bbox3d.RecordingError.Broken => "is broken"
-        bbox3d.RecordingError.UnknownShape => "has a shape that is not known"
         bbox3d.RecordingError.OtherId => "makes things with other ids"
+        bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => "is refused"
     }
     if wrong.is_empty() { return 0 }
     std.sys.Stdio.eprintln("bbox3d-parity: $input $wrong")

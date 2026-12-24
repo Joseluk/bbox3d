@@ -1,0 +1,78 @@
+/// Plays a scene in two worlds at once: one that never stops, and one that is saved and taken back at random steps. Nobody may be able to tell which is which.
+namespace bbox3d_parity
+
+/// All that can be asked of a world after a step.
+priv fn put_all(mut w: Writer, p: bbox3d_scene.Player, step: u64) {
+    w.input(step)
+    put_answers(mut w, p)
+    put_step(mut w, p, step == 0)
+    put_sensors(mut w, p.world, p.shapes)
+    put_manifolds(mut w, p.world, p.shapes, step)
+}
+
+/// Leaves what comes of one step in a file, for `compare` of the other side.
+priv fn write_step(path: str, p: bbox3d_scene.Player, step: u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let w = Writer.new()
+    put_all(mut w, p, step)
+    w.finish()
+    write_file(path, w.out.view_of())?
+}
+
+/// Saves the world of a player and goes back to it: in a new world, as from a file, or in the same one after something else was done to it.
+priv fn save_and_go_back(mut p: bbox3d_scene.Player, mut shapes: bbox3d.GeometryTable, mut r: Random) -> str fails { bbox3d.RecordingError, bbox3d.WorldError } {
+    let image = std.bytes.Bytes.new()
+    p.world.save_state(mut shapes, mut image)
+    match r.below(3) {
+        0 => {
+            let table = std.bytes.Bytes.new()
+            shapes.write_bytes(mut table)
+            shapes = bbox3d.GeometryTable.from_bytes(table.view_of())?
+            p.world = bbox3d.World.new(bbox3d.WorldDef {})?
+        }
+        1 => for _i in 0..1 + r.below(12) { p.world.step(1.0 / 60.0, 1 + r.below(4).to_i32())? }
+        _ => {
+            for id in p.bodies { if p.world.is_body_valid(id) && r.below(2) == 0 { p.world.destroy_body(id)? } }
+            p.world.step(1.0 / 60.0, 4)?
+        }
+    }
+    p.world.load_state(mut shapes, image.view_of())?
+    if p.world.find_fault() is .Some(fault) { return "comes back as a world where $fault" }
+    let again = std.bytes.Bytes.new()
+    p.world.save_state(mut shapes, mut again)
+    if again.view_of() == image.view_of() { "" } else { "is not saved as the same bytes again, from byte ${first_difference(image.view_of(), again.view_of())}" }
+}
+
+/// Says what went wrong, and then leaves that step of both worlds beside the scene. Prints how much was compared.
+priv fn play_saved(path: str, seed: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails {
+    std.sys.IoError, std.Malformed, bbox3d_scene.BadScene, bbox3d_scene.Refused, bbox3d.RecordingError, bbox3d.WorldError,
+} {
+    let scene = bbox3d_scene.Scene.parse(std.sys.Fs.read_text(path)?)?
+    let steady = bbox3d_scene.Player.new(scene)?
+    let jumping = bbox3d_scene.Player.new(scene)?
+    let shapes = bbox3d.GeometryTable.new()
+    let r = Random.of(seed, 0)
+    let (first, second) = (Writer.new(), Writer.new())
+    let (step, saves, compared) = (0u64, 0u64, 0u64)
+    let every = 2 + r.below(12)
+    while steady.step(scene)? {
+        if !jumping.step(scene)? { return "ends too soon in the world that was saved" }
+        put_all(mut first, steady, step)
+        put_all(mut second, jumping, step)
+        step += 1
+        if first.out.view_of() != second.out.view_of() {
+            write_step("$path.steady", steady, step)?
+            write_step("$path.jumping", jumping, step)?
+            return "goes on in another way after step $step, with seed $seed and $saves snapshots"
+        }
+        if first.mistake.len() > 0 { return first.mistake.clone() }
+        compared += first.out.len()
+        first.out.clear()
+        second.out.clear()
+        if r.below(every) != 0 { continue }
+        saves += 1
+        let wrong = save_and_go_back(mut jumping, mut shapes, mut r)?
+        if !wrong.is_empty() { return "$wrong, with seed $seed after step $step" }
+    }
+    std.sys.Stdio.eprintln("$path: taken back $saves times in $step steps, $compared bytes the same")
+    ""
+}

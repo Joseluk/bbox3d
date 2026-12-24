@@ -8,6 +8,7 @@
 /// `bbox3d-parity record SCENE FILE FROM` plays a scene and saves a recording of it, from the end of step FROM on.
 /// `bbox3d-parity replay RECORDING FILE` plays a recording, of either side, and writes where everything is after each frame.
 /// `bbox3d-parity same RECORDING RECORDING` says whether two recordings are the same, but for what lies between the fields of a snapshot.
+/// `bbox3d-parity saved SCENE SEED` plays a scene in two worlds, of which one is saved and taken back at random steps, and compares them.
 /// `bbox3d-parity fuzz RECORDING SEED FIRST COUNT [each]` spoils a recording in COUNT ways and plays what comes of it. With `each` it says which one it is at.
 ///
 /// To add a case: a function in a file of its own, its name here twice, and the same in `tools/oracle/cases`.
@@ -101,6 +102,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         std.sys.Stdio.eprintln("bbox3d-parity: ${args[1]} $wrong")
         return 1
     }
+    if args.len() == 3 && args[0] == "saved" {
+        let seed = std.num.parse_u64(args[2]) catch { std.Malformed { .. } | std.Overflow { .. } => return usage() }
+        return on_files(args[1], "", seed, .Saved)
+    }
     if args.len() == 3 && args[0] == "same" { return on_files(args[1], args[2], 0, .Same) }
     if args.len() < 5 || args.len() > 6 || args[0] != "run" { return usage() }
     let numbers: [u64; 3] = [0, 0, 0]
@@ -124,6 +129,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("       bbox3d-parity record SCENE FILE FROM")
     std.sys.Stdio.eprintln("       bbox3d-parity replay RECORDING FILE")
     std.sys.Stdio.eprintln("       bbox3d-parity same RECORDING RECORDING")
+    std.sys.Stdio.eprintln("       bbox3d-parity saved SCENE SEED")
     std.sys.Stdio.eprintln("       bbox3d-parity fuzz RECORDING SEED FIRST COUNT [each]")
     2
 }

@@ -11,7 +11,21 @@ priv fn next_random(mut seed: u32) -> u32 {
 
 priv fn random_f32(mut seed: u32, low: f32, high: f32) -> f32 { low + (high - low) * ((next_random(mut seed) >> 8).to_f32() / 16777216.0) }
 
-/// A world with something of everything: a floor that is a mesh, and beside it a box, a sensor, chains of joints, and bodies that fall on all of it.
+/// A compound with a child of each kind.
+priv fn some_compound() -> Option<Compound> {
+    let b = CompoundBuilder.new()
+    b.add_hull(Hull.from_box(2.0, 0.5, 2.0), Transform.IDENTITY, SurfaceMaterial { friction: 0.7 })
+    b.add_hull(Hull.from_box(2.0, 0.5, 2.0), Transform { p: Vec3.new(3.5, 0.3, 0.0), q: Quat.from_axis_angle(Vec3.new(0.0, 0.0, 1.0), 0.2) }, SurfaceMaterial { friction: 0.2 })
+    b.add_capsule(Capsule { center1: Vec3.new(-3.0, 0.0, -2.0), center2: Vec3.new(-3.0, 0.0, 2.0), radius: 0.6 }, SurfaceMaterial { friction: 0.7 })
+    b.add_sphere(Sphere { center: Vec3.new(0.0, 0.5, 2.5), radius: 0.8 }, SurfaceMaterial { restitution: 0.4 })
+    if Mesh.from_grid(3, 3, 1.5, 2, true) is .Some(mesh) {
+        b.add_mesh(mesh, Transform { p: Vec3.new(0.0, 0.1, -4.0), q: Quat.IDENTITY }, Vec3.new(1.2, 1.0, 1.0), [SurfaceMaterial {}, SurfaceMaterial { friction: 0.1 }])
+    }
+    b.build()
+}
+
+/// A world with something of everything: a floor that is a mesh, and beside it a box, a height field, a compound, a sensor, chains of joints, and bodies
+/// that fall on all of it.
 priv fn busy_world() -> World fails { WorldError } {
     let w = World.new(WorldDef { world: 3, user_data: 77 })?
     let floor = w.create_body(BodyDef { name: "floor", position: Pos.new(0.0, -1.0, 0.0), user_data: 5 })?
@@ -19,6 +33,11 @@ priv fn busy_world() -> World fails { WorldError } {
     if Mesh.from_grid(8, 8, 1.5, 3, true) is .Some(mesh) { let _ = w.create_mesh(floor, ShapeDef { materials: move materials, name: "grid" }, mesh, Vec3.ONE)? }
     let _ = w.create_hull(floor, ShapeDef { name: "slab" }, Hull.from_offset_box(6.0, 0.5, 6.0, Vec3.new(12.0, 0.0, 0.0)))?
     let _ = w.create_sphere(floor, ShapeDef { is_sensor: true, enable_sensor_events: true }, Sphere { center: Vec3.new(0.0, 2.0, 0.0), radius: 1.5 })?
+
+    if HeightField.from_wave(9, 9, Vec3.new(1.0, 0.5, 1.0), 0.1, 0.13, true) is .Some(field) {
+        let _ = w.create_height_field(w.create_body(BodyDef { position: Pos.new(20.0, 0.0, -4.0), rotation: Quat.IDENTITY })?, ShapeDef { name: "hills" }, field)?
+    }
+    if some_compound() is .Some(compound) { let _ = w.create_compound(w.create_body(BodyDef { position: Pos.new(36.0, 0.0, 0.0) })?, ShapeDef {}, compound)? }
 
     let before = floor
     for i in 0..6 {
@@ -42,7 +61,7 @@ priv fn busy_world() -> World fails { WorldError } {
 priv fn go_on(mut w: World, step: u32) fails { WorldError } {
     let seed = 7919 * (step + 1)
     if step % 3 == 0 && step < 150 {
-        let x: f32 = if step % 2 == 0 { 0.0 } else { 12.0 }
+        let x: f32 = match step / 3 % 4 { 0 => 0.0, 1 => 12.0, 2 => 24.0, _ => 36.0 }
         let body = w.create_body(BodyDef {
             body_type: .Dynamic, position: Pos.new(x + random_f32(mut seed, -2.0, 2.0), random_f32(mut seed, 2.0, 6.0), random_f32(mut seed, -2.0, 2.0)),
             angular_velocity: Vec3.new(random_f32(mut seed, -4.0, 4.0), 0.0, random_f32(mut seed, -4.0, 4.0)), user_data: step.to_u64(), is_bullet: step % 5 == 0,
