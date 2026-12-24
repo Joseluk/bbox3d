@@ -200,6 +200,35 @@ pub fn World.create_mesh(mut w: World, body: BodyId, def: ShapeDef, mesh: Mesh, 
     }
 }
 
+/// Puts a height field on a static body. Its front stops what is convex. The world keeps one copy of each field, however many shapes have it.
+pub fn World.create_height_field(mut w: World, body: BodyId, def: ShapeDef, field: HeightField) -> ShapeId fails { WorldError } {
+    if field.hash == 0 || field.heights.is_empty() { fail .InvalidInput }
+    if w.bodies[w.body_index(body)?.to_u64()].body_type != .Static { fail .NotStatic }
+    let id = w.solids.fields.add(field)
+    match try { w.create_shape(body, def, .HeightField { field: id })? } {
+        .Ok(shape) => shape,
+        .Err(e) => {
+            w.solids.fields.remove(id)
+            fail e
+        }
+    }
+}
+
+/// Puts a compound on a static body, with the materials that it has. It cannot be a sensor. The world keeps one copy of each compound, however many shapes
+/// have it.
+pub fn World.create_compound(mut w: World, body: BodyId, def: ShapeDef, compound: Compound) -> ShapeId fails { WorldError } {
+    if compound.child_count() == 0 || compound.materials.is_empty() || def.is_sensor { fail .InvalidInput }
+    if w.bodies[w.body_index(body)?.to_u64()].body_type != .Static { fail .NotStatic }
+    let id = w.solids.compounds.add(compound)
+    match try { w.create_shape(body, def, .Compound { compound: id })? } {
+        .Ok(shape) => shape,
+        .Err(e) => {
+            w.solids.compounds.remove(id)
+            fail e
+        }
+    }
+}
+
 priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometry: Geometry) -> ShapeId fails { WorldError } {
     if !def.density.is_finite() || def.density < 0.0 || !def.material.is_valid() { fail .InvalidInput }
     for material in def.materials { if !material.is_valid() { fail .InvalidInput } }
@@ -227,14 +256,21 @@ priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometr
     w.shape_names[at] = def.name.clone()
     w.fat_aabbs[at] = AABB {}
     w.shape_materials[at].clear()
-    if def.materials.len() > 1 { w.shape_materials[at].append_copy(def.materials) }
+    let is_compound = false
+    if geometry is .Compound { compound } {
+        w.shape_materials[at].append_copy(w.solids.compounds.items[compound.to_u64()].materials)
+        is_compound = true
+    } else { w.shape_materials[at].append_copy(def.materials) }
+    let material_count = std.num.max(count_of(w.shape_materials[at]), 1)
+    let first_material = if w.shape_materials[at].is_empty() { def.material } else { w.shape_materials[at][0] }
+    if material_count == 1 { w.shape_materials[at].clear() }
     w.shapes[at] = Shape {
         id: id, generation: w.shapes[at].generation.wrapping_add(1), body: body, next_shape: head, flags: flags, density: def.density,
         explosion_scale: def.explosion_scale, filter: def.filter, geometry: geometry, user_data: def.user_data,
-        material: if def.materials.is_empty() { def.material } else { def.materials[0] }, material_count: std.num.max(count_of(def.materials), 1),
+        material: first_material, material_count: material_count,
         local_centroid: geometry.centroid(w.solids), aabb_margin: geometry.aabb_margin(w.solids),
     }
-    if w.bodies[b].set_index != DISABLED_SET { create_proxy(mut w, id, w.bodies[b].body_type, def.invoke_contact_creation) }
+    if w.bodies[b].set_index != DISABLED_SET { create_proxy(mut w, id, w.bodies[b].body_type, def.invoke_contact_creation && !is_compound) }
     if head != NONE { w.shapes[head.to_u64()].prev_shape = id }
     w.bodies[b].head_shape = id
     w.bodies[b].shape_count += 1
@@ -272,11 +308,13 @@ priv fn release_shape(mut w: World, id: i32) {
     w.shape_ids.release(id)
 }
 
-/// Gives up the hull or the mesh of a shape, if it has one.
+/// Gives up what a shape shares with others, if it does.
 pub fn release_geometry(mut w: World, shape: i32) {
     match w.shapes[shape.to_u64()].geometry {
         .Hull { hull } => w.solids.hulls.remove(hull),
         .Mesh { mesh, .. } => w.solids.meshes.remove(mesh),
+        .HeightField { field } => w.solids.fields.remove(field),
+        .Compound { compound } => w.solids.compounds.remove(compound),
         .Sphere { .. } | .Capsule { .. } => (),
     }
 }

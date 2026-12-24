@@ -21,7 +21,7 @@ pub struct RayHit {
 priv fn ray_hit(w: World, shape: i32, origin: Pos, out: CastOutput) -> RayHit {
     RayHit {
         shape: w.shape_id(shape), point: origin.offset(out.point), normal: out.normal, fraction: out.fraction,
-        user_material_id: material_at(w, shape, out.triangle_index).user_material_id, triangle_index: out.triangle_index, child_index: out.child_index,
+        user_material_id: material_by_index(w, shape, out.material_index).user_material_id, triangle_index: out.triangle_index, child_index: out.child_index,
         iterations: out.iterations,
     }
 }

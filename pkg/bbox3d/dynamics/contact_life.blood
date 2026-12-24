@@ -9,6 +9,8 @@ priv fn rank(g: Geometry) -> i32 {
         .Capsule { capsule: _ } => 1,
         .Hull { hull: _ } => 2,
         .Mesh { .. } => 3,
+        .HeightField { .. } => 4,
+        .Compound { .. } => 5,
     }
 }
 
@@ -57,7 +59,15 @@ pub fn create_contact(mut w: World, first: i32, second: i32, child: i32) {
     if body_a.body_type == .Static || body_b.body_type == .Static { flags = flags | CONTACT_STATIC }
     let either = shape_a.flags | shape_b.flags
     let both = shape_a.flags & shape_b.flags
-    if !shape_a.geometry.is_convex() {
+    let has_surface = match shape_a.geometry {
+        .Mesh { .. } | .HeightField { .. } => true,
+        .Compound { compound } => {
+            flags = flags | SIM_COMPOUND
+            w.solids.compounds.items[compound.to_u64()].is_mesh(child.to_u64())
+        }
+        .Sphere { .. } | .Capsule { .. } | .Hull { .. } => false,
+    }
+    if has_surface {
         flags = flags | SIM_MESH
         w.patches.open(id)
     }

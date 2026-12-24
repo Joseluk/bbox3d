@@ -214,7 +214,7 @@ priv fn hit_event(w: World, id: i32) -> Option<ContactHitEvent> {
     event.shape_a = w.shape_id(contact.shape_a)
     event.shape_b = w.shape_id(contact.shape_b)
     event.contact = w.contact_id(id)
-    event.user_material_id_a = material_at(w, contact.shape_a, triangle).user_material_id
+    event.user_material_id_a = material_at(w, contact.shape_a, w.contacts[id.to_u64()].child_index, triangle).user_material_id
     event.user_material_id_b = shape_b.material.user_material_id
     let body_a = w.bodies[shape_a.body.to_u64()]
     let body_b = w.bodies[shape_b.body.to_u64()]

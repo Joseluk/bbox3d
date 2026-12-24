@@ -9,7 +9,7 @@ pub fn Geometry.submerged(g: Geometry, solids: Solids, surface: Plane) -> Submer
         .Sphere { sphere } => sphere.submerged(surface),
         .Capsule { capsule } => capsule.submerged(surface),
         .Hull { hull } => solids.hulls.items[hull.to_u64()].submerged(surface),
-        .Mesh { .. } => SubmergedVolume {},
+        .Mesh { .. } | .HeightField { .. } | .Compound { .. } => SubmergedVolume {},
     }
 }
 

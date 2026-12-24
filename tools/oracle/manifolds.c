@@ -50,7 +50,12 @@ void PutManifolds( Writer* w, const b3ShapeId* shapes, int count, int step )
 {
 	for ( int i = 0; i < count; ++i )
 	{
-		if ( b3Shape_IsValid( shapes[i] ) == false || b3Shape_GetType( shapes[i] ) != b3_meshShape )
+		if ( b3Shape_IsValid( shapes[i] ) == false )
+		{
+			continue;
+		}
+		b3ShapeType type = b3Shape_GetType( shapes[i] );
+		if ( type != b3_meshShape && type != b3_heightShape && type != b3_compoundShape )
 		{
 			continue;
 		}

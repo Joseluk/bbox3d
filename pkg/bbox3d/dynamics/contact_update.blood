@@ -26,9 +26,10 @@ pub fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32) {
     // From the origins of the bodies to their centers.
     let center_a = xf_a.q.rotate(Vec3.new(pose_a.local_center.lane(0), pose_a.local_center.lane(1), pose_a.local_center.lane(2)))
     let center_b = xf_b.q.rotate(Vec3.new(pose_b.local_center.lane(0), pose_b.local_center.lane(1), pose_b.local_center.lane(2)))
-    let touching = if c.flags & SIM_MESH != 0 {
+    let touching = if c.flags & (SIM_MESH | SIM_COMPOUND) != 0 {
         let is_fast = (pose_a.origin.lane(3).to_bits() | pose_b.origin.lane(3).to_bits()) & BODY_IS_FAST != 0
-        update_surface_contact(mut w, mut hooks, id, SurfaceSides { xf_a: xf_a, xf_b: xf_b, center_a: center_a, center_b: center_b }, is_fast)
+        let sides = SurfaceSides { xf_a: xf_a, xf_b: xf_b, center_a: center_a, center_b: center_b }
+        if c.flags & SIM_COMPOUND != 0 { update_child_contact(mut w, mut hooks, id, sides, is_fast) } else { update_surface_contact(mut w, mut hooks, id, sides, is_fast) }
     } else {
         collide_shapes(mut w, at, c.shape_a.to_u64(), c.shape_b.to_u64(), xf)
         update_convex_contact(mut w, mut hooks, id, xf_a, xf_b, center_a, center_b)
@@ -56,18 +57,18 @@ priv fn collide_shapes(mut w: World, contact: u64, shape_a: u64, shape_b: u64, x
                 }
                 .Capsule { capsule } => w.step.local = collide_hull_and_capsule(mut w.contacts[contact].simplex_cache, w.solids.hulls.items[first], capsule, xf),
                 .Sphere { sphere } => w.step.local = collide_hull_and_sphere(mut w.contacts[contact].simplex_cache, w.solids.hulls.items[first], sphere, xf),
-                .Mesh { .. } => w.step.local.point_count = 0,
+                .Mesh { .. } | .HeightField { .. } | .Compound { .. } => w.step.local.point_count = 0,
             }
         }
         .Capsule { capsule } => match w.shapes[shape_b].geometry {
             .Capsule { capsule: other } => w.step.local = collide_capsules(capsule, other, xf),
             .Sphere { sphere } => w.step.local = collide_capsule_and_sphere(capsule, sphere, xf),
-            .Hull { .. } | .Mesh { .. } => w.step.local.point_count = 0,
+            .Hull { .. } | .Mesh { .. } | .HeightField { .. } | .Compound { .. } => w.step.local.point_count = 0,
         }
         .Sphere { sphere } => if w.shapes[shape_b].geometry is .Sphere { sphere: other } { w.step.local = collide_spheres(sphere, other, xf) } else {
             w.step.local.point_count = 0
         }
-        .Mesh { .. } => w.step.local.point_count = 0,
+        .Mesh { .. } | .HeightField { .. } | .Compound { .. } => w.step.local.point_count = 0,
     }
 }
 
@@ -184,6 +185,6 @@ priv fn roundness(g: Geometry, solids: Solids) -> f32 {
         .Sphere { sphere } => sphere.radius,
         .Capsule { capsule } => capsule.radius,
         .Hull { hull } => 0.25 * solids.hulls.items[hull.to_u64()].inner_radius,
-        .Mesh { .. } => 0.0,
+        .Mesh { .. } | .HeightField { .. } | .Compound { .. } => 0.0,
     }
 }

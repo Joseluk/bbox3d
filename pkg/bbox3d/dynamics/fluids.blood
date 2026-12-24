@@ -52,7 +52,7 @@ pub fn World.apply_wind(mut w: World, id: ShapeId, wind: Vec3, drag: f32, lift: 
             Push { force: force, torque: lever.mul_add(capsule.radius, normal).cross(force) }
         }
         .Hull { hull } => wind_on_hull(w.solids.hulls.items[hull.to_u64()], body, wind, drag, lift, density),
-        .Mesh { .. } => Push {},
+        .Mesh { .. } | .HeightField { .. } | .Compound { .. } => Push {},
     }
 
     if drag > 0.0 {

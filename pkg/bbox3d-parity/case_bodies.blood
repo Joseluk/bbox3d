@@ -134,5 +134,5 @@ priv fn bodies(mut out: Writer, mut r: Random) fails { bbox3d.WorldError } {
 }
 
 priv fn case_bodies(mut out: Writer, mut r: Random) {
-    try { bodies(mut out, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => out.wrong("a call on the world was refused") }
+    try { bodies(mut out, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => out.wrong("a call on the world was refused") }
 }

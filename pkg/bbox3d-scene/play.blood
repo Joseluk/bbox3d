@@ -130,7 +130,7 @@ pub fn Player.hash(p: Player) -> u32 {
     let hash = bbox3d.HASH_INIT
     for id in p.bodies {
         // Destroyed.
-        let t = try { p.world.body_transform(id)? } catch { bbox3d.WorldError.StaleId => continue, bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => return 0 }
+        let t = try { p.world.body_transform(id)? } catch { bbox3d.WorldError.StaleId => continue, bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => return 0 }
         let bytes = std.bytes.Bytes.with_capacity(28)
         for x in [t.p.x, t.p.y, t.p.z, t.q.v.x, t.q.v.y, t.q.v.z, t.q.s] { bytes.push_u32_le(x.to_bits()) }
         hash = bbox3d.hash_bytes(hash, bytes.view_of())

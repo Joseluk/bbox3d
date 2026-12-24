@@ -16,8 +16,8 @@ priv struct SurfaceSweep {
     is_sensor: bool
 }
 
-/// When a shape meets a mesh, if it does before `fraction`: otherwise the fraction of what it gives is not above zero.
-priv fn impact_with_mesh(mesh: Mesh, scale: Vec3, shape: Shape, solids: Solids, sweep_a: Sweep, sweep_b: Sweep, fraction: f32, is_sensor: bool) -> ToiOutput {
+/// When a shape meets a mesh or a height field, if it does before `fraction`: otherwise the fraction of what it gives is not above zero.
+priv fn impact_with_surface(surface: Geometry, shape: Shape, solids: Solids, sweep_a: Sweep, sweep_b: Sweep, fraction: f32, is_sensor: bool) -> ToiOutput {
     let core = shape.geometry.core_points()
     let proxy = ShapeProxy.new(shape.geometry.cloud(solids, core), shape.geometry.radius())
     let xf = Transform { p: sweep_a.c1.sub(sweep_a.q1.rotate(sweep_a.local_center)), q: sweep_a.q1 }
@@ -32,8 +32,67 @@ priv fn impact_with_mesh(mesh: Mesh, scale: Vec3, shape: Shape, solids: Solids, 
     let bounds = shape.geometry.swept_aabb(solids, xf1, sweep_b.transform(fraction)).transform(xf.invert())
     let best = ToiOutput { fraction: 0.0 }
     let latest = fraction
-    mesh.query(scale, bounds, { a, b, c, _triangle =>
-        impact_with_triangle(mut best, mut latest, s, [a, b, c])
+    match surface {
+        .Mesh { mesh, scale } => solids.meshes.items[mesh.to_u64()].query(scale, bounds, { a, b, c, _triangle =>
+            impact_with_triangle(mut best, mut latest, s, [a, b, c])
+            true
+        })
+        .HeightField { field } => solids.fields.items[field.to_u64()].query(bounds, { a, b, c, _triangle =>
+            impact_with_triangle(mut best, mut latest, s, [a, b, c])
+            true
+        })
+        .Sphere { .. } | .Capsule { .. } | .Hull { .. } | .Compound { .. } => ()
+    }
+    best
+}
+
+/// When a shape meets a child of a compound. The same.
+priv fn impact_with_compound(compound: Compound, shape: Shape, solids: Solids, sweep_a: Sweep, sweep_b: Sweep, fraction: f32) -> ToiOutput {
+    let core = shape.geometry.core_points()
+    let proxy = ShapeProxy.new(shape.geometry.cloud(solids, core), shape.geometry.radius())
+    let xf = Transform { p: sweep_a.c1, q: sweep_a.q1 }
+    let xf1 = Transform { p: sweep_b.c1.sub(sweep_b.q1.rotate(sweep_b.local_center)), q: sweep_b.q1 }
+    let xf2 = Transform { p: sweep_b.c2.sub(sweep_b.q2.rotate(sweep_b.local_center)), q: sweep_b.q2 }
+    let centroid = shape.local_centroid
+    let core_radius = max_f32(0.75 * shape.geometry.min_extent(solids), SPECULATIVE_DISTANCE)
+    let bounds = shape.geometry.swept_aabb(solids, xf1, sweep_b.transform(fraction)).transform(xf.invert())
+    let best = ToiOutput { fraction: 0.0 }
+    let latest = fraction
+    compound.query(bounds, { index =>
+        let child = compound.child(index.to_u64())
+        let place = xf.mul(child.transform)
+        let input = ToiInput {
+            proxy_a: proxy, proxy_b: proxy, sweep_a: Sweep { local_center: Vec3.ZERO, c1: place.p, c2: place.p, q1: place.q, q2: place.q }, sweep_b: sweep_b,
+            max_fraction: latest,
+        }
+        let output = match child.kind {
+            .Capsule { capsule } => {
+                let points: [Vec3; 2] = [capsule.center1, capsule.center2]
+                time_of_impact(ToiInput { proxy_a: ShapeProxy.new(points, capsule.radius), ..input })
+            }
+            .Sphere { sphere } => {
+                let points: [Vec3; 1] = [sphere.center]
+                time_of_impact(ToiInput { proxy_a: ShapeProxy.new(points, sphere.radius), ..input })
+            }
+            .Hull { hull } => time_of_impact(ToiInput { proxy_a: ShapeProxy.new(compound.shared_hulls[hull.to_u64()].points, 0.0), ..input })
+            .Mesh { mesh, scale } => {
+                let s = SurfaceSweep {
+                    input: input, centroid: centroid, centroid1: place.inv_point(xf1.point(centroid)), centroid2: place.inv_point(xf2.point(centroid)),
+                    core_radius: core_radius, is_sensor: false,
+                }
+                let nearest = ToiOutput { fraction: 0.0 }
+                let until = latest
+                compound.shared_meshes[mesh.to_u64()].query(scale, bounds.transform(child.transform.invert()), { a, b, c, _triangle =>
+                    impact_with_triangle(mut nearest, mut until, s, [a, b, c])
+                    true
+                })
+                nearest
+            }
+        }
+        if 0.0 < output.fraction && output.fraction < latest {
+            best = output
+            latest = output.fraction
+        }
         true
     })
     best

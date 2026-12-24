@@ -107,6 +107,8 @@ pub struct Counters {
     /// Of those that are different.
     pub hull_count: i32 = 0,
     pub mesh_count: i32 = 0,
+    pub height_field_count: i32 = 0,
+    pub compound_count: i32 = 0,
     pub static_tree_height: i32 = 0,
     /// The higher of the two trees of what moves.
     pub tree_height: i32 = 0,
@@ -124,7 +126,8 @@ pub fn World.counters(w: World) -> Counters {
     let c = Counters {
         toi: w.step.toi, joint_count: w.joints.ids.count(),
         body_count: w.body_ids.count(), shape_count: w.shape_ids.count(), contact_count: w.contact_ids.count(), island_count: w.island_ids.count(),
-        hull_count: w.solids.hulls.len(), mesh_count: w.solids.meshes.len(), recycled_contact_count: w.step.recycled_contacts, sat_call_count: w.step.sat_calls, sat_cache_hit_count: w.step.sat_cache_hits,
+        hull_count: w.solids.hulls.len(), mesh_count: w.solids.meshes.len(), height_field_count: w.solids.fields.len(), compound_count: w.solids.compounds.len(),
+        recycled_contact_count: w.step.recycled_contacts, sat_call_count: w.step.sat_calls, sat_cache_hit_count: w.step.sat_cache_hits,
         static_tree_height: w.broad_phase.trees[0].height(),
         tree_height: std.num.max(w.broad_phase.trees[1].height(), w.broad_phase.trees[2].height()),
     }

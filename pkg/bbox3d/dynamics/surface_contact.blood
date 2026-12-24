@@ -16,6 +16,8 @@ priv struct SurfaceSides {
     /// From the origins of the bodies to their centers of mass.
     center_a: Vec3
     center_b: Vec3
+    /// From the origin of the first body to where the surface is, if it is a child of a compound: `xf_a` is of the child then.
+    offset: Option<Vec3> = .None
 }
 
 /// Updates the contact `id` of a surface with a convex shape. Says whether they touch.
@@ -28,7 +30,7 @@ priv fn update_surface_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32
         .Sphere { sphere } => Toucher { kind: .Sphere { sphere: sphere }, hull: w.solids.no_hull },
         .Capsule { capsule } => Toucher { kind: .Capsule { capsule: capsule }, hull: w.solids.no_hull },
         .Hull { hull } => Toucher { kind: .Hull, hull: w.solids.hulls.items[hull.to_u64()] },
-        .Mesh { .. } => return false,
+        .Mesh { .. } | .HeightField { .. } | .Compound { .. } => return false,
     }
     let one: [SurfaceMaterial; 1] = [shape_a.material]
     let materials: [SurfaceMaterial] = if shape_a.material_count > 1 { w.shape_materials[c.shape_a.to_u64()][..] } else { one[..] }
@@ -36,22 +38,31 @@ priv fn update_surface_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32
     let touching = match shape_a.geometry {
         // Which kind of surface it is, is asked only here.
         .Mesh { mesh, scale } => touch_surface(mut hooks, mut w.step.surfaces[0], mut w.patches, mut w.manifolds, mut w.contact_surfaces[at], id,
-            MeshSurface.of(w.solids.meshes.items[mesh.to_u64()], scale), materials, shape_b, toucher, sides, options),
-        .Sphere { .. } | .Capsule { .. } | .Hull { .. } => false,
+            MeshSurface.of(w.solids.meshes.items[mesh.to_u64()], scale), materials, [], shape_b, toucher, sides, options),
+        .HeightField { field } => touch_surface(mut hooks, mut w.step.surfaces[0], mut w.patches, mut w.manifolds, mut w.contact_surfaces[at], id,
+            HeightSurface { field: w.solids.fields.items[field.to_u64()] }, materials, [], shape_b, toucher, sides, options),
+        .Sphere { .. } | .Capsule { .. } | .Hull { .. } | .Compound { .. } => false,
     }
+    count_surface_calls(mut w, id, touching && (shape_a.flags | shape_b.flags) & SHAPE_HIT_EVENTS != 0)
+    touching
+}
+
+/// Adds up what the scratch counted in one contact, and says of it whether it can give a hit event.
+@inline
+priv fn count_surface_calls(mut w: World, id: i32, hits: bool) {
+    let at = id.to_u64()
     w.step.sat_calls += w.step.surfaces[0].sat_calls
     w.step.sat_cache_hits += w.step.surfaces[0].sat_cache_hits
     w.step.surfaces[0].sat_calls = 0
     w.step.surfaces[0].sat_cache_hits = 0
-    let hits = touching && (shape_a.flags | shape_b.flags) & SHAPE_HIT_EVENTS != 0
     w.contact_sims[at].flags = if hits { w.contact_sims[at].flags | SIM_ENABLE_HIT_EVENT } else { w.contact_sims[at].flags & ~SIM_ENABLE_HIT_EVENT }
-    touching
 }
 
-/// Collides a shape with a surface and gives the contact its manifolds, with the impulses of the points that stay.
+/// Collides a shape with a surface and gives the contact its manifolds, with the impulses of the points that stay. If there is a `material_map`, the materials
+/// of the surface are places in it, and there are their places in `materials`.
 priv fn touch_surface<H: StepHooks, S: TriangleSurface>(
     mut hooks: H, mut s: SurfaceScratch, mut patches: PatchPool, mut manifolds: ManifoldPool, mut record: ContactSurface, id: i32, surface: S,
-    materials: [SurfaceMaterial], shape_b: Shape, toucher: Toucher, sides: SurfaceSides, options: SurfaceOptions,
+    materials: [SurfaceMaterial], material_map: [u16], shape_b: Shape, toucher: Toucher, sides: SurfaceSides, options: SurfaceOptions,
 ) -> bool {
     find_patch(mut patches, mut s, id, surface, sides.xf_a, shape_b.aabb)
     let patch = patches.patches[id.to_u64()]
@@ -66,7 +77,7 @@ priv fn touch_surface<H: StepHooks, S: TriangleSurface>(
     if count > 0 { write_manifolds(mut manifolds, s, record.manifold_start.to_u64(), old_start, old_count, sides) }
     manifolds.release(old_start, old_count)
     if count == 0 { return false }
-    mix_materials(mut hooks, mut record, manifolds, surface, materials, shape_b, toucher, sides)
+    mix_materials(mut hooks, mut record, manifolds, surface, materials, material_map, shape_b, toucher, sides)
     true
 }
 
@@ -85,6 +96,8 @@ priv fn find_patch<S: TriangleSurface>(mut patches: PatchPool, mut s: SurfaceScr
 priv fn write_manifolds(mut pool: ManifoldPool, s: SurfaceScratch, start: u64, old_start: i32, old_count: i32, sides: SurfaceSides) {
     let turn = Matrix3.from_quat(sides.xf_b.q)
     let between = sides.xf_b.p.sub(sides.xf_a.p)
+    let is_child = sides.offset is .Some(_)
+    let offset = sides.offset ?? Vec3.ZERO
     let used: [bool; 8] = [false; 8]
     for i in 0..s.clusters.len() {
         let c = s.clusters[i]
@@ -117,9 +130,11 @@ priv fn write_manifolds(mut pool: ManifoldPool, s: SurfaceScratch, start: u64, o
         for j in 0..c.count.to_u64() {
             let source = s.cluster_points[c.start.to_u64() + j]
             let anchor = turn.mul_vec(source.point)
+            let from_a = anchor.add(between)
+            if is_child { from_a = from_a.add(offset) }
             let separation = source.separation - MESH_REST_OFFSET
             let point = ManifoldPoint {
-                anchor_a: anchor.add(between).sub(sides.center_a), anchor_b: anchor.sub(sides.center_b), separation: separation, base_separation: separation,
+                anchor_a: from_a.sub(sides.center_a), anchor_b: anchor.sub(sides.center_b), separation: separation, base_separation: separation,
                 feature_id: source.pair.id(), triangle_index: source.triangle_index, triangle_feature: source.triangle_feature, mesh_flags: source.mesh_flags,
             }
             for k in 0..old_points {
@@ -137,8 +152,8 @@ priv fn write_manifolds(mut pool: ManifoldPool, s: SurfaceScratch, start: u64, o
 
 /// How the surfaces meet: the mean over all points, since each can be on a triangle of another material.
 priv fn mix_materials<H: StepHooks, S: TriangleSurface>(
-    mut hooks: H, mut record: ContactSurface, pool: ManifoldPool, surface: S, materials: [SurfaceMaterial], shape_b: Shape, toucher: Toucher,
-    sides: SurfaceSides,
+    mut hooks: H, mut record: ContactSurface, pool: ManifoldPool, surface: S, materials: [SurfaceMaterial], material_map: [u16], shape_b: Shape,
+    toucher: Toucher, sides: SurfaceSides,
 ) {
     let mb = shape_b.material
     let friction: f32 = 0.0
@@ -147,7 +162,9 @@ priv fn mix_materials<H: StepHooks, S: TriangleSurface>(
     let samples: f32 = 0.0
     for m in pool.run(record.manifold_start, record.manifold_count) {
         for j in 0..m.point_count.to_u64() {
-            let index = std.num.clamp(surface.material_index(m.points[j].triangle_index.to_u64()), 0, materials.len.to_i32() - 1)
+            let place = surface.material_index(m.points[j].triangle_index.to_u64())
+            if material_map.len > 0 { place = material_map[place.to_u64()].to_i32() }
+            let index = std.num.clamp(place, 0, materials.len.to_i32() - 1)
             let ma = materials[index.to_u64()]
             friction = friction + hooks.mix_friction(ma.friction, ma.user_material_id, mb.friction, mb.user_material_id)
             restitution = restitution + hooks.mix_restitution(ma.restitution, ma.user_material_id, mb.restitution, mb.user_material_id)

@@ -1,0 +1,319 @@
+/// Small worlds on height fields and compounds: the same as `tools/oracle/cases/terrain.c`.
+namespace bbox3d_parity
+
+priv enum Ground {
+    Field(bbox3d.HeightField)
+    Compound(bbox3d.Compound)
+}
+
+/// What the program is asked, and what it says. The order does not count.
+priv struct Asked { sum: u64 = 0, filter_calls: i32 = 0, pre_solve_calls: i32 = 0 }
+
+@overflow(wrap)
+priv fn stir(h: u64, v: u64) -> u64 {
+    let x = (h ^ v) * 0x9e3779b97f4a7c15
+    x ^ (x >> 29)
+}
+
+@overflow(wrap)
+priv fn Asked.note(mut a: Asked, h: u64) { a.sum = a.sum + h }
+
+impl bbox3d.StepHooks for Asked {
+    fn should_collide(mut self_: Self, shape_a: bbox3d.ShapeId, shape_b: bbox3d.ShapeId) -> bool {
+        self_.filter_calls += 1
+        let low = std.num.min(shape_a.index1, shape_b.index1)
+        let high = std.num.max(shape_a.index1, shape_b.index1)
+        self_.note(stir(stir(1, low.to_u64()), high.to_u64()))
+        (low + high) % 5 != 0
+    }
+
+    fn pre_solve(mut self_: Self, shape_a: bbox3d.ShapeId, shape_b: bbox3d.ShapeId, point: bbox3d.Pos, normal: bbox3d.Vec3) -> bool {
+        self_.pre_solve_calls += 1
+        let h = stir(stir(2, shape_a.index1.to_u64()), shape_b.index1.to_u64())
+        for v in [point.x, point.y, point.z, normal.x, normal.y, normal.z] { h = stir(h, v.to_bits().to_u64()) }
+        self_.note(h)
+        normal.x < 0.8
+    }
+}
+
+priv struct TerrainWorld { world: bbox3d.World, bodies: Vec<bbox3d.BodyId> = [], shapes: Vec<bbox3d.ShapeId> = [], grounds: Vec<Ground> = [], base: bbox3d.Vec3, asked: Asked = Asked {} }
+
+priv fn any_flags(mut def: bbox3d.ShapeDef, mut r: Random) {
+    def.enable_hit_events = r.below(2) == 0
+    def.enable_sensor_events = r.below(2) == 0
+    def.enable_speculative_contact = r.below(4) != 0
+    def.enable_custom_filtering = r.below(4) == 0
+    def.enable_pre_solve_events = r.below(4) == 0
+    def.invoke_contact_creation = r.below(2) == 0
+    if r.below(8) == 0 { def.filter.mask_bits = 1u64 << r.below(2) }
+    if r.below(8) == 0 { def.filter.category_bits = 1u64 << r.below(2) }
+}
+
+/// Puts a height field or a compound on a body.
+priv fn make_terrain(mut t: TerrainWorld, mut r: Random, body: bbox3d.BodyId) -> (bbox3d.ShapeId, Ground) fails { bbox3d.WorldError } {
+    let def = bbox3d.ShapeDef {}
+    for _ in 0..r.below(5) { def.materials.push(any_material(mut r)) }
+    def.material = any_material(mut r)
+    any_flags(mut def, mut r)
+    if r.below(2) == 0 {
+        def.is_sensor = r.below(8) == 0
+        let field = random_field(mut r)
+        let id = t.world.create_height_field(body, def, field)?
+        return (id, Ground.Field(move field))
+    }
+    let compound = random_compound(mut r)
+    let id = t.world.create_compound(body, def, compound)?
+    (id, Ground.Compound(move compound))
+}
+
+priv fn add_ground(mut t: TerrainWorld, mut r: Random) fails { bbox3d.WorldError } {
+    let position = t.base.add(r.vec3_in(-1.0, 1.0))
+    let rotation = if r.below(3) == 0 { random_turn(mut r) } else { bbox3d.Quat.IDENTITY }
+    let body = t.world.create_body(bbox3d.BodyDef { position: bbox3d.Pos.from_vec3(position), rotation: rotation })?
+    t.bodies.push(body)
+    let (shape, ground) = make_terrain(mut t, mut r, body)?
+    t.shapes.push(shape)
+    t.grounds.push(move ground)
+}
+
+priv fn point_on_triangle(mut r: Random, v: [bbox3d.Vec3; 3]) -> (bbox3d.Vec3, bbox3d.Vec3) {
+    let where_ = r.below(4)
+    let a = if where_ == 0 { 0.0 } else { r.unit() }
+    let b = if where_ <= 1 { 0.0 } else { r.unit() }
+    let on = v[0].add(v[1].sub(v[0]).scale(a * (1.0 - b)).add(v[2].sub(v[0]).scale(b)))
+    (on, bbox3d.normal_from_points(v[0], v[1], v[2]))
+}
+
+/// A place on the surface, and which way it faces there.
+priv fn point_on_ground(mut r: Random, ground: Ground) -> (bbox3d.Vec3, bbox3d.Vec3) {
+    match ground {
+        .Field(f) => {
+            let triangle = r.below(f.triangle_count().to_u32()).to_u64()
+            point_on_triangle(mut r, f.corners(triangle))
+        }
+        .Compound(c) => {
+            let child = c.child(r.below(c.child_count().to_u32()).to_u64())
+            let way = r.vec3_in(-1.0, 1.0).normalize()
+            let (on, up) = match child.kind {
+                .Mesh { mesh, scale } => {
+                    let m: bbox3d.Mesh = c.shared_meshes[mesh.to_u64()]
+                    let triangle = r.below(m.triangle_count().to_u32()).to_u64()
+                    point_on_triangle(mut r, m.corners(scale, triangle))
+                }
+                .Hull { hull } => {
+                    let h: bbox3d.Hull = c.shared_hulls[hull.to_u64()]
+                    let p = h.points[r.below(h.points.len().to_u32()).to_u64()]
+                    (p, p.sub(h.center).normalize())
+                }
+                .Capsule { capsule } => ((if r.below(2) == 0 { capsule.center1 } else { capsule.center2 }).mul_add(capsule.radius, way), way)
+                .Sphere { sphere } => (sphere.center.mul_add(sphere.radius, way), way)
+            }
+            (child.transform.point(on), child.transform.q.rotate(up))
+        }
+    }
+}
+
+priv fn add_touching_ground(mut t: TerrainWorld, mut r: Random) fails { bbox3d.WorldError } {
+    let which = r.below(t.grounds.len().to_u32()).to_u64()
+    let kind = random_kind(mut r)
+    let shape = random_shape(mut r, kind)
+    let (on, up) = point_on_ground(mut r, t.grounds[which])
+    let turn = random_turn(mut r)
+    let cloud = shape_cloud(shape)
+    let lowest = bbox3d.point_support(cloud.0, turn.inv_rotate(up.neg()))
+    let depth = r.below(8)
+    let gap = if depth == 0 { 0.0 } else if depth == 1 { -r.range(0.0, 0.5) } else { r.range(-0.03, 0.03) }
+    let p = on.mul_add(cloud.1 + gap, up).sub(turn.rotate(cloud.0[lowest]))
+    let at = t.world.body_transform(t.bodies[which])?
+    let xf = (bbox3d.Transform { p: at.p.to_vec3(), q: at.q }).mul(bbox3d.Transform { p: p, q: turn })
+
+    let def = bbox3d.BodyDef { body_type: if r.below(8) == 0 { .Kinematic } else { .Dynamic }, position: bbox3d.Pos.from_vec3(xf.p), rotation: xf.q.normalize() }
+    let speed: f32 = if r.below(4) == 0 { 100.0 } else { 1.0 }
+    def.linear_velocity = r.vec3_in(-speed, speed)
+    def.angular_velocity = r.vec3_in(-1.0, 1.0)
+    def.is_bullet = r.below(4) == 0
+    def.enable_contact_recycling = r.below(4) != 0
+    let shape_def = bbox3d.ShapeDef { material: any_material(mut r) }
+    any_flags(mut shape_def, mut r)
+    let body = t.world.create_body(def)?
+    t.bodies.push(body)
+    t.shapes.push(create_shape(mut t.world, body, shape_def, shape)?)
+}
+
+priv fn act_on_terrain(mut t: TerrainWorld, mut r: Random) fails { bbox3d.WorldError } {
+    let which = r.below(t.bodies.len().to_u32()).to_u64()
+    if r.below(2) == 0 { which = r.below(t.grounds.len().to_u32()).to_u64() }
+    let is_ground = which < t.grounds.len()
+    let body = t.bodies[which]
+    let shape = t.shapes[which]
+    let is_compound = t.world.shape_compound(shape)? is .Some(_)
+    match r.below(10) {
+        0 => t.world.set_linear_velocity(body, r.vec3_in(-5.0, 5.0))?
+        1 => {
+            let at = t.base.add(r.vec3_in(-1.0, 1.0))
+            t.world.set_transform(body, bbox3d.Pos.from_vec3(at), random_turn(mut r))?
+        }
+        2 => t.world.set_awake(body, r.below(2) == 0)?
+        3 => if !is_compound { t.world.set_friction(shape, r.range(0.0, 1.0))? }
+        4 => t.world.disable_body(body)?
+        5 => t.world.enable_body(body)?
+        6 => {
+            let filter = bbox3d.Filter { mask_bits: if r.below(2) == 0 { 1 } else { std.u64.MAX } }
+            t.world.set_filter(shape, filter, r.below(2) == 0)?
+        }
+        7 => if !is_ground { t.world.set_sphere(shape, random_sphere(mut r))? }
+        8 => if is_ground {
+            t.world.destroy_shape(shape, true)?
+            let (new, ground) = make_terrain(mut t, mut r, body)?
+            t.shapes[which] = new
+            t.grounds[which] = move ground
+        }
+        _ => if !is_compound {
+            let index = r.below(t.world.shape_material_count(shape)?.to_u32()).to_i32()
+            t.world.set_mesh_material(shape, index, any_material(mut r))?
+        }
+    }
+}
+
+priv fn put_terrain_cast(mut w: Writer, hit: bbox3d.RayHit) {
+    w.begin("cast")
+    w.i32("shape", hit.shape.index1)
+    w.vec3("point", hit.point.to_vec3())
+    w.vec3("normal", hit.normal)
+    w.f32("fraction", hit.fraction)
+    w.u64("material", hit.user_material_id)
+    w.i32("triangle", hit.triangle_index)
+    w.i32("child", hit.child_index)
+    w.end()
+}
+
+priv fn ask_terrain(mut w: Writer, mut r: Random, t: TerrainWorld) fails { bbox3d.WorldError } {
+    let filter = bbox3d.QueryFilter {}
+    let which = r.below(t.bodies.len().to_u32()).to_u64()
+    let box = t.world.shape_aabb(t.shapes[which])?
+    let start = box.center().add(r.vec3_in(-4.0, 4.0))
+    let from = bbox3d.Pos.from_vec3(start)
+    let to = box.center().add(box.extents().mul(r.vec3_in(-1.0, 1.0)))
+    let along = to.sub(start)
+    let _ = t.world.cast_ray(from, along.scale(2.0), filter, { hit =>
+        put_terrain_cast(mut w, hit)
+        hit.fraction
+    })?
+    let radius = r.range(0.0, 0.5)
+    let points = [bbox3d.Vec3.ZERO, r.vec3_in(-0.5, 0.5)]
+    let _ = t.world.cast_shape(from, bbox3d.ShapeProxy.new(points, radius), along, filter, { hit =>
+        put_terrain_cast(mut w, hit)
+        hit.fraction
+    })?
+    let near = bbox3d.Pos.from_vec3(to.add(r.vec3_in(-0.5, 0.5)))
+    let _ = t.world.overlap_shape(near, bbox3d.ShapeProxy.new(points, radius), filter, { shape =>
+        w.begin("overlap")
+        w.i32("shape", shape.index1)
+        w.end()
+        true
+    })?
+    let mover = bbox3d.Capsule { center1: points[0], center2: points[1], radius: radius + 0.05 }
+    t.world.collide_mover(near, mover, filter, { shape, planes =>
+        for p in planes {
+            w.begin("plane")
+            w.i32("shape", shape.index1)
+            w.vec3("normal", p.plane.normal)
+            w.f32("offset", p.plane.offset)
+            w.vec3("point", p.point)
+            w.i32("triangle", p.triangle_index)
+            w.i32("child", p.child_index)
+            w.i32("material", p.material_index)
+            w.end()
+        }
+        true
+    })?
+    let fraction = t.world.cast_mover(from, mover, along, filter, { _shape => true })?
+    let body = t.bodies[which]
+    let pose = t.world.body_transform(body)?
+    let found = t.world.cast_ray_at_body(body, from, along, filter, 1.0, pose)?
+    let hit = found ?? bbox3d.RayHit {}
+    let proxy = bbox3d.ShapeProxy.new(points, radius)
+    let met = t.world.cast_shape_at_body(body, from, proxy, along, filter, 1.0, false, pose)?
+    let cast = met ?? bbox3d.RayHit {}
+    let overlaps = t.world.overlaps_body(body, near, proxy, filter, pose)?
+    let planes: Vec<bbox3d.BodyPlane> = []
+    t.world.collide_mover_with_body(mut planes, body, 4, near, mover, filter, pose)?
+    w.begin("asked")
+    w.f32("mover", fraction)
+    w.bool("hit", found is .Some(_))
+    w.f32("fraction", hit.fraction)
+    w.i32("triangle", hit.triangle_index)
+    w.u64("material", hit.user_material_id)
+    w.bool("cast hit", met is .Some(_))
+    w.f32("cast fraction", cast.fraction)
+    w.u64("cast material", cast.user_material_id)
+    w.bool("overlaps", overlaps)
+    w.i32("planes", planes.len().to_i32())
+    w.end()
+}
+
+priv fn put_terrain_world(mut w: Writer, t: TerrainWorld, solved: bool) fails { bbox3d.WorldError } {
+    let c = t.world.counters()
+    // A step without contacts, or that solves nothing, leaves the counts of an earlier one.
+    let counted = solved && c.awake_contact_count > 0
+    w.begin("world")
+    w.i32("contacts", c.contact_count)
+    w.i32("recycled", c.recycled_contact_count)
+    w.i32("sat calls", if counted { c.sat_call_count } else { 0 })
+    w.i32("sat hits", if counted { c.sat_cache_hit_count } else { 0 })
+    w.i32("distance iterations", c.toi.distance.to_i32())
+    w.i32("root iterations", c.toi.root.to_i32())
+    w.u64("asked", t.asked.sum)
+    w.i32("filter calls", t.asked.filter_calls)
+    w.i32("pre-solve calls", t.asked.pre_solve_calls)
+    w.end()
+    for i in 0..t.bodies.len() {
+        let at = t.world.body_transform(t.bodies[i])?
+        w.begin("body")
+        w.transform("transform", bbox3d.Transform { p: at.p.to_vec3(), q: at.q })
+        w.vec3("velocity", t.world.body_linear_velocity(t.bodies[i])?)
+        w.vec3("spin", t.world.body_angular_velocity(t.bodies[i])?)
+        w.bool("awake", t.world.is_body_awake(t.bodies[i])?)
+        w.aabb("box", t.world.shape_aabb(t.shapes[i])?)
+        w.end()
+    }
+    for e in t.world.contact_hit_events() {
+        w.begin("hit")
+        w.i32("shape a", e.shape_a.index1)
+        w.i32("shape b", e.shape_b.index1)
+        w.vec3("point", e.point.to_vec3())
+        w.vec3("normal", e.normal)
+        w.f32("speed", e.approach_speed)
+        w.u64("material a", e.user_material_id_a)
+        w.u64("material b", e.user_material_id_b)
+        w.end()
+    }
+}
+
+priv fn terrain_bodies(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
+    let def = bbox3d.WorldDef { hit_event_threshold: 0.2, enable_restitution_propagation: r.below(2) == 0 }
+    let t = TerrainWorld { world: bbox3d.World.new(def)?, base: if r.below(8) == 0 { r.vec3_in(-800.0, 800.0) } else { bbox3d.Vec3.ZERO } }
+    for _ in 0..1 + r.below(3) { add_ground(mut t, mut r)? }
+    // A mesh that moves touches no ground.
+    let moving = if r.below(6) == 0 { random_mesh(mut r) } else { Option.None<bbox3d.Mesh> }
+    if moving is .Some(mesh) {
+        let body = t.world.create_body(bbox3d.BodyDef { body_type: .Dynamic, position: bbox3d.Pos.from_vec3(t.base) })?
+        t.bodies.push(body)
+        t.shapes.push(t.world.create_mesh(body, bbox3d.ShapeDef { enable_custom_filtering: true }, mesh, bbox3d.Vec3.ONE)?)
+    }
+    for _ in 0..1 + r.below(12) { add_touching_ground(mut t, mut r)? }
+    for step in 0..10u64 {
+        if step > 2 && r.below(2) == 0 { act_on_terrain(mut t, mut r)? }
+        let solved = r.below(8) != 0
+        t.world.step_with(mut t.asked, if solved { 1.0 / 60.0 } else { 0.0 }, 1 + r.below(4).to_i32())?
+        if t.world.find_fault() is .Some(fault) { w.wrong(fault) }
+        put_terrain_world(mut w, t, solved)?
+        put_manifolds(mut w, t.world, t.shapes, step)
+        put_sensors(mut w, t.world, t.shapes)
+        ask_terrain(mut w, mut r, t)?
+    }
+}
+
+priv fn case_terrain(mut w: Writer, mut r: Random) {
+    try { terrain_bodies(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => w.wrong("a call on the world was refused") }
+}

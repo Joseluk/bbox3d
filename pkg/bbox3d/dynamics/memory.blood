@@ -10,6 +10,9 @@ pub struct MemoryUse {
     pub shapes: u64 = 0,
     pub hulls: u64 = 0,
     pub meshes: u64 = 0,
+    pub height_fields: u64 = 0,
+    /// With the hulls and the meshes that are only in them.
+    pub compounds: u64 = 0,
     pub sensors: u64 = 0,
     pub contacts: u64 = 0,
     pub joints: u64 = 0,
@@ -26,7 +29,7 @@ pub struct MemoryUse {
 }
 
 pub fn MemoryUse.total(m: MemoryUse) -> u64 {
-    m.bodies + m.sets + m.shapes + m.hulls + m.meshes + m.sensors + m.contacts + m.joints + m.manifolds + m.islands + m.graph + m.broad_phase + m.events + m.step
+    m.bodies + m.sets + m.shapes + m.hulls + m.meshes + m.height_fields + m.compounds + m.sensors + m.contacts + m.joints + m.manifolds + m.islands + m.graph + m.broad_phase + m.events + m.step
 }
 
 priv fn bytes_of<T>(items: Vec<T>) -> u64 { items.cap() * std.mem.size_of<T>() }
@@ -56,6 +59,20 @@ pub fn Mesh.byte_count(m: Mesh) -> u64 {
         bytes_of(m.edge_angles) + bytes_of(m.vertex_flags) + bytes_of(m.ring_starts) + bytes_of(m.ring_cliffs) + bytes_of(m.ring_codes)
 }
 
+/// How much memory a height field holds.
+pub fn HeightField.byte_count(f: HeightField) -> u64 {
+    std.mem.size_of<HeightField>() + bytes_of(f.heights) + bytes_of(f.material_indices) + bytes_of(f.flags) + bytes_of(f.convex_bits)
+}
+
+/// How much memory a compound holds, with its hulls and meshes.
+pub fn Compound.byte_count(c: Compound) -> u64 {
+    let n = std.mem.size_of<Compound>() + bytes_of(c.nodes) + bytes_of(c.materials) + bytes_of(c.capsules) + bytes_of(c.hulls) + bytes_of(c.meshes) + bytes_of(c.spheres) +
+        bytes_of(c.mesh_materials)
+    for hull in c.shared_hulls { n += hull.byte_count() }
+    for mesh in c.shared_meshes { n += mesh.byte_count() }
+    n
+}
+
 /// Without itself.
 priv fn SurfaceScratch.byte_count(s: SurfaceScratch) -> u64 {
     bytes_of(s.found) + bytes_of(s.survivors) + bytes_of(s.points) + bytes_of(s.manifolds) + bytes_of(s.clusters) + bytes_of(s.cluster_points) + bytes_of(s.flat)
@@ -79,6 +96,8 @@ pub fn World.memory_use(w: World) -> MemoryUse {
         shapes: bytes_of(w.shapes) + bytes_of(w.shape_names) + bytes_of(w.shape_materials) + bytes_of(w.fat_aabbs) + w.shape_ids.byte_count(),
         hulls: w.solids.hulls.byte_count(),
         meshes: w.solids.meshes.byte_count(),
+        height_fields: w.solids.fields.byte_count(),
+        compounds: w.solids.compounds.byte_count(),
         sensors: bytes_of(w.sensors),
         contacts: bytes_of(w.contacts) + bytes_of(w.contact_sims) + bytes_of(w.contact_surfaces) + bytes_of(w.contact_gaps) + w.contact_ids.byte_count(),
         joints: w.joints.byte_count(),
@@ -92,6 +111,8 @@ pub fn World.memory_use(w: World) -> MemoryUse {
     for set in w.sets { m.sets += bytes_of(set.sims) + bytes_of(set.states) + bytes_of(set.contacts) + bytes_of(set.joints) + bytes_of(set.islands) }
     for hull in w.solids.hulls.items { m.hulls += hull.byte_count() }
     for mesh in w.solids.meshes.items { m.meshes += mesh.byte_count() }
+    for field in w.solids.fields.items { m.height_fields += field.byte_count() }
+    for compound in w.solids.compounds.items { m.compounds += compound.byte_count() }
     for materials in w.shape_materials { m.shapes += bytes_of(materials) }
     for s in w.sensors { m.sensors += bytes_of(s.hits) + bytes_of(s.before) + bytes_of(s.now) }
     for island in w.islands { m.islands += bytes_of(island.bodies) + bytes_of(island.contacts) + bytes_of(island.joints) }

@@ -499,5 +499,5 @@ priv fn set_kind(mut w: bbox3d.World, id: bbox3d.JointId, kind: bbox3d.JointType
 }
 
 priv fn case_joint(mut w: Writer, mut r: Random, kind: bbox3d.JointType) {
-    try { joint_case(mut w, mut r, kind)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a call on the world was refused") }
+    try { joint_case(mut w, mut r, kind)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => w.wrong("a call on the world was refused") }
 }

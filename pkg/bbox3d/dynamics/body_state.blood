@@ -11,6 +11,14 @@ pub fn World.set_body_type(mut w: World, id: BodyId, kind: BodyType) fails { Wor
     let at = body.to_u64()
     let was = w.bodies[at].body_type
     if was == kind { return }
+    if kind != .Static {
+        let next = w.bodies[at].head_shape
+        while next != NONE {
+            let shape = w.shapes[next.to_u64()]
+            if shape.geometry.is_only_static() { fail .NotStatic }
+            next = shape.next_shape
+        }
+    }
     let flags = if kind == .Dynamic { w.bodies[at].flags | BODY_DYNAMIC } else { w.bodies[at].flags & ~BODY_DYNAMIC }
 
     if w.bodies[at].set_index == DISABLED_SET {

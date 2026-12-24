@@ -4,11 +4,18 @@ namespace bbox3d
 pub struct Solids {
     pub hulls: SharedTable<Hull>
     pub meshes: SharedTable<Mesh>
+    pub fields: SharedTable<HeightField>
+    pub compounds: SharedTable<Compound>
     /// Always empty, for who has to name a hull and has none.
     pub no_hull: Hull
 }
 
-pub fn Solids.new() -> Solids { Solids { hulls: SharedTable.new<Hull>(), meshes: SharedTable.new<Mesh>(), no_hull: Hull {} } }
+pub fn Solids.new() -> Solids {
+    Solids {
+        hulls: SharedTable.new<Hull>(), meshes: SharedTable.new<Mesh>(), fields: SharedTable.new<HeightField>(), compounds: SharedTable.new<Compound>(),
+        no_hull: Hull {},
+    }
+}
 
 impl Shareable for Hull {
     fn content_hash(self_: Self) -> u64 { self_.hash }
@@ -20,4 +27,16 @@ impl Shareable for Mesh {
     fn content_hash(self_: Self) -> u64 { self_.hash }
     fn is_alike(self_: Self, other: Self) -> bool { self_.same(other) }
     fn nothing() -> Self { Mesh {} }
+}
+
+impl Shareable for HeightField {
+    fn content_hash(self_: Self) -> u64 { self_.hash }
+    fn is_alike(self_: Self, other: Self) -> bool { self_.same(other) }
+    fn nothing() -> Self { HeightField {} }
+}
+
+impl Shareable for Compound {
+    fn content_hash(self_: Self) -> u64 { self_.hash }
+    fn is_alike(self_: Self, other: Self) -> bool { self_.same(other) }
+    fn nothing() -> Self { Compound {} }
 }

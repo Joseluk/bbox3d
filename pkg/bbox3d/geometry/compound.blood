@@ -117,6 +117,14 @@ pub fn Compound.material_at(c: Compound, child: u64, triangle: i32) -> i32 {
 @inline
 pub fn Compound.world_aabb(c: Compound, transform: Transform) -> AABB { c.aabb.transform(transform) }
 
+/// How far the box around the compound reaches from `origin`: along each axis at most, and to the nearer of two opposite corners.
+pub fn Compound.extent(c: Compound, origin: Vec3) -> ShapeExtent {
+    let box = c.world_aabb(Transform.IDENTITY)
+    let r1 = box.lower_bound.sub(origin).length()
+    let r2 = box.upper_bound.sub(origin).length()
+    ShapeExtent { min_extent: min_f32(r1, r2), max_extent: box.farthest_point(origin).sub(origin).abs() }
+}
+
 /// Gathers the children of a compound. Hulls and meshes are copied, those that are alike only once.
 pub struct CompoundBuilder {
     priv capsules: Vec<(Capsule, SurfaceMaterial)> = []

@@ -33,13 +33,20 @@ pub fn update_pairs<H: StepHooks>(mut w: World, mut hooks: H) {
     found.keys.clear()
     grow_to(mut found.candidates, 4 * BLOCK, Candidate {})
     grow_to(mut found.meetings, BLOCK, Meeting {})
-    for other in 0..2u64 { collide_trees(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[other].nodes) }
+    // Compounds are only on static bodies.
+    collide_trees(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[0].nodes, w.solids.compounds.len() > 0)
+    collide_trees(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[1].nodes, false)
     collide_with_itself(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[2].node_end().to_u64())
     w.broad_phase.trees[0].clear_moved()
     found.keys.sort_unstable()
+    let (last_a, last_b, allowed) = (NONE, NONE, false)
     for key in found.keys {
         let (a, b, child) = pair_of_key(key)
-        if is_allowed(w, mut hooks, a, b) { create_contact(mut w, a, b, child) }
+        // The children of one compound follow each other, and the user is asked once for all of them.
+        if a != last_a || b != last_b { allowed = is_allowed(w, mut hooks, a, b) }
+        last_a = a
+        last_b = b
+        if allowed { create_contact(mut w, a, b, child) }
     }
     std.mem.swap(mut found, mut w.step.pairs)
     let _ = w.broad_phase.trees[2].rebuild(false)
@@ -58,21 +65,21 @@ priv fn collide_with_itself(w: World, mut found: PairBuffers, nodes: [TreeNode],
         count = count + (if hit { 1u64 } else { 0 }) * (if moved { 1 } else { 0 })
         pair = pair + 2
         if count == BLOCK || pair >= end {
-            collide_nodes(w, mut found, nodes, nodes, count)
+            collide_nodes(w, mut found, nodes, nodes, count, false)
             count = 0
         }
     }
 }
 
-/// Finds the pairs of a shape in one tree with a shape in another.
-priv fn collide_trees(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode]) {
+/// Finds the pairs of a shape in one tree with a shape in another, which can be a compound if `has_compounds`.
+priv fn collide_trees(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], has_compounds: bool) {
     found.meetings[0] = Meeting { a: 1, b: 1 }
-    collide_nodes(w, mut found, nodes_a, nodes_b, 1)
+    collide_nodes(w, mut found, nodes_a, nodes_b, 1, has_compounds)
 }
 
 /// Goes through the first meetings, and all that is inside: always the last block of them, so that the list stays short however many shapes
 /// are in one place.
-priv fn collide_nodes(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64) {
+priv fn collide_nodes(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64, has_compounds: bool) {
     let count = start
     while count > 0 {
         let taken = std.num.min(count, BLOCK)
@@ -82,7 +89,8 @@ priv fn collide_nodes(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nod
         grow_to(mut found.meetings, count + 4 * BLOCK, Meeting {})
         let (inside, candidates) = meet_nodes(mut found.meetings[count..count + 4 * BLOCK], mut found.candidates, nodes_a, nodes_b, block[0..taken])
         count = count + inside
-        look_up_candidates(w, mut found, candidates)
+        let plain = if has_compounds { expand_compounds(w, mut found, candidates) } else { candidates }
+        look_up_candidates(w, mut found, plain)
     }
 }
 
@@ -149,6 +157,35 @@ priv fn look_up_candidates(w: World, mut found: PairBuffers, count: u64) {
         let (a, b, _child) = pair_of_key(key)
         if may_collide(w, a, b) { found.keys.push(key) }
     }
+}
+
+/// Makes one pair of each child of a compound that is near the other shape, and takes these candidates out of the list. Gives how many are left.
+priv fn expand_compounds(w: World, mut found: PairBuffers, count: u64) -> u64 {
+    let left: u64 = 0
+    for i in 0..count {
+        let candidate = found.candidates[i]
+        // The second one is static.
+        if w.shapes[candidate.b.to_u64()].geometry is .Compound { compound } {
+            find_children(w, mut found.keys, candidate, compound)
+            continue
+        }
+        found.candidates[left] = candidate
+        left += 1
+    }
+    left
+}
+
+priv fn find_children(w: World, mut keys: Vec<u64>, candidate: Candidate, compound: i32) {
+    let start = keys.len()
+    let body = w.shapes[candidate.b.to_u64()].body
+    let place = w.sim_at(body).transform.relative_to(Pos.ZERO)
+    let box = w.fat_aabbs[candidate.a.to_u64()].transform(place.invert())
+    w.solids.compounds.items[compound.to_u64()].query(box, { child =>
+        let key = pair_key(candidate.b, candidate.a, child)
+        if !w.broad_phase.pairs.contains(key) { keys.push(key) }
+        true
+    })
+    if keys.len() > start && !may_collide(w, candidate.b, candidate.a) { keys.truncate(start) }
 }
 
 /// Whether two shapes whose boxes overlap can have a contact, before the user is asked. It does not depend on where they are.

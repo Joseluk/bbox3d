@@ -10,6 +10,8 @@ pub enum WorldError {
     InvalidInput,
     /// There is no room for another shape.
     TooManyShapes,
+    /// Height fields and compounds are only for static bodies.
+    NotStatic,
     /// The joint is not of the kind that this is for.
     WrongJointType,
 }
@@ -135,8 +137,8 @@ pub struct ShapeDef {
     pub name: str = "",
     pub user_data: u64 = 0,
     pub material: SurfaceMaterial = SurfaceMaterial {},
-    /// The materials of the triangles of a mesh, which has for each of them a place in here. They go before `material`. Of any other shape the first
-    /// one counts.
+    /// The materials of the triangles of a mesh or of a height field, which has for each of them a place in here. They go before `material`. Of a
+    /// convex shape the first one counts, and a compound brings its own.
     pub materials: Vec<SurfaceMaterial> = [],
     /// In kilograms per cubic meter.
     pub density: f32 = WATER_DENSITY,

@@ -1,11 +1,11 @@
-/// All that is known of the contacts of meshes, as `tools/oracle/manifolds.c` writes it.
+/// All that is known of the contacts of meshes, height fields and compounds, as `tools/oracle/manifolds.c` writes it.
 namespace bbox3d_parity
 
 priv fn put_manifolds(mut w: Writer, world: bbox3d.World, shapes: [bbox3d.ShapeId], step: u64) {
     for id in shapes {
         if !world.is_shape_valid(id) { continue }
         try {
-            if world.shape_geometry(id)? is .Mesh { .. } {
+            if !world.shape_geometry(id)?.is_convex() {
                 let contacts = world.shape_contacts(id)?
                 w.begin("mesh shape")
                 w.i32("shape", id.index1)
@@ -13,7 +13,7 @@ priv fn put_manifolds(mut w: Writer, world: bbox3d.World, shapes: [bbox3d.ShapeI
                 w.end()
                 if contacts.len() <= 64 || step % 10 == 0 { for c in contacts { put_contact(mut w, world, c)? } }
             }
-        } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a contact that is there cannot be read") }
+        } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => w.wrong("a contact that is there cannot be read") }
     }
 }
 

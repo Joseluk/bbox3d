@@ -258,5 +258,5 @@ priv fn mesh_bodies(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
 }
 
 priv fn case_mesh_bodies(mut w: Writer, mut r: Random) {
-    try { mesh_bodies(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a call on the world was refused") }
+    try { mesh_bodies(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => w.wrong("a call on the world was refused") }
 }

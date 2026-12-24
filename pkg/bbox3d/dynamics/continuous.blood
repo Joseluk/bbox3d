@@ -14,7 +14,7 @@ priv fn is_shape_fast(shape: Shape, solids: Solids, centroid1: Vec3, centroid2: 
         .Sphere { sphere } => sphere.radius,
         .Capsule { capsule } => 0.5 * capsule.center1.distance(capsule.center2) + capsule.radius,
         .Hull { hull } => solids.hulls.items[hull.to_u64()].aabb.farthest_point(shape.local_centroid).distance(shape.local_centroid),
-        .Mesh { .. } => 0.0,
+        .Mesh { .. } | .HeightField { .. } | .Compound { .. } => 0.0,
     }
     let most = centroid1.distance(centroid2) + rotation_chord * radius
     most > safety_factor * shape.geometry.min_extent(solids)
@@ -35,8 +35,10 @@ priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, 
 
     let solids: Solids = w.solids
     let sweep_a = relative_sweep(w.sim_at(shape_a.body), base)
-    let output = if shape_a.geometry is .Mesh { mesh, scale } {
-        impact_with_mesh(solids.meshes.items[mesh.to_u64()], scale, shape_b, solids, sweep_a, fast_sweep, fraction, is_sensor)
+    let output = if shape_a.geometry is .Compound { compound } {
+        impact_with_compound(solids.compounds.items[compound.to_u64()], shape_b, solids, sweep_a, fast_sweep, fraction)
+    } else if !shape_a.geometry.is_convex() {
+        impact_with_surface(shape_a.geometry, shape_b, solids, sweep_a, fast_sweep, fraction, is_sensor)
     } else {
         let core_a = shape_a.geometry.core_points()
         let core_b = shape_b.geometry.core_points()

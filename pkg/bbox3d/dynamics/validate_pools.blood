@@ -11,9 +11,11 @@ priv fn check_pools(mut fault: str, w: World) {
         expect(mut fault, c.manifold_count == 0 || (c.manifold_start >= 0 && (c.manifold_start + c.manifold_count) <= count_of(w.manifolds.all)), "a contact has manifolds that are not there")
         let geometry = w.shapes[w.contact_sims[i].shape_a.to_u64()].geometry
         let is_mesh = w.contact_sims[i].flags & SIM_MESH != 0
-        expect(mut fault, is_mesh == !geometry.is_convex(), "a contact does not know whether it has a mesh")
+        let known = triangles_of(w, geometry, w.contacts[i].child_index)
+        expect(mut fault, is_mesh == (known > 0), "a contact does not know whether it has a mesh")
+        expect(mut fault, (w.contact_sims[i].flags & SIM_COMPOUND != 0) == (geometry is .Compound { .. }), "a contact does not know whether it has a compound")
         if is_mesh {
-            triangles += check_patch(mut fault, w, i, geometry)
+            triangles += check_patch(mut fault, w, i, known)
         } else { expect(mut fault, c.manifold_count <= 1, "a contact of convex shapes has several manifolds") }
     }
     for k in 0..8u64 { manifolds += w.manifolds.free[k].len() * (k + 1) }
@@ -22,8 +24,21 @@ priv fn check_pools(mut fault: str, w: World) {
     expect(mut fault, triangles == w.patches.used, "the triangles of contacts were lost")
 }
 
-/// Gives how much room the triangles of the contact at `i` have.
-priv fn check_patch(mut fault: str, w: World, i: u64, geometry: Geometry) -> u64 {
+/// How many triangles the first shape of a contact has. None if it is convex, or if that child of it is.
+priv fn triangles_of(w: World, geometry: Geometry, child: i32) -> u64 {
+    match geometry {
+        .Mesh { mesh, .. } => w.solids.meshes.items[mesh.to_u64()].triangle_count(),
+        .HeightField { field } => w.solids.fields.items[field.to_u64()].triangle_count(),
+        .Compound { compound } => {
+            let c: Compound = w.solids.compounds.items[compound.to_u64()]
+            if c.child(child.to_u64()).kind is .Mesh { mesh, .. } { c.shared_meshes[mesh.to_u64()].triangle_count() } else { 0 }
+        }
+        .Sphere { .. } | .Capsule { .. } | .Hull { .. } => 0,
+    }
+}
+
+/// Gives how much room the triangles of the contact at `i` have, of a surface with `known` triangles.
+priv fn check_patch(mut fault: str, w: World, i: u64, known: u64) -> u64 {
     expect(mut fault, i < w.patches.patches.len(), "a contact of a mesh has no triangles")
     if i >= w.patches.patches.len() { return 0 }
     let patch = w.patches.patches[i]
@@ -32,7 +47,6 @@ priv fn check_patch(mut fault: str, w: World, i: u64, geometry: Geometry) -> u64
         return 0
     }
     let room = patch_room(patch.size)
-    let known: u64 = if geometry is .Mesh { mesh, .. } { w.solids.meshes.items[mesh.to_u64()].triangle_count() } else { 0 }
     expect(mut fault, patch.count.to_u64() <= room && patch.start.to_u64() + room <= w.patches.used, "the triangles of a contact are not in its room")
     let before: i32 = -1
     for t in w.patches.caches.triangles[patch.start.to_u64()..(patch.start + patch.count).to_u64()] {

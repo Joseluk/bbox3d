@@ -128,10 +128,10 @@ priv fn put_step(mut w: Writer, p: bbox3d_scene.Player, first: bool) {
         w.end()
     }
     for i in 0..p.bodies.len() {
-        if p.world.is_body_valid(p.bodies[i]) { try { put_body(mut w, p.world, i, p.bodies[i], first)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a body that is there cannot be read") } }
+        if p.world.is_body_valid(p.bodies[i]) { try { put_body(mut w, p.world, i, p.bodies[i], first)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => w.wrong("a body that is there cannot be read") } }
     }
     for i in 0..p.joints.len() {
-        if p.world.is_joint_valid(p.joints[i]) { try { put_joint(mut w, p.world, i, p.joints[i])? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a joint that is there cannot be read") } }
+        if p.world.is_joint_valid(p.joints[i]) { try { put_joint(mut w, p.world, i, p.joints[i])? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => w.wrong("a joint that is there cannot be read") } }
     }
     for e in loud {
         w.begin("joint event")

@@ -28,7 +28,7 @@ priv fn put_sensors(mut w: Writer, world: bbox3d.World, shapes: [bbox3d.ShapeId]
     for e in ends { put_visitor(mut w, "sensor end", e.sensor, e.visitor) }
     for id in shapes {
         if !world.is_shape_valid(id) { continue }
-        try { for visitor in world.sensor_overlaps(id)? { put_visitor(mut w, "in sensor", id, visitor) } } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a sensor that is there cannot be read") }
+        try { for visitor in world.sensor_overlaps(id)? { put_visitor(mut w, "in sensor", id, visitor) } } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => w.wrong("a sensor that is there cannot be read") }
     }
 }
 
@@ -154,5 +154,5 @@ priv fn sensors(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
 }
 
 priv fn case_sensors(mut w: Writer, mut r: Random) {
-    try { sensors(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a call on the world was refused") }
+    try { sensors(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType | bbox3d.WorldError.NotStatic => w.wrong("a call on the world was refused") }
 }
