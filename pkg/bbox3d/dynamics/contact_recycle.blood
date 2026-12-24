@@ -36,11 +36,22 @@ pub const GAP_ROUNDING: f32 = 1.0e-5
 /// Updates awake contacts, the first `count` of `ids`, and marks those whose state changed.
 pub fn update_awake_contacts<H: StepHooks>(mut w: World, mut hooks: H, ids: [i32; 8], count: u64, will_solve: bool) {
     let found = sort_out(w, ids, count)
-    for lane in 0..count {
-        let bit = 1u32 << lane.to_u32()
-        if found.again & bit != 0 { reuse_contact(mut w, ids[lane], will_solve) } else if found.apart & bit != 0 {
-            keep_apart(mut w, ids[lane], found, lane)
-        } else { renew_contact(mut w, mut hooks, ids[lane]) }
+    // One kind after another, since which one a contact is cannot be foreseen. Only the last ones have an order that matters.
+    let bits = found.again
+    while bits != 0 {
+        reuse_contact(mut w, ids[bits.trailing_zeros().to_u64()], will_solve)
+        bits = bits & (bits - 1)
+    }
+    bits = found.apart
+    while bits != 0 {
+        let lane = bits.trailing_zeros().to_u64()
+        keep_apart(mut w, ids[lane], found, lane)
+        bits = bits & (bits - 1)
+    }
+    bits = ~(found.again | found.apart) & ((1u32 << count.to_u32()) - 1)
+    while bits != 0 {
+        renew_contact(mut w, mut hooks, ids[bits.trailing_zeros().to_u64()])
+        bits = bits & (bits - 1)
     }
 }
 
@@ -92,7 +103,7 @@ priv struct SortedOut {
 }
 
 /// Says of the first `count` of `ids` which contacts are still good, because their bodies moved so little against each other since
-/// the points were computed, and which are of hulls that the same face still parts. One can be both.
+/// the points were computed, and which of the others are of hulls that the same face still parts.
 @inline(always)
 priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
     let zero = std.simd.f32x8.splat(0.0)
@@ -114,11 +125,12 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
         let bit = 1u32 << lane.to_u32()
         let recycle = c.flags & wanted == wanted && w.contact_recycle_distance > 0.0
         if (!recycle && c.flags & (SIM_GAP_A | SIM_GAP_B) == 0) || boxes_parted(w, c) { continue }
-        if recycle { recycling = recycling | bit }
+        recycling = recycling | (if recycle { bit } else { 0 })
+        on_a = on_a | ((c.flags / SIM_GAP_A) & 1) << lane.to_u32()
+        on_b = on_b | ((c.flags / SIM_GAP_B) & 1) << lane.to_u32()
         if c.flags & (SIM_GAP_A | SIM_GAP_B) != 0 {
             let g = w.contact_gaps[at]
             gaps[lane] = std.simd.f32x8.from_array([g.normal.x, g.normal.y, g.normal.z, g.reach, g.center.x, g.center.y, g.center.z, 0.0])
-            if c.flags & SIM_GAP_A != 0 { on_a = on_a | bit } else { on_b = on_b | bit }
         }
         let a = pose_of(w, c.sim_code_a, at, 0)
         let b = pose_of(w, c.sim_code_b, at, 1)
@@ -140,19 +152,25 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
     let position = now_a.inv_rotate(between)
     let slow = ((to_bits_x8(o[3]) | to_bits_x8(o[7])) & std.simd.u32x8.splat(BODY_IS_FAST)) == std.simd.u32x8.splat(0)
     let again = recycling & slow.bitmask() & if_barely_moved(turns_before, reaches, now_a, now_b, position)
-    let apart = if (on_a | on_b) & ~again == 0 { 0 } else {
-        (on_a & if_in_front(gaps, now_a, now_b, between)) | (if on_b == 0 { 0 } else { on_b & if_in_front(gaps, now_b, now_a, between.neg()) })
-    }
+    let hulls = (on_a | on_b) & ~again
+    let apart = if hulls == 0 { 0 } else { hulls & if_in_front(gaps, now_a, now_b, between, lanes_of(on_b)) }
     SortedOut { again: again, apart: apart, turns: turns, position: position }
 }
 
-/// Where the ball around the hull of the second body is in front of the face that the first body has in `gaps`. `between` goes from
-/// the first body to the second.
 @inline(always)
-priv fn if_in_front(gaps: [simd<f32, 8>; 8], face_turn: Quatx8, other_turn: Quatx8, between: Vec3x8) -> u32 {
+priv fn blend_quat(a: Quatx8, b: Quatx8, mask: simd<bool, 8>) -> Quatx8 {
+    Quatx8 { v: Vec3x8 { x: blend_x8(a.v.x, b.v.x, mask), y: blend_x8(a.v.y, b.v.y, mask), z: blend_x8(a.v.z, b.v.z, mask) }, s: blend_x8(a.s, b.s, mask) }
+}
+
+/// Where the ball around one hull is in front of the face of the other that `gaps` has. The face is of the first body, or of the
+/// second in the lanes of `on_b`. `between` goes from the first body to the second.
+@inline(always)
+priv fn if_in_front(gaps: [simd<f32, 8>; 8], now_a: Quatx8, now_b: Quatx8, between: Vec3x8, on_b: simd<bool, 8>) -> u32 {
     let g = transpose_x8(gaps)
-    let normal = face_turn.rotate(Vec3x8 { x: g[0], y: g[1], z: g[2] })
-    let center = between.add(other_turn.rotate(Vec3x8 { x: g[4], y: g[5], z: g[6] }))
+    let normal = blend_quat(now_a, now_b, on_b).rotate(Vec3x8 { x: g[0], y: g[1], z: g[2] })
+    let back = between.neg()
+    let way = Vec3x8 { x: blend_x8(between.x, back.x, on_b), y: blend_x8(between.y, back.y, on_b), z: blend_x8(between.z, back.z, on_b) }
+    let center = way.add(blend_quat(now_b, now_a, on_b).rotate(Vec3x8 { x: g[4], y: g[5], z: g[6] }))
     let far = between.abs()
     (normal.dot(center) > g[3] + std.simd.f32x8.splat(GAP_ROUNDING) * (far.x + far.y + far.z)).bitmask()
 }
