@@ -375,7 +375,7 @@ priv fn tire_def(text: str, mut w: Words) -> bbox3d.TireJointDef fails { BadScen
 }
 
 /// Makes a joint of any kind.
-pub fn make_joint(mut w: bbox3d.World, a: bbox3d.BodyId, b: bbox3d.BodyId, defs: JointDefs) -> bbox3d.JointId fails { bbox3d.WorldError } {
+pub fn create_joint(mut w: bbox3d.World, a: bbox3d.BodyId, b: bbox3d.BodyId, defs: JointDefs) -> bbox3d.JointId fails { bbox3d.WorldError } {
     match defs {
         .Parallel { def } => w.create_parallel_joint(bbox3d.ParallelJointDef { base: tie(def.base, a, b), ..def })?
         .Distance { def } => w.create_distance_joint(bbox3d.DistanceJointDef { base: tie(def.base, a, b), ..def })?

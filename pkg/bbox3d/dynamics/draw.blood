@@ -58,6 +58,7 @@ pub struct DrawOptions {
 pub fn World.draw<D: DebugDraw>(w: World, mut draw: D, options: DrawOptions, mask_bits: u64) fails { WorldError } {
     if !options.bounds.is_valid() { fail .InvalidInput }
     let bodies = marks_for(w.bodies.len())
+    let joints = marks_for(if options.joints { w.joints.list.len() } else { 0 })
     let contacts = marks_for(if options.contacts { w.contacts.len() } else { 0 })
     let islands = marks_for(if options.islands { w.islands.len() } else { 0 })
     for kind in 0..3u64 {
@@ -77,6 +78,7 @@ pub fn World.draw<D: DebugDraw>(w: World, mut draw: D, options: DrawOptions, mas
             bits = bits.clear_lowest()
             draw_body(w, mut draw, options, body)
             let b = w.bodies[body.to_u64()]
+            if options.joints { draw_joints(w, mut draw, mut joints, options, b.head_joint_key) }
             if options.contacts && b.body_type == .Dynamic && b.set_index == AWAKE_SET { draw_contacts(w, mut draw, mut contacts, options, b.head_contact_key) }
             if options.islands && b.island != NONE && !islands.get(b.island) {
                 islands.set(b.island)

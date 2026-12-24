@@ -58,7 +58,7 @@ priv fn create_joint(mut w: World, def: JointDef, kind: JointType) -> i32 fails 
     }
     let at = id.to_u64()
     w.joints.list[at] = Joint {
-        id: id, generation: w.joints.list[at].generation.wrapping_add(1), user_data: def.user_data, collide_connected: def.collide_connected,
+        id: id, generation: w.joints.list[at].generation.wrapping_add(1), user_data: def.user_data, collide_connected: def.collide_connected, draw_scale: def.draw_scale,
     }
     w.joints.sims[at] = JointSim {
         joint_type: kind, body_a: a, body_b: b, local_frame_a: def.local_frame_a, local_frame_b: def.local_frame_b,

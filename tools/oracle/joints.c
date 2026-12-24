@@ -273,3 +273,21 @@ void RandomJoint( Random* r, b3JointType kind, b3BodyId a, b3BodyId b, bool tame
 		}
 	}
 }
+
+// Whether a world runs away: some bodies go faster than Box3D lets any go for long, and soon their numbers are none. What
+// has random joints ends there.
+bool RunsAway( b3WorldId world )
+{
+	b3BodyEvents events = b3World_GetBodyEvents( world );
+	for ( int i = 0; i < events.moveCount; ++i )
+	{
+		b3Vec3 v = b3Body_GetLinearVelocity( events.moveEvents[i].bodyId );
+		b3Vec3 w = b3Body_GetAngularVelocity( events.moveEvents[i].bodyId );
+		// Also where they are none already.
+		if ( ( b3LengthSquared( v ) <= 2.5e5f && b3LengthSquared( w ) <= 6.0e4f ) == false )
+		{
+			return true;
+		}
+	}
+	return false;
+}

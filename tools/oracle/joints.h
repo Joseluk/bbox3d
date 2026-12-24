@@ -9,3 +9,5 @@ b3Transform RandomJointFrame( Random* r );
 
 // All that a joint of this kind is made with. A tame one leaves out what makes a world run away.
 void RandomJoint( Random* r, b3JointType kind, b3BodyId a, b3BodyId b, bool tame, JointDefs* out );
+
+bool RunsAway( b3WorldId world );

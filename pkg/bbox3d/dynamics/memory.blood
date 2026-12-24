@@ -11,6 +11,7 @@ pub struct MemoryUse {
     pub hulls: u64 = 0,
     pub sensors: u64 = 0,
     pub contacts: u64 = 0,
+    pub joints: u64 = 0,
     pub manifolds: u64 = 0,
     pub islands: u64 = 0,
     /// The colors of the constraint graph.
@@ -23,7 +24,7 @@ pub struct MemoryUse {
 }
 
 pub fn MemoryUse.total(m: MemoryUse) -> u64 {
-    m.bodies + m.sets + m.shapes + m.hulls + m.sensors + m.contacts + m.manifolds + m.islands + m.graph + m.broad_phase + m.events + m.step
+    m.bodies + m.sets + m.shapes + m.hulls + m.sensors + m.contacts + m.joints + m.manifolds + m.islands + m.graph + m.broad_phase + m.events + m.step
 }
 
 priv fn bytes_of<T>(items: Vec<T>) -> u64 { items.cap() * std.mem.size_of<T>() }
@@ -53,18 +54,19 @@ pub fn World.memory_use(w: World) -> MemoryUse {
         hulls: bytes_of(w.hulls.uses) + w.hulls.ids.byte_count(),
         sensors: bytes_of(w.sensors),
         contacts: bytes_of(w.contacts) + bytes_of(w.contact_sims) + bytes_of(w.contact_surfaces) + bytes_of(w.contact_gaps) + w.contact_ids.byte_count(),
+        joints: w.joints.byte_count(),
         islands: bytes_of(w.islands) + w.island_ids.byte_count(),
         graph: bytes_of(w.graph.colors),
         broad_phase: bytes_of(w.broad_phase.pairs.lines) + bytes_of(w.broad_phase.pairs.items),
-        events: bytes_of(w.body_events) + bytes_of(w.begin_events) + bytes_of(w.end_events[0]) + bytes_of(w.end_events[1]) + bytes_of(w.hit_events) +
+        events: bytes_of(w.body_events) + bytes_of(w.begin_events) + bytes_of(w.end_events[0]) + bytes_of(w.end_events[1]) + bytes_of(w.hit_events) + bytes_of(w.joints.events) +
             bytes_of(w.sensor_begin_events) + bytes_of(w.sensor_end_events[0]) + bytes_of(w.sensor_end_events[1]),
         step: w.step.byte_count(),
     }
-    for set in w.sets { m.sets += bytes_of(set.sims) + bytes_of(set.states) + bytes_of(set.contacts) + bytes_of(set.islands) }
+    for set in w.sets { m.sets += bytes_of(set.sims) + bytes_of(set.states) + bytes_of(set.contacts) + bytes_of(set.joints) + bytes_of(set.islands) }
     for hull in w.hulls.hulls { m.hulls += hull.byte_count() }
     for s in w.sensors { m.sensors += bytes_of(s.hits) + bytes_of(s.before) + bytes_of(s.now) }
-    for island in w.islands { m.islands += bytes_of(island.bodies) + bytes_of(island.contacts) }
-    for color in w.graph.colors { m.graph += color.bodies.byte_count() + bytes_of(color.convex) + bytes_of(color.others) }
+    for island in w.islands { m.islands += bytes_of(island.bodies) + bytes_of(island.contacts) + bytes_of(island.joints) }
+    for color in w.graph.colors { m.graph += color.bodies.byte_count() + bytes_of(color.convex) + bytes_of(color.others) + bytes_of(color.joints) }
     for i in 0..8u64 { m.manifolds += bytes_of(w.manifolds.runs[i]) + bytes_of(w.manifolds.free[i]) }
     for kind in 0..3u64 { m.broad_phase += w.broad_phase.trees[kind].byte_count() }
     m
@@ -75,7 +77,21 @@ priv fn StepBuffers.byte_count(s: StepBuffers) -> u64 {
     let solver = bytes_of(s.wide) + bytes_of(s.wide_rest) + bytes_of(s.warm_starts) + bytes_of(s.colors) + bytes_of(s.places) + bytes_of(s.overflow) +
         bytes_of(s.overflow_manifolds) + bytes_of(s.solver_bodies) + bytes_of(s.motions) + bytes_of(s.gyroscopes) + bytes_of(s.velocities)
     let pairs = bytes_of(s.pairs.keys) + bytes_of(s.pairs.meetings) + bytes_of(s.pairs.candidates)
-    let split = bytes_of(s.split.parents) + bytes_of(s.split.ranks) + bytes_of(s.split.root_map) + bytes_of(s.split.contact_places) + bytes_of(s.split.body_totals) +
+    let split = bytes_of(s.split.parents) + bytes_of(s.split.ranks) + bytes_of(s.split.root_map) + bytes_of(s.split.contact_places) + bytes_of(s.split.joint_places) + bytes_of(s.split.body_totals) +
         bytes_of(s.split.contact_totals) + bytes_of(s.split.islands)
-    marks + solver + pairs + split + bytes_of(s.poses) + bytes_of(s.bullets) + bytes_of(s.masses) + bytes_of(s.collide) + bytes_of(s.shapes) + bytes_of(s.visitor_points)
+    marks + solver + pairs + split + s.joints.byte_count() + bytes_of(s.poses) + bytes_of(s.bullets) + bytes_of(s.masses) + bytes_of(s.collide) + bytes_of(s.shapes) + bytes_of(s.visitor_points)
+}
+
+priv fn JointPool.byte_count<T>(pool: JointPool<T>) -> u64 { bytes_of(pool.items) + pool.ids.byte_count() }
+
+priv fn JointStore.byte_count(j: JointStore) -> u64 {
+    bytes_of(j.list) + bytes_of(j.sims) + j.ids.byte_count() + j.parallels.byte_count() + j.distances.byte_count() + j.motors.byte_count() +
+        j.prismatics.byte_count() + j.revolutes.byte_count() + j.sphericals.byte_count() + j.welds.byte_count() + j.wheels.byte_count() +
+        j.movers.byte_count() + j.pogos.byte_count() + j.motion_locks.byte_count() + j.tires.byte_count()
+}
+
+priv fn JointBuffers.byte_count(b: JointBuffers) -> u64 {
+    bytes_of(b.runs) + b.loud.byte_count() + bytes_of(b.parallels) + bytes_of(b.distances) + bytes_of(b.motors) + bytes_of(b.prismatics) +
+        bytes_of(b.revolutes) + bytes_of(b.sphericals) + bytes_of(b.welds) + bytes_of(b.wheels) + bytes_of(b.movers) + bytes_of(b.pogos) +
+        bytes_of(b.motion_locks) + bytes_of(b.tires)
 }

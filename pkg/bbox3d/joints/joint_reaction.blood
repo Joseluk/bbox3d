@@ -36,8 +36,9 @@ pub fn TireJoint.reaction(j: TireJoint, inv_h: f32) -> (f32, f32) {
 }
 
 /// How hard the joint pulled its second body in the last step. The first one was pulled the other way.
-pub fn World.joint_constraint_force(w: World, id: JointId) -> Vec3 fails { WorldError } {
-    let joint = joint_index(w, id)?
+pub fn World.joint_constraint_force(w: World, id: JointId) -> Vec3 fails { WorldError } { force_of(w, joint_index(w, id)?) }
+
+priv fn force_of(w: World, joint: i32) -> Vec3 {
     let sim = w.joints.sims[joint.to_u64()]
     let at = sim.slot.to_u64()
     match sim.joint_type {
@@ -68,8 +69,9 @@ priv fn force_in_frame(w: World, sim: JointSim, impulse: Vec3) -> Vec3 {
 }
 
 /// How hard the joint turned its second body in the last step, about where the joint is. The first one was turned the other way.
-pub fn World.joint_constraint_torque(w: World, id: JointId) -> Vec3 fails { WorldError } {
-    let joint = joint_index(w, id)?
+pub fn World.joint_constraint_torque(w: World, id: JointId) -> Vec3 fails { WorldError } { torque_of(w, joint_index(w, id)?) }
+
+priv fn torque_of(w: World, joint: i32) -> Vec3 {
     let sim = w.joints.sims[joint.to_u64()]
     let at = sim.slot.to_u64()
     match sim.joint_type {

@@ -53,6 +53,7 @@ pub struct Joint {
     pub generation: u16 = 0,
     /// Whether the two bodies collide with each other.
     pub collide_connected: bool = false,
+    pub draw_scale: f32 = 1.0,
 }
 
 /// What a step reads of a joint of any kind, in a list that goes with `JointStore.list`.
@@ -144,12 +145,14 @@ pub struct JointDef {
     pub constraint_damping_ratio: f32 = 2.0,
     /// Whether the two bodies collide with each other.
     pub collide_connected: bool = false,
+    /// How large `World.draw` shows it.
+    pub draw_scale: f32 = LENGTH_UNITS_PER_METER,
     pub user_data: u64 = 0,
 }
 
 pub fn JointDef.is_valid(def: JointDef) -> bool {
     def.local_frame_a.is_valid() && def.local_frame_b.is_valid() && is_not_negative(def.force_threshold) && is_not_negative(def.torque_threshold) &&
-        is_not_negative(def.constraint_hertz) && is_not_negative(def.constraint_damping_ratio)
+        is_not_negative(def.constraint_hertz) && is_not_negative(def.constraint_damping_ratio) && def.draw_scale.is_finite()
 }
 
 @inline

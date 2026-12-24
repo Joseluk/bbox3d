@@ -102,9 +102,11 @@ pub fn World.set_tire_brake_force(mut w: World, id: JointId, force: f32) fails {
 /// How far out the suspension is now.
 pub fn World.tire_suspension_length(w: World, id: JointId) -> f32 fails { WorldError } {
     let j = w.joints.tires.items[w.tire(id)?]
-    let joint = joint_index(w, id)?
-    let sim = w.joints.sims[joint.to_u64()]
-    let (a, b) = joint_transforms(w, joint)
+    suspension_length(w, w.joints.sims[joint_index(w, id)?.to_u64()], j)
+}
+
+priv fn suspension_length(w: World, sim: JointSim, j: TireJoint) -> f32 {
+    let (a, b) = (w.sim_at(sim.body_a).transform, w.sim_at(sim.body_b).transform)
     let normal = a.q.rotate(j.local_normal)
     let frame_b = b.q.mul(sim.local_frame_b.q)
     let cosine = max_f32(frame_b.rotate(Vec3.AXIS_X).dot(normal), LEAST_COSINE)

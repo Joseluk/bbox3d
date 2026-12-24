@@ -87,7 +87,7 @@ priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldErr
         .Type { body, to } => p.world.set_body_type(p.bodies[body], to)?
         .Joint { def } => {
             let source = s.joints[def]
-            p.joints.push(make_joint(mut p.world, p.bodies[source.a], p.bodies[source.b], source.def)?)
+            p.joints.push(create_joint(mut p.world, p.bodies[source.a], p.bodies[source.b], source.def)?)
         }
         .SetJoint { change } => change_joint(mut p.world, p.joints[change.joint], change.what, change.f)?
         .DestroyJoint { joint, wake } => p.world.destroy_joint(p.joints[joint], wake)?

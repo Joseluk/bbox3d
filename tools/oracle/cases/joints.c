@@ -701,10 +701,7 @@ static void CaseJoint( Writer* w, Random* r, b3JointType kind, void ( *set )( b3
 		{
 			put( w, joint );
 		}
-		// Too fast to mean anything.
-		b3Vec3 v = b3Body_GetLinearVelocity( b );
-		b3Vec3 omega = b3Body_GetAngularVelocity( b );
-		if ( ( b3LengthSquared( v ) < 1.0e6f && b3LengthSquared( omega ) < 1.0e6f ) == false )
+		if ( RunsAway( world ) )
 		{
 			break;
 		}

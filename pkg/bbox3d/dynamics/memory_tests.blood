@@ -61,3 +61,36 @@ test "stacks that fall asleep, wake and fall apart ask for no memory" {
     }
     assert slept > 6 && std.perf.heap_allocs() == before
 }
+
+test "chains that swing, break and are joined again ask for no memory" {
+    let w = World.new(WorldDef {})?
+    let ground = w.create_body(BodyDef { position: Pos.new(0.0, -1.0, 0.0) })?
+    let _ = w.create_hull(ground, ShapeDef {}, Hull.from_box(40.0, 1.0, 40.0))?
+    let ids: Vec<BodyId> = []
+    for i in 0..40 { ids.push(box_body(mut w, .Dynamic, 1.1 * (i % 8).to_f32(), 0.6, 2.0 * (i / 8).to_f32(), Vec3.splat(0.5))?) }
+    let joints: Vec<JointId> = Vec.with_capacity(40)
+    let before: u64 = 0
+    for cycle in 0..12 {
+        if cycle == 6 { before = std.perf.heap_allocs() }
+        for joint in joints { w.destroy_joint(joint, true)? }
+        joints.clear()
+        for i in 0..40 {
+            w.set_transform(ids[i], Pos.new(1.1 * (i % 8).to_f32(), 0.6, 2.0 * (i / 8).to_f32()), Quat.IDENTITY)?
+            w.set_linear_velocity(ids[i], Vec3.ZERO)?
+            w.set_angular_velocity(ids[i], Vec3.ZERO)?
+            if i % 8 == 0 { continue }
+            let ends = JointDef {
+                body_a: ids[i - 1], body_b: ids[i], local_frame_a: Transform { p: Vec3.new(0.55, 0.0, 0.0) }, local_frame_b: Transform { p: Vec3.new(-0.55, 0.0, 0.0) },
+                force_threshold: 0.0,
+            }
+            joints.push(match i % 3 {
+                0 => w.create_revolute_joint(RevoluteJointDef { base: ends })?
+                1 => w.create_spherical_joint(SphericalJointDef { base: ends })?
+                _ => w.create_weld_joint(WeldJointDef { base: ends })?
+            })
+        }
+        w.set_linear_velocity(ids[3 * (cycle % 6)], Vec3.new(0.0, 4.0, 2.0))?
+        for _ in 0..240 { w.step(DT, 4)? }
+    }
+    assert std.perf.heap_allocs() == before && w.counters().joint_count == 35
+}

@@ -407,21 +407,8 @@ priv fn put_any_joint(mut out: Writer, w: bbox3d.World, id: bbox3d.JointId) fail
 
 /// The place of a kind in Box3D's list of them.
 priv fn joint_type_index(kind: bbox3d.JointType) -> u32 {
-    match kind {
-        .Parallel => 0
-        .Distance => 1
-        .Filter => 2
-        .Motor => 3
-        .Prismatic => 4
-        .Revolute => 5
-        .Spherical => 6
-        .Weld => 7
-        .Wheel => 8
-        .Mover => 9
-        .Pogo => 10
-        .MotionLock => 11
-        .Tire => 12
-    }
+    for i in 0..JOINT_TYPES.len() { if JOINT_TYPES[i] == kind { return i.to_u32() } }
+    std.u32.MAX
 }
 
 priv fn add_joined_body(mut r: Random, mut w: bbox3d.World, kind: bbox3d.BodyType) -> bbox3d.BodyId fails { bbox3d.WorldError } {
@@ -446,7 +433,7 @@ priv fn joint_case(mut out: Writer, mut r: Random, kind: bbox3d.JointType) fails
     let types = r.below(6)
     let a = add_joined_body(mut r, mut w, if types < 2 { .Static } else if types == 2 { .Kinematic } else { .Dynamic })?
     let b = add_joined_body(mut r, mut w, if types == 3 { .Kinematic } else { .Dynamic })?
-    let joint = bbox3d_scene.make_joint(mut w, a, b, random_joint(mut r, kind, w, a, b)?)?
+    let joint = bbox3d_scene.create_joint(mut w, a, b, random_joint(mut r, kind, w, a, b)?)?
     for i in 0..6 {
         let count = 1 + r.below(3)
         let sub_steps = 1 + r.below(4).to_i32()
@@ -455,8 +442,7 @@ priv fn joint_case(mut out: Writer, mut r: Random, kind: bbox3d.JointType) fails
         put_joined_body(mut out, w, b)?
         put_any_joint(mut out, w, joint)?
         put_kind(mut out, w, joint, kind)?
-        // Too fast to mean anything.
-        if !(w.body_linear_velocity(b)?.length_squared() < 1.0e6 && w.body_angular_velocity(b)?.length_squared() < 1.0e6) { break }
+        if runs_away(w)? { break }
         let t = random_values(mut r)
         if kind != .Filter && i % 3 != 2 { set_kind(mut w, joint, kind, t)? } else { set_any_joint(mut w, joint, t)? }
     }

@@ -106,23 +106,6 @@ void ChangeAnyJoint( b3JointId joint, Random* r )
 	}
 }
 
-// Whether a world runs away: some bodies go faster than Box3D lets any go for long, and soon their numbers are none. That is where a
-// scene of random joints ends.
-bool RunsAway( b3WorldId world )
-{
-	b3BodyEvents events = b3World_GetBodyEvents( world );
-	for ( int i = 0; i < events.moveCount; ++i )
-	{
-		b3Vec3 v = b3Body_GetLinearVelocity( events.moveEvents[i].bodyId );
-		b3Vec3 w = b3Body_GetAngularVelocity( events.moveEvents[i].bodyId );
-		if ( b3LengthSquared( v ) > 2.5e5f || b3LengthSquared( w ) > 6.0e4f )
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
 // Bodies of all shapes on a floor, in chains and trees of joints of any kind, now and then with two between the same bodies.
 void CreateContraptions( b3WorldId world, Random* r )
 {

@@ -1,4 +1,5 @@
 // What a debug view of a small world draws: every call, in order, with all that it is given. A text goes as its hash.
+#include "../joints.h"
 #include "../shapes.h"
 #include "../stream.h"
 
@@ -55,6 +56,16 @@ static void DrawPoint( b3Pos p, float size, b3HexColor color, void* context )
 	End( w );
 }
 
+static void DrawBox( b3Vec3 extents, b3WorldTransform transform, b3HexColor color, void* context )
+{
+	Writer* w = context;
+	Begin( w, "draw box" );
+	PutVec3( w, "extents", extents );
+	PutTransform( w, "transform", transform );
+	PutU32( w, "color", (uint32_t)color );
+	End( w );
+}
+
 static void DrawBounds( b3AABB aabb, b3HexColor color, void* context )
 {
 	Writer* w = context;
@@ -76,7 +87,7 @@ static void DrawString( b3Pos p, const char* s, b3HexColor color, void* context 
 	End( w );
 }
 
-static void AddBody( Random* r, b3WorldId world )
+static b3BodyId AddBody( Random* r, b3WorldId world )
 {
 	b3BodyDef def = b3DefaultBodyDef();
 	uint32_t kind = RandomBelow( r, 8 );
@@ -119,6 +130,7 @@ static void AddBody( Random* r, b3WorldId world )
 		}
 		FreeShape( &s );
 	}
+	return id;
 }
 
 void CaseDraw( Writer* w, Random* r )
@@ -133,9 +145,19 @@ void CaseDraw( Writer* w, Random* r )
 	b3BoxHull ground = b3MakeOffsetBoxHull( 10.0f, 1.0f, 10.0f, (b3Vec3){ 0.0f, -1.0f, 0.0f } );
 	b3CreateHullShape( b3CreateBody( world, &groundDef ), &groundShape, &ground.base );
 	int bodies = 2 + (int)RandomBelow( r, 8 );
+	b3BodyId last = b3_nullBodyId;
 	for ( int i = 0; i < bodies; ++i )
 	{
-		AddBody( r, world );
+		b3BodyId id = AddBody( r, world );
+		if ( i > 0 && RandomBelow( r, 2 ) == 0 )
+		{
+			b3JointType kind = (b3JointType)RandomBelow( r, 13 );
+			JointDefs def;
+			RandomJoint( r, kind, last, id, false, &def );
+			def.base.drawScale = RandomRange( r, 0.0f, 2.0f );
+			g_jointKinds[kind].create( world, &def );
+		}
+		last = id;
 	}
 	for ( int i = 0; i < 4; ++i )
 	{
@@ -143,6 +165,10 @@ void CaseDraw( Writer* w, Random* r )
 		for ( int j = 0; j < steps; ++j )
 		{
 			b3World_Step( world, 1.0f / 60.0f, 4 );
+		}
+		if ( RunsAway( world ) )
+		{
+			break;
 		}
 		if ( RandomBelow( r, 8 ) == 0 )
 		{
@@ -154,6 +180,7 @@ void CaseDraw( Writer* w, Random* r )
 		draw.DrawTransformFcn = DrawTransform;
 		draw.DrawPointFcn = DrawPoint;
 		draw.DrawBoundsFcn = DrawBounds;
+		draw.DrawBoxFcn = DrawBox;
 		draw.DrawStringFcn = DrawString;
 		draw.context = w;
 		if ( RandomBelow( r, 4 ) == 0 )
@@ -174,9 +201,12 @@ void CaseDraw( Writer* w, Random* r )
 		draw.drawContactNormals = ( bits >> 9 ) & 1;
 		draw.drawContactForces = ( bits >> 10 ) & 1;
 		draw.drawIslands = ( bits >> 11 ) & 1;
+		draw.drawJoints = ( bits >> 12 ) & 1;
+		draw.drawJointExtras = ( bits >> 13 ) & 1;
+		draw.jointScale = RandomRange( r, 0.0f, 2.0f );
 		uint64_t mask = RandomBelow( r, 4 ) == 0 ? 2 : B3_DEFAULT_MASK_BITS;
 		Begin( w, "draw" );
-		PutU32( w, "options", bits & 0xFFF );
+		PutU32( w, "options", bits & 0x3FFF );
 		End( w );
 		b3World_Draw( world, &draw, mask );
 	}

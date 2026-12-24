@@ -188,3 +188,34 @@ priv fn random_joint(mut r: Random, kind: bbox3d.JointType, w: bbox3d.World, a: 
         }
     }
 }
+
+/// In the order in which Box3D has them.
+priv const JOINT_TYPES: [bbox3d.JointType; 13] = [
+    .Parallel, .Distance, .Filter, .Motor, .Prismatic, .Revolute, .Spherical, .Weld, .Wheel, .Mover, .Pogo, .MotionLock, .Tire,
+]
+
+priv fn with_draw_scale(defs: bbox3d_scene.JointDefs, scale: f32) -> bbox3d_scene.JointDefs {
+    match defs {
+        .Parallel { def } => .Parallel { def: bbox3d.ParallelJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Distance { def } => .Distance { def: bbox3d.DistanceJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Filter { def } => .Filter { def: bbox3d.FilterJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Motor { def } => .Motor { def: bbox3d.MotorJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Prismatic { def } => .Prismatic { def: bbox3d.PrismaticJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Revolute { def } => .Revolute { def: bbox3d.RevoluteJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Spherical { def } => .Spherical { def: bbox3d.SphericalJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Weld { def } => .Weld { def: bbox3d.WeldJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Wheel { def } => .Wheel { def: bbox3d.WheelJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Mover { def } => .Mover { def: bbox3d.MoverJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Pogo { def } => .Pogo { def: bbox3d.PogoJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .MotionLock { def } => .MotionLock { def: bbox3d.MotionLockJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+        .Tire { def } => .Tire { def: bbox3d.TireJointDef { base: bbox3d.JointDef { draw_scale: scale, ..def.base }, ..def } }
+    }
+}
+
+/// Whether some bodies go faster than a world lets any go for long, and soon their numbers are none.
+priv fn runs_away(w: bbox3d.World) -> bool fails { bbox3d.WorldError } {
+    for e in w.body_events() {
+        if !(w.body_linear_velocity(e.body)?.length_squared() <= 2.5e5 && w.body_angular_velocity(e.body)?.length_squared() <= 6.0e4) { return true }
+    }
+    false
+}

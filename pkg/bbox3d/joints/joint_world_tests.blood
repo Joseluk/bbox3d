@@ -173,6 +173,19 @@ test "the force and the torque of a joint hold a weight, and tell of it" {
         let h = hanging(offset)?
         let joint = h.w.create_revolute_joint(RevoluteJointDef { base: h.base })?
         check_held(mut h, joint)?
+        let h = hanging(offset)?
+        let joint = h.w.create_prismatic_joint(PrismaticJointDef { base: h.base })?
+        check_held(mut h, joint)?
+        let h = hanging(offset)?
+        let joint = h.w.create_weld_joint(WeldJointDef { base: h.base })?
+        check_held(mut h, joint)?
+        let h = hanging(offset)?
+        let joint = h.w.create_wheel_joint(WheelJointDef { base: h.base })?
+        check_held(mut h, joint)?
+        let h = hanging(offset)?
+        let all = MotionLockJointDef { base: h.base, lock_linear_x: true, lock_linear_y: true, lock_linear_z: true, lock_angular_xy: true }
+        let joint = h.w.create_motion_lock_joint(all)?
+        check_held(mut h, joint)?
     }
     // A ball cannot hold what turns, so this one is held at its center.
     let h = hanging(0.0)?

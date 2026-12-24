@@ -19,7 +19,7 @@ test "a step tells of its parts in their order" {
     let sub_step = [StepPhase.IntegrateVelocities, .WarmStart, .Solve, .IntegratePositions, .Relax]
     let expected: Vec<StepPhase> = [.Pairs, .Collide, .SplitIslands, .Prepare]
     for _ in 0..2 { for p in sub_step { expected.push(p) } }
-    for p in [StepPhase.Restitution, .StoreImpulses, .Transforms, .HitEvents, .Refit, .Bullets, .SleepIslands, .Sensors, .Done] { expected.push(p) }
+    for p in [StepPhase.Restitution, .StoreImpulses, .Transforms, .JointEvents, .HitEvents, .Refit, .Bullets, .SleepIslands, .Sensors, .Done] { expected.push(p) }
     assert log.phases == expected
 }
 

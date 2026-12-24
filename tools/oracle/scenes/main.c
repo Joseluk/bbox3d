@@ -5,6 +5,7 @@
 #include "record.h"
 #include "scenes.h"
 
+#include "../joints.h"
 #include "../stream.h"
 
 #include "benchmarks.h"

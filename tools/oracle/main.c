@@ -126,8 +126,15 @@ static void Run( const char* name, uint64_t seed, uint64_t count, const char* pa
 	Fail( "no case is called %s", name );
 }
 
+// Box3D tells of each body whose numbers are none. Where that happens the bits are compared all the same.
+static void OnLog( const char* message )
+{
+	(void)message;
+}
+
 int main( int argc, char** argv )
 {
+	b3SetLogFcn( OnLog );
 	const char* command = argc > 1 ? argv[1] : "";
 	if ( strcmp( command, "cases" ) == 0 )
 	{
