@@ -220,7 +220,7 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     // The velocity before the step is only read if somebody needs it.
     let have_restitution = (rest.restitution > splat_x8(0.0)).any()
     if rest.hit_lanes != 0 || have_restitution {
-        note_approach(c, mut rest, states.gather_velocities(c.index_a), states.gather_velocities(c.index_b))
+        note_approach(c, mut rest, states.gather_velocities([], c.index_a), states.gather_velocities([], c.index_b))
     }
     have_restitution
 }

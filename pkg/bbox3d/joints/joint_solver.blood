@@ -137,44 +137,44 @@ priv fn joint_base(w: World, id: i32, sim: JointSim, step: JointStep) -> JointBa
 }
 
 /// Gives the bodies what the joints of a color did in the sub-step before.
-priv fn warm_start_joints<B: MovingBodies>(b: JointBuffers, mut states: B, color: ColorRange) {
+priv fn warm_start_joints<B: MovingBodies>(b: JointBuffers, mut states: B, shared: [SharedState], color: ColorRange) {
     for run in b.runs[color.first_run..color.last_run] {
         match run.kind {
             .Filter => ()
-            .Parallel => for s in b.parallels[run.start..run.end] { s.warm_start(mut states) }
-            .Distance => for s in b.distances[run.start..run.end] { s.warm_start(mut states) }
-            .Motor => for s in b.motors[run.start..run.end] { s.warm_start(mut states) }
-            .Prismatic => for s in b.prismatics[run.start..run.end] { s.warm_start(mut states) }
-            .Revolute => for s in b.revolutes[run.start..run.end] { s.warm_start(mut states) }
-            .Spherical => for s in b.sphericals[run.start..run.end] { s.warm_start(mut states) }
-            .Weld => for s in b.welds[run.start..run.end] { s.warm_start(mut states) }
-            .Wheel => for s in b.wheels[run.start..run.end] { s.warm_start(mut states) }
-            .Mover => for s in b.movers[run.start..run.end] { s.warm_start(mut states) }
-            .Pogo => for s in b.pogos[run.start..run.end] { s.warm_start(mut states) }
-            .MotionLock => for s in b.motion_locks[run.start..run.end] { s.warm_start(mut states) }
-            .Tire => for s in b.tires[run.start..run.end] { s.warm_start(mut states) }
+            .Parallel => for s in b.parallels[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Distance => for s in b.distances[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Motor => for s in b.motors[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Prismatic => for s in b.prismatics[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Revolute => for s in b.revolutes[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Spherical => for s in b.sphericals[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Weld => for s in b.welds[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Wheel => for s in b.wheels[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Mover => for s in b.movers[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Pogo => for s in b.pogos[run.start..run.end] { s.warm_start(mut states, shared) }
+            .MotionLock => for s in b.motion_locks[run.start..run.end] { s.warm_start(mut states, shared) }
+            .Tire => for s in b.tires[run.start..run.end] { s.warm_start(mut states, shared) }
         }
     }
 }
 
 /// Solves the joints of a color.
-priv fn solve_joints<B: MovingBodies>(mut b: JointBuffers, mut states: B, color: ColorRange, step: JointStep, use_bias: bool) {
+priv fn solve_joints<B: MovingBodies>(mut b: JointBuffers, mut states: B, shared: [SharedState], color: ColorRange, step: JointStep, use_bias: bool) {
     for i in color.first_run..color.last_run {
         let run = b.runs[i]
         match run.kind {
             .Filter => ()
-            .Parallel => for k in run.start..run.end { b.parallels[k].solve(mut states, step) }
-            .Distance => for k in run.start..run.end { b.distances[k].solve(mut states, step, use_bias) }
-            .Motor => for k in run.start..run.end { b.motors[k].solve(mut states, step) }
-            .Prismatic => for k in run.start..run.end { b.prismatics[k].solve(mut states, step, use_bias) }
-            .Revolute => for k in run.start..run.end { b.revolutes[k].solve(mut states, step, use_bias) }
-            .Spherical => for k in run.start..run.end { b.sphericals[k].solve(mut states, step, use_bias) }
-            .Weld => for k in run.start..run.end { b.welds[k].solve(mut states, use_bias) }
-            .Wheel => for k in run.start..run.end { b.wheels[k].solve(mut states, step, use_bias) }
-            .Mover => for k in run.start..run.end { b.movers[k].solve(mut states, step) }
-            .Pogo => for k in run.start..run.end { b.pogos[k].solve(mut states, step, use_bias) }
-            .MotionLock => for k in run.start..run.end { b.motion_locks[k].solve(mut states, use_bias) }
-            .Tire => for k in run.start..run.end { b.tires[k].solve(mut states, step, use_bias) }
+            .Parallel => for k in run.start..run.end { b.parallels[k].solve(mut states, shared, step) }
+            .Distance => for k in run.start..run.end { b.distances[k].solve(mut states, shared, step, use_bias) }
+            .Motor => for k in run.start..run.end { b.motors[k].solve(mut states, shared, step) }
+            .Prismatic => for k in run.start..run.end { b.prismatics[k].solve(mut states, shared, step, use_bias) }
+            .Revolute => for k in run.start..run.end { b.revolutes[k].solve(mut states, shared, step, use_bias) }
+            .Spherical => for k in run.start..run.end { b.sphericals[k].solve(mut states, shared, step, use_bias) }
+            .Weld => for k in run.start..run.end { b.welds[k].solve(mut states, shared, use_bias) }
+            .Wheel => for k in run.start..run.end { b.wheels[k].solve(mut states, shared, step, use_bias) }
+            .Mover => for k in run.start..run.end { b.movers[k].solve(mut states, shared, step) }
+            .Pogo => for k in run.start..run.end { b.pogos[k].solve(mut states, shared, step, use_bias) }
+            .MotionLock => for k in run.start..run.end { b.motion_locks[k].solve(mut states, shared, use_bias) }
+            .Tire => for k in run.start..run.end { b.tires[k].solve(mut states, shared, step, use_bias) }
         }
     }
 }

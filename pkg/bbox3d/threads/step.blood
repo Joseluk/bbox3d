@@ -12,7 +12,8 @@ pub fn World.step_threads(mut w: World, threads: u64, dt: f32, sub_steps: i32) n
 }
 
 /// Does what `World.step_with` does, with as many threads as there are `hooks`, one for each thread. Which of them is asked about which shapes is
-/// left open, so all have to answer the same. Only the first one hears of the parts of the step.
+/// left open, so all have to answer the same. Only the first one hears of the parts of the step, and of those of the solver only `Prepare`, `Solve` and
+/// `StoreImpulses`.
 pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>, dt: f32, sub_steps: i32) needs { std.tasks.Tasks } fails { WorldError } {
     if hooks.is_empty() || hooks.len() > MAX_WORKERS.to_u64() { fail .InvalidInput }
     let threads = std.num.min(hooks.len(), std.tasks.Tasks.width())
@@ -21,6 +22,9 @@ pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w
         return
     }
     let t = begin_step(mut w, dt, sub_steps)?
+    // Those that have no thread wait here.
+    let idle: Vec<H> = []
+    while hooks.len() > threads { if hooks.try_pop() is .Some(hook) { idle.push(hook) } }
     hooks[0].phase(.Pairs)
     update_pairs_with_threads(mut w, mut hooks[0], threads)
 
@@ -56,4 +60,5 @@ pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w
     update_sensors_with_threads(mut w, mut hooks)
     end_step(mut w)
     hooks[0].phase(.Done)
+    while idle.try_pop() is .Some(hook) { hooks.push(hook) }
 }

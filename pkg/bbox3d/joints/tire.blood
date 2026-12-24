@@ -219,13 +219,13 @@ pub fn TireSolver.new(base: JointBase, joint: TireJoint, rotation_a: Quat, step:
     }
 }
 
-pub fn TireSolver.warm_start<B: MovingBodies>(s: TireSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
+pub fn TireSolver.warm_start<B: MovingBodies>(s: TireSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
     let up = s.j.normal.scale(s.j.suspension_impulse + s.j.stop_impulse)
     let friction = s.j.lateral_axis.scale(s.j.lateral_impulse).mul_add(s.j.rolling_impulse, s.j.rolling_axis)
     let push = up.add(friction)
     p.push_turning(s.base, push, s.anchor_a.cross(push), s.anchor_b.cross(up).add(s.friction_b.cross(friction)))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
 /// Of a contact with what the car stands on: `gap` is how far it is from it.
@@ -237,8 +237,8 @@ priv fn ground_row(gap: f32, s: TireSolver, step: JointStep, use_bias: bool) -> 
     Row { bias: max_f32(soft.mass_scale * soft.bias_rate * gap, -step.contact.contact_speed), mass_scale: soft.mass_scale, impulse_scale: soft.impulse_scale }
 }
 
-pub fn TireSolver.solve<B: MovingBodies>(mut s: TireSolver, mut states: B, step: JointStep, use_bias: bool) {
-    let p = JointPair.load(states, s.base)
+pub fn TireSolver.solve<B: MovingBodies>(mut s: TireSolver, mut states: B, shared: [SharedState], step: JointStep, use_bias: bool) {
+    let p = JointPair.load(states, shared, s.base)
     let normal = s.j.normal
     let mount = p.dq_b.rotate(s.base.frame_b.p)
     let origin = p.dq_a.rotate(s.base.frame_a.p)
@@ -262,7 +262,7 @@ pub fn TireSolver.solve<B: MovingBodies>(mut s: TireSolver, mut states: B, step:
     }
 
     solve_tire_friction(mut s, mut p, step)
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
 /// What the suspension gives in all. Once it is all the way out it only keeps the tire from leaving the ground faster than it can follow.

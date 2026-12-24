@@ -78,17 +78,17 @@ pub fn WeldSolver.new(base: JointBase, joint: WeldJoint, step: JointStep) -> Wel
     }
 }
 
-pub fn WeldSolver.warm_start<B: MovingBodies>(s: WeldSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
+pub fn WeldSolver.warm_start<B: MovingBodies>(s: WeldSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
     let r_a = p.dq_a.rotate(s.base.frame_a.p)
     let r_b = p.dq_b.rotate(s.base.frame_b.p)
     let push = s.j.linear_impulse
     p.push_turning(s.base, push, r_a.cross(push).add(s.j.angular_impulse), r_b.cross(push).add(s.j.angular_impulse))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
-pub fn WeldSolver.solve<B: MovingBodies>(mut s: WeldSolver, mut states: B, use_bias: bool) {
-    let p = JointPair.load(states, s.base)
+pub fn WeldSolver.solve<B: MovingBodies>(mut s: WeldSolver, mut states: B, shared: [SharedState], use_bias: bool) {
+    let p = JointPair.load(states, shared, s.base)
     if !s.base.fixed_rotation {
         let row = Row3 {}
         if use_bias || s.j.angular_hertz > 0.0 {
@@ -108,5 +108,5 @@ pub fn WeldSolver.solve<B: MovingBodies>(mut s: WeldSolver, mut states: B, use_b
     let impulse = solve_point(s.base, r_a, r_b, point_speed(p, r_a, r_b).add(row.bias)).scale(-row.mass_scale).mul_sub(row.impulse_scale, s.j.linear_impulse)
     s.j.linear_impulse = s.j.linear_impulse.add(impulse)
     p.push(s.base, r_a, r_b, impulse)
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }

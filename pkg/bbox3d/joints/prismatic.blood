@@ -179,15 +179,15 @@ pub fn PrismaticSolver.new(base: JointBase, joint: PrismaticJoint, step: JointSt
     }
 }
 
-pub fn PrismaticSolver.warm_start<B: MovingBodies>(s: PrismaticSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
+pub fn PrismaticSolver.warm_start<B: MovingBodies>(s: PrismaticSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
     let at = Slide.of(p, s.base)
     let (x, y, z) = (p.dq_a.rotate(s.axis), p.dq_a.rotate(s.perp_y), p.dq_a.rotate(s.perp_z))
     let (ix, iy, iz) = (s.j.axial_impulse(), s.j.perp_impulse.x, s.j.perp_impulse.y)
     let turn_a = blend3(ix, at.reach_a.cross(x), iy, at.reach_a.cross(y), iz, at.reach_a.cross(z))
     let turn_b = blend3(ix, at.r_b.cross(x), iy, at.r_b.cross(y), iz, at.r_b.cross(z))
     p.push_turning(s.base, blend3(ix, x, iy, y, iz, z), turn_a.add(s.j.angular_impulse), turn_b.add(s.j.angular_impulse))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
 /// The axis in a sub-step, and what an impulse along it turns.
@@ -197,8 +197,8 @@ priv struct SlideAxis { axis: Vec3, turn_a: Vec3, turn_b: Vec3 }
 @inline
 priv fn push_along(mut p: JointPair, c: JointBase, x: SlideAxis, impulse: f32) { p.push_turning(c, x.axis.scale(impulse), x.turn_a.scale(impulse), x.turn_b.scale(impulse)) }
 
-pub fn PrismaticSolver.solve<B: MovingBodies>(mut s: PrismaticSolver, mut states: B, step: JointStep, use_bias: bool) {
-    let p = JointPair.load(states, s.base)
+pub fn PrismaticSolver.solve<B: MovingBodies>(mut s: PrismaticSolver, mut states: B, shared: [SharedState], step: JointStep, use_bias: bool) {
+    let p = JointPair.load(states, shared, s.base)
     let at = Slide.of(p, s.base)
     if s.j.enable_spring || s.j.enable_motor || s.j.enable_limit { solve_prismatic_axis(mut s, mut p, at, step, use_bias) }
 
@@ -214,7 +214,7 @@ pub fn PrismaticSolver.solve<B: MovingBodies>(mut s: PrismaticSolver, mut states
     }
 
     hold_on_line(mut p, mut s.j.perp_impulse, at, p.dq_a.rotate(s.perp_y), p.dq_a.rotate(s.perp_z), s.base, use_bias)
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
 /// The spring, the motor and the limits.

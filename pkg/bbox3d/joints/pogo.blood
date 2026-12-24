@@ -130,16 +130,16 @@ pub fn PogoSolver.new(base: JointBase, joint: PogoJoint, step: JointStep) -> Pog
     PogoSolver { base: base, j: j, mass: inverse_or_zero(axial_inverse_mass(base, base.frame_a.p.cross(j.normal), base.frame_b.p.cross(j.normal))) }
 }
 
-pub fn PogoSolver.warm_start<B: MovingBodies>(s: PogoSolver, mut states: B) {
+pub fn PogoSolver.warm_start<B: MovingBodies>(s: PogoSolver, mut states: B, shared: [SharedState]) {
     if s.j.hertz == 0.0 { return }
-    let p = JointPair.load(states, s.base)
+    let p = JointPair.load(states, shared, s.base)
     p.push(s.base, p.dq_a.rotate(s.base.frame_a.p), p.dq_b.rotate(s.base.frame_b.p), s.j.normal.scale(s.j.impulse))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
-pub fn PogoSolver.solve<B: MovingBodies>(mut s: PogoSolver, mut states: B, step: JointStep, use_bias: bool) {
+pub fn PogoSolver.solve<B: MovingBodies>(mut s: PogoSolver, mut states: B, shared: [SharedState], step: JointStep, use_bias: bool) {
     if s.j.hertz == 0.0 { return }
-    let p = JointPair.load(states, s.base)
+    let p = JointPair.load(states, shared, s.base)
     let r_a = p.dq_a.rotate(s.base.frame_a.p)
     let r_b = p.dq_b.rotate(s.base.frame_b.p)
     let bias: f32 = 0.0
@@ -154,5 +154,5 @@ pub fn PogoSolver.solve<B: MovingBodies>(mut s: PogoSolver, mut states: B, step:
     let old = s.j.impulse
     s.j.impulse = clamp_f32(old + -s.mass * (speed + bias), -(step.h * s.j.max_tension_force), step.h * s.j.max_compression_force)
     p.push(s.base, r_a, r_b, s.j.normal.scale(s.j.impulse - old))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }

@@ -40,10 +40,9 @@ priv fn pairs_of(v: simd<f32, 8>) -> [f64; 4] {
     std.simd.f64x4.to_array(std.simd.f64x4.load(b, 0))
 }
 
-/// The bodies of a step, for one thread. All threads see the same ones. A `Shared` and not a slice, since the compiler lets a stage write to a
-/// place that it has for itself, or to atomics that it reaches through one of these.
+/// What a stage gets for `states` when all threads share the bodies.
 @derive(Copy)
-pub struct SharedBodies { pub list: view std.sync.Shared<Vec<SharedState>> }
+pub struct Elsewhere {}
 
 /// Writes a whole body.
 @inline(always)
@@ -111,32 +110,27 @@ priv fn join_pairs(x: simd<f32, 8>, y: simd<f32, 8>) -> [f64; 8] {
     [low[0], low[1], high[0], high[1], low[2], low[3], high[2], high[3]]
 }
 
-impl MovingBodies for SharedBodies {
+impl MovingBodies for Elsewhere {
     @inline(always)
-    fn state(b: SharedBodies, i: u64) -> BodyState { b.list.with { list => list[i].get() } }
+    fn state(b: Elsewhere, shared: [SharedState], i: u64) -> BodyState { shared[i].get() }
 
     @inline(always)
-    fn velocity(b: SharedBodies, i: u64) -> simd<f32, 8> { b.list.with { list => list[i].velocity() } }
+    fn velocity(b: Elsewhere, shared: [SharedState], i: u64) -> simd<f32, 8> { shared[i].velocity() }
 
     @inline(always)
-    fn set_velocity(mut b: SharedBodies, i: u64, velocity: simd<f32, 8>) {
-        b.list.with { list =>
-            let states = list[..]
-            states[i].put_velocity(velocity)
-        }
-    }
+    fn set_velocity(mut b: Elsewhere, shared: [SharedState], i: u64, velocity: simd<f32, 8>) { shared[i].put_velocity(velocity) }
 
     @inline(always)
-    fn gather_velocities(b: SharedBodies, index: [u32; 8]) -> Velocityx8 { b.list.with { list => gather_shared_velocities(list[..], index) } }
+    fn gather_velocities(b: Elsewhere, shared: [SharedState], index: [u32; 8]) -> Velocityx8 { gather_shared_velocities(shared, index) }
 
     @inline(always)
-    fn gather_deltas(b: SharedBodies, index: [u32; 8]) -> Deltax8 { b.list.with { list => gather_shared_deltas(list[..], index) } }
+    fn gather_deltas(b: Elsewhere, shared: [SharedState], index: [u32; 8]) -> Deltax8 { gather_shared_deltas(shared, index) }
 
     @inline(always)
-    fn scatter_velocities(mut b: SharedBodies, index: [u32; 8], v: Vec3x8, w: Vec3x8) { b.list.with { list => scatter_shared_velocities(list[..], index, v, w) } }
+    fn scatter_velocities(mut b: Elsewhere, shared: [SharedState], index: [u32; 8], v: Vec3x8, w: Vec3x8) { scatter_shared_velocities(shared, index, v, w) }
 
     @inline(always)
-    fn add_velocities(mut b: SharedBodies, index: [u32; 8], add: [simd<f32, 8>; 8]) { b.list.with { list => add_shared_velocities(list[..], index, add) } }
+    fn add_velocities(mut b: Elsewhere, shared: [SharedState], index: [u32; 8], add: [simd<f32, 8>; 8]) { add_shared_velocities(shared, index, add) }
 }
 
 @inline(always)

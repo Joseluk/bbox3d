@@ -120,15 +120,15 @@ priv fn gather_gyroscopes(sims: [BodySim], index: [u32; 8]) -> WideGyroscope {
 pub fn integrate_velocities(mut states: [BodyState], motions: [BodyMotion], gyroscopes: [WideGyroscope], h: f32) {
     for i in 0..std.num.min(states.len, motions.len) { states[i].velocity = motions[i].add + motions[i].scale * states[i].velocity }
     let wide_h = splat_x8(h)
-    for i in 0..gyroscopes.len { turn_gyroscopes(mut states, gyroscopes[i], wide_h) }
+    for i in 0..gyroscopes.len { turn_gyroscopes(mut states, [], gyroscopes[i], wide_h) }
 }
 
 /// How a body that is not the same about every axis turns by itself: solves `I * (w2 - w1) + h * cross(w2, I * w2) = 0` for `w2`
 /// by Newton's method, in the frame of the body.
 @inline
-priv fn turn_gyroscopes<B: MovingBodies>(mut states: B, g: WideGyroscope, h: simd<f32, 8>) {
-    let body = states.gather_velocities(g.index)
-    let q = states.gather_deltas(g.index).dq.mul(g.rotation)
+priv fn turn_gyroscopes<B: MovingBodies>(mut states: B, shared: [SharedState], g: WideGyroscope, h: simd<f32, 8>) {
+    let body = states.gather_velocities(shared, g.index)
+    let q = states.gather_deltas(shared, g.index).dq.mul(g.rotation)
     let omega1 = q.inv_rotate(body.w)
     let omega2 = omega1
     let i00 = g.inertia.cxx
@@ -160,7 +160,7 @@ priv fn turn_gyroscopes<B: MovingBodies>(mut states: B, g: WideGyroscope, h: sim
     }
 
     let w = q.rotate(omega2)
-    states.scatter_velocities(g.index, body.v, w)
+    states.scatter_velocities(shared, g.index, body.v, w)
 }
 
 /// As `Matrix3.solve`, for the matrix with these columns.

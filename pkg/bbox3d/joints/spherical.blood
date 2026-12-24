@@ -216,23 +216,23 @@ pub fn SphericalSolver.new(base: JointBase, joint: SphericalJoint, step: JointSt
     }
 }
 
-pub fn SphericalSolver.warm_start<B: MovingBodies>(s: SphericalSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
+pub fn SphericalSolver.warm_start<B: MovingBodies>(s: SphericalSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
     let r_a = p.dq_a.rotate(s.base.frame_a.p)
     let r_b = p.dq_b.rotate(s.base.frame_b.p)
     let turn = s.j.angular_impulse()
     let push = s.j.linear_impulse
     p.push_turning(s.base, push, r_a.cross(push).add(turn), r_b.cross(push).add(turn))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
-pub fn SphericalSolver.solve<B: MovingBodies>(mut s: SphericalSolver, mut states: B, step: JointStep, use_bias: bool) {
-    let p = JointPair.load(states, s.base)
+pub fn SphericalSolver.solve<B: MovingBodies>(mut s: SphericalSolver, mut states: B, shared: [SharedState], step: JointStep, use_bias: bool) {
+    let p = JointPair.load(states, shared, s.base)
     if !s.base.fixed_rotation && (s.j.enable_spring || s.j.enable_motor || s.j.enable_twist_limit || s.j.enable_cone_limit) {
         solve_spherical_rotation(mut s, mut p, step, use_bias)
     }
     hold_points(mut p, mut s.j.linear_impulse, s.base, use_bias)
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
 /// The spring, the motor and the limits. They see what the ones before them did, and the bodies get it all at once.

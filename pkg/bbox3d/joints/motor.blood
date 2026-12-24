@@ -146,14 +146,14 @@ pub fn MotorSolver.new(base: JointBase, joint: MotorJoint, step: JointStep) -> M
     }
 }
 
-pub fn MotorSolver.warm_start<B: MovingBodies>(s: MotorSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
+pub fn MotorSolver.warm_start<B: MovingBodies>(s: MotorSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
     let r_a = p.dq_a.rotate(s.base.frame_a.p)
     let r_b = p.dq_b.rotate(s.base.frame_b.p)
     let push = s.j.linear_impulse()
     let turn = s.j.angular_impulse()
     p.push_turning(s.base, push, r_a.cross(push).add(turn), r_b.cross(push).add(turn))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
 /// Adds to what a row has given, up to `most` in all, and says how much that was.
@@ -165,8 +165,8 @@ priv fn give_up_to(mut given: Vec3, impulse: Vec3, most: f32) -> Vec3 {
     given.sub(old)
 }
 
-pub fn MotorSolver.solve<B: MovingBodies>(mut s: MotorSolver, mut states: B, step: JointStep) {
-    let p = JointPair.load(states, s.base)
+pub fn MotorSolver.solve<B: MovingBodies>(mut s: MotorSolver, mut states: B, shared: [SharedState], step: JointStep) {
+    let p = JointPair.load(states, shared, s.base)
     if has_angular_spring(s.j) {
         let q_a = p.dq_a.mul(s.base.frame_a.q)
         let rel_q = q_a.inv_mul(nearer(q_a, p.dq_b.mul(s.base.frame_b.q)))
@@ -191,5 +191,5 @@ pub fn MotorSolver.solve<B: MovingBodies>(mut s: MotorSolver, mut states: B, ste
         let wanted = solve_point(s.base, r_a, r_b, point_speed(p, r_a, r_b).sub(s.j.linear_velocity)).neg()
         p.push(s.base, r_a, r_b, give_up_to(mut s.j.linear_velocity_impulse, wanted, step.h * s.j.max_velocity_force))
     }
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }

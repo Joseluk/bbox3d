@@ -63,15 +63,15 @@ pub fn ParallelSolver.new(base: JointBase, joint: ParallelJoint, step: JointStep
     ParallelSolver { base: base, j: j, spring: Softness.new(j.hertz, j.damping_ratio, step.h) }
 }
 
-pub fn ParallelSolver.warm_start<B: MovingBodies>(s: ParallelSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
+pub fn ParallelSolver.warm_start<B: MovingBodies>(s: ParallelSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
     p.turn(s.base, s.j.angular_impulse())
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
-pub fn ParallelSolver.solve<B: MovingBodies>(mut s: ParallelSolver, mut states: B, step: JointStep) {
+pub fn ParallelSolver.solve<B: MovingBodies>(mut s: ParallelSolver, mut states: B, shared: [SharedState], step: JointStep) {
     if s.base.fixed_rotation || !(s.j.max_torque > 0.0) { return }
-    let p = JointPair.load(states, s.base)
+    let p = JointPair.load(states, shared, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)
     let rel_q = q_a.inv_mul(nearer(q_a, p.dq_b.mul(s.base.frame_b.q)))
     let (x, y) = lean_axes(q_a, rel_q)
@@ -86,5 +86,5 @@ pub fn ParallelSolver.solve<B: MovingBodies>(mut s: ParallelSolver, mut states: 
     s.j.perp_impulse = new
     let impulse = new.sub(old)
     p.turn(s.base, blend2(impulse.x, x, impulse.y, y))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }

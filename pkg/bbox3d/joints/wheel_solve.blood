@@ -68,8 +68,8 @@ pub fn WheelSolver.new(base: JointBase, joint: WheelJoint, step: JointStep) -> W
     }
 }
 
-pub fn WheelSolver.warm_start<B: MovingBodies>(s: WheelSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
+pub fn WheelSolver.warm_start<B: MovingBodies>(s: WheelSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
     let at = Slide.of(p, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)
     let a = Matrix3.from_quat(q_a)
@@ -78,11 +78,11 @@ pub fn WheelSolver.warm_start<B: MovingBodies>(s: WheelSolver, mut states: B) {
     let turn_b = blend3(ix, at.r_b.cross(a.cx), iy, at.r_b.cross(a.cy), iz, at.r_b.cross(a.cz))
     let turn = s.j.angular_impulse(q_a, p.dq_b.mul(s.base.frame_b.q))
     p.push_turning(s.base, blend3(ix, a.cx, iy, a.cy, iz, a.cz), turn_a.add(turn), turn_b.add(turn))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
-pub fn WheelSolver.solve<B: MovingBodies>(mut s: WheelSolver, mut states: B, step: JointStep, use_bias: bool) {
-    let p = JointPair.load(states, s.base)
+pub fn WheelSolver.solve<B: MovingBodies>(mut s: WheelSolver, mut states: B, shared: [SharedState], step: JointStep, use_bias: bool) {
+    let p = JointPair.load(states, shared, s.base)
     let at = Slide.of(p, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)
     let q_b = nearer(q_a, p.dq_b.mul(s.base.frame_b.q))
@@ -125,7 +125,7 @@ pub fn WheelSolver.solve<B: MovingBodies>(mut s: WheelSolver, mut states: B, ste
 
     if turns { solve_wheel_lean(mut s, mut p, q_a, q_b, a.cx, spin_axis, use_bias) }
     hold_on_line(mut p, mut s.j.line_impulse, at, a.cy, a.cz, s.base, use_bias)
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
 @inline

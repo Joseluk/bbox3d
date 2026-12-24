@@ -183,8 +183,8 @@ priv fn prepare_run(mut cs: [WideContact], mut rest: [WideRest], mut warm_start:
 
     let have_restitution = (rest[0].restitution > splat_x8(0.0)).any()
     if rest[0].hit_lanes != 0 || have_restitution {
-        let a = from.states.gather_velocities(warm_start.index_a)
-        let b = from.states.gather_velocities(warm_start.index_b)
+        let a = from.states.gather_velocities([], warm_start.index_a)
+        let b = from.states.gather_velocities([], warm_start.index_b)
         for i in 0..cs.len { note_approach(cs[i], mut rest[i], a, b) }
     }
     have_restitution
@@ -198,42 +198,42 @@ priv fn warm_start_of_run(mut warm: WarmStart, cs: [WideContact], rest: [WideRes
 }
 
 /// As `push_wide`.
-pub fn push_runs<B: MovingBodies>(mut states: B, mut r: RunBuffers, range: RunRange, step: ContactStep) {
+pub fn push_runs<B: MovingBodies>(mut states: B, shared: [SharedState], mut r: RunBuffers, range: RunRange, step: ContactStep) {
     let k = new_push_step(step)
     for g in range.start..range.end {
         let run = r.runs[g]
         let index_a = r.warm[g].index_a
         let index_b = r.warm[g].index_b
         let still = is_still_x8(index_a, index_b)
-        let a = states.gather_velocities(index_a)
-        let b = states.gather_velocities(index_b)
+        let a = states.gather_velocities(shared, index_a)
+        let b = states.gather_velocities(shared, index_b)
         for i in run.start.to_u64()..(run.start + run.count).to_u64() { push_manifold_x8(mut r.wide[i], mut a, mut b, k, still) }
-        states.scatter_velocities(index_a, a.v, a.w)
-        states.scatter_velocities(index_b, b.v, b.w)
+        states.scatter_velocities(shared, index_a, a.v, a.w)
+        states.scatter_velocities(shared, index_b, b.v, b.w)
     }
 }
 
 /// As `solve_wide`.
-pub fn solve_runs<B: MovingBodies>(mut states: B, mut r: RunBuffers, range: RunRange, step: ContactStep, last: bool) {
+pub fn solve_runs<B: MovingBodies>(mut states: B, shared: [SharedState], mut r: RunBuffers, range: RunRange, step: ContactStep, last: bool) {
     let inv_h = splat_x8(step.inv_h)
     for g in range.start..range.end {
         let run = r.runs[g]
         let (start, end) = (run.start.to_u64(), (run.start + run.count).to_u64())
         let index_a = r.warm[g].index_a
         let index_b = r.warm[g].index_b
-        let delta_a = states.gather_deltas(index_a)
-        let delta_b = states.gather_deltas(index_b)
-        let a = states.gather_velocities(index_a)
-        let b = states.gather_velocities(index_b)
+        let delta_a = states.gather_deltas(shared, index_a)
+        let delta_b = states.gather_deltas(shared, index_b)
+        let a = states.gather_velocities(shared, index_a)
+        let b = states.gather_velocities(shared, index_b)
         for i in start..end { solve_manifold_x8(mut r.wide[i], mut r.rest[i], mut a, mut b, delta_a, delta_b, inv_h) }
-        states.scatter_velocities(index_a, a.v, a.w)
-        states.scatter_velocities(index_b, b.v, b.w)
+        states.scatter_velocities(shared, index_a, a.v, a.w)
+        states.scatter_velocities(shared, index_b, b.v, b.w)
         if !last { warm_start_of_run(mut r.warm[g], r.wide[start..end], r.rest[start..end]) }
     }
 }
 
 /// As `restitution_wide`.
-pub fn restitution_runs<B: MovingBodies>(mut states: B, mut r: RunBuffers, range: RunRange, step: ContactStep) {
+pub fn restitution_runs<B: MovingBodies>(mut states: B, shared: [SharedState], mut r: RunBuffers, range: RunRange, step: ContactStep) {
     let inv_h = splat_x8(step.inv_h)
     let threshold = splat_x8(-step.restitution_threshold)
     for g in range.start..range.end {
@@ -242,15 +242,15 @@ pub fn restitution_runs<B: MovingBodies>(mut states: B, mut r: RunBuffers, range
         if !step.propagate_restitution && all_zero_x8(r.rest[start].restitution) { continue }
         let index_a = r.warm[g].index_a
         let index_b = r.warm[g].index_b
-        let delta_a = states.gather_deltas(index_a)
-        let delta_b = states.gather_deltas(index_b)
-        let a = states.gather_velocities(index_a)
-        let b = states.gather_velocities(index_b)
+        let delta_a = states.gather_deltas(shared, index_a)
+        let delta_b = states.gather_deltas(shared, index_b)
+        let a = states.gather_velocities(shared, index_a)
+        let b = states.gather_velocities(shared, index_b)
         for i in start..start + run.count.to_u64() {
             bounce_manifold_x8(mut r.wide[i], mut r.rest[i], mut a, mut b, delta_a, delta_b, inv_h, threshold, step.propagate_restitution)
         }
-        states.scatter_velocities(index_a, a.v, a.w)
-        states.scatter_velocities(index_b, b.v, b.w)
+        states.scatter_velocities(shared, index_a, a.v, a.w)
+        states.scatter_velocities(shared, index_b, b.v, b.w)
     }
 }
 

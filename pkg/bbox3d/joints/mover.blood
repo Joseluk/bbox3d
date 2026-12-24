@@ -62,14 +62,14 @@ priv fn push_centers(mut p: JointPair, c: JointBase, impulse: Vec3) {
     p.v_b = p.v_b.mul_add(c.inv_mass_b, impulse)
 }
 
-pub fn MoverSolver.warm_start<B: MovingBodies>(s: MoverSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
+pub fn MoverSolver.warm_start<B: MovingBodies>(s: MoverSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
     push_centers(mut p, s.base, s.j.linear_impulse())
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
-pub fn MoverSolver.solve<B: MovingBodies>(mut s: MoverSolver, mut states: B, step: JointStep) {
-    let p = JointPair.load(states, s.base)
+pub fn MoverSolver.solve<B: MovingBodies>(mut s: MoverSolver, mut states: B, shared: [SharedState], step: JointStep) {
+    let p = JointPair.load(states, shared, s.base)
     let speed = p.v_b.sub(p.v_a).sub(s.j.linear_velocity)
     let new = s.j.impulse.add(Vec2.new(speed.dot(s.j.axis_x), speed.dot(s.j.axis_z)).scale(-s.mass))
     let most = step.h * s.j.max_force
@@ -78,5 +78,5 @@ pub fn MoverSolver.solve<B: MovingBodies>(mut s: MoverSolver, mut states: B, ste
     let impulse = new.sub(s.j.impulse)
     s.j.impulse = new
     push_centers(mut p, s.base, blend2(impulse.x, s.j.axis_x, impulse.y, s.j.axis_z))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }

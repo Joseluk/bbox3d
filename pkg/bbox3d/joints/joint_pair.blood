@@ -66,9 +66,9 @@ pub struct JointPair {
 }
 
 @inline
-pub fn JointPair.load<B: MovingBodies>(states: B, c: JointBase) -> JointPair {
-    let a = state_or_fixed(states, c.index_a)
-    let b = state_or_fixed(states, c.index_b)
+pub fn JointPair.load<B: MovingBodies>(states: B, shared: [SharedState], c: JointBase) -> JointPair {
+    let a = state_or_fixed(states, shared, c.index_a)
+    let b = state_or_fixed(states, shared, c.index_b)
     JointPair {
         v_a: a.linear_velocity(), w_a: a.angular_velocity(), v_b: b.linear_velocity(), w_b: b.angular_velocity(),
         dq_a: a.delta_rotation(), dq_b: b.delta_rotation(), dp: b.delta_position().sub(a.delta_position()),
@@ -77,9 +77,9 @@ pub fn JointPair.load<B: MovingBodies>(states: B, c: JointBase) -> JointPair {
 }
 
 @inline
-pub fn JointPair.store<B: MovingBodies>(p: JointPair, mut states: B, c: JointBase) {
-    if p.dynamic_a { put_velocities(mut states, c.index_a, p.v_a, p.w_a) }
-    if p.dynamic_b { put_velocities(mut states, c.index_b, p.v_b, p.w_b) }
+pub fn JointPair.store<B: MovingBodies>(p: JointPair, mut states: B, shared: [SharedState], c: JointBase) {
+    if p.dynamic_a { put_velocities(mut states, shared, c.index_a, p.v_a, p.w_a) }
+    if p.dynamic_b { put_velocities(mut states, shared, c.index_b, p.v_b, p.w_b) }
 }
 
 /// Pushes the first body back and the second one on, at a point of each.

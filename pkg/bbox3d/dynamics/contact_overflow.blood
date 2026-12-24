@@ -45,9 +45,9 @@ pub struct OverflowContact {
 priv struct Pair { v_a: Vec3, w_a: Vec3, dq_a: Quat, v_b: Vec3, w_b: Vec3, dq_b: Quat, dp: Vec3 }
 
 @inline
-priv fn load_pair<B: MovingBodies>(states: B, c: OverflowContact) -> Pair {
-    let a = state_or_fixed(states, c.index_a)
-    let b = state_or_fixed(states, c.index_b)
+priv fn load_pair<B: MovingBodies>(states: B, shared: [SharedState], c: OverflowContact) -> Pair {
+    let a = state_or_fixed(states, shared, c.index_a)
+    let b = state_or_fixed(states, shared, c.index_b)
     Pair {
         v_a: a.linear_velocity(), w_a: a.angular_velocity(), dq_a: a.delta_rotation(),
         v_b: b.linear_velocity(), w_b: b.angular_velocity(), dq_b: b.delta_rotation(),
@@ -56,15 +56,15 @@ priv fn load_pair<B: MovingBodies>(states: B, c: OverflowContact) -> Pair {
 }
 
 @inline
-priv fn store_velocity<B: MovingBodies>(mut states: B, index: i32, v: Vec3, w: Vec3) {
+priv fn store_velocity<B: MovingBodies>(mut states: B, shared: [SharedState], index: i32, v: Vec3, w: Vec3) {
     if index == NONE { return }
-    if states.state(index.to_u64()).flags() & BODY_DYNAMIC != 0 { put_velocities(mut states, index, v, w) }
+    if states.state(shared, index.to_u64()).flags() & BODY_DYNAMIC != 0 { put_velocities(mut states, shared, index, v, w) }
 }
 
 @inline
-priv fn store_pair<B: MovingBodies>(mut states: B, c: OverflowContact, p: Pair) {
-    store_velocity(mut states, c.index_a, p.v_a, p.w_a)
-    store_velocity(mut states, c.index_b, p.v_b, p.w_b)
+priv fn store_pair<B: MovingBodies>(mut states: B, shared: [SharedState], c: OverflowContact, p: Pair) {
+    store_velocity(mut states, shared, c.index_a, p.v_a, p.w_a)
+    store_velocity(mut states, shared, c.index_b, p.v_b, p.w_b)
 }
 
 /// How far apart a point is now.
@@ -124,7 +124,7 @@ pub fn prepare_overflow(mut cs: Vec<OverflowContact>, mut ms: Vec<OverflowManifo
 
         let bounces = surface.restitution > 0.0
         let hits = contact.flags & SIM_ENABLE_HIT_EVENT != 0
-        let pair = load_pair(states, c)
+        let pair = load_pair(states, [], c)
         if !(bounces || hits) { pair = Pair { v_a: Vec3.ZERO, w_a: Vec3.ZERO, v_b: Vec3.ZERO, w_b: Vec3.ZERO, ..pair } }
         any_restitution = any_restitution || bounces
 
@@ -196,7 +196,7 @@ priv fn prepare_manifold(c: OverflowContact, surface: Vec3, mut m: Manifold, pai
     out
 }
 
-pub fn warm_start_overflow<B: MovingBodies>(mut states: B, cs: [OverflowContact], ms: [OverflowManifold]) {
+pub fn warm_start_overflow<B: MovingBodies>(mut states: B, shared: [SharedState], cs: [OverflowContact], ms: [OverflowManifold]) {
     for c in cs {
         let linear = Vec3.ZERO
         let angular_a = Vec3.ZERO
@@ -219,18 +219,18 @@ pub fn warm_start_overflow<B: MovingBodies>(mut states: B, cs: [OverflowContact]
             angular_a = angular_a.add(a.add(m.rolling_impulse))
             angular_b = angular_b.add(b.add(m.rolling_impulse))
         }
-        let a = state_or_fixed(states, c.index_a)
-        let b = state_or_fixed(states, c.index_b)
-        store_velocity(mut states, c.index_a, a.linear_velocity().mul_sub(c.inv_mass_a, linear), a.angular_velocity().sub(c.inv_i_a.mul_vec(angular_a)))
-        store_velocity(mut states, c.index_b, b.linear_velocity().mul_add(c.inv_mass_b, linear), b.angular_velocity().add(c.inv_i_b.mul_vec(angular_b)))
+        let a = state_or_fixed(states, shared, c.index_a)
+        let b = state_or_fixed(states, shared, c.index_b)
+        store_velocity(mut states, shared, c.index_a, a.linear_velocity().mul_sub(c.inv_mass_a, linear), a.angular_velocity().sub(c.inv_i_a.mul_vec(angular_a)))
+        store_velocity(mut states, shared, c.index_b, b.linear_velocity().mul_add(c.inv_mass_b, linear), b.angular_velocity().add(c.inv_i_b.mul_vec(angular_b)))
     }
 }
 
-pub fn push_overflow<B: MovingBodies>(mut states: B, cs: [OverflowContact], mut ms: [OverflowManifold], step: ContactStep) {
+pub fn push_overflow<B: MovingBodies>(mut states: B, shared: [SharedState], cs: [OverflowContact], mut ms: [OverflowManifold], step: ContactStep) {
     for c in cs {
-        let p = load_pair(states, c)
+        let p = load_pair(states, shared, c)
         for i in 0..c.count { push_manifold(mut p, c, mut ms[(c.start + i).to_u64()], step) }
-        store_pair(mut states, c, p)
+        store_pair(mut states, shared, c, p)
     }
 }
 
@@ -255,11 +255,11 @@ priv fn push_manifold(mut p: Pair, c: OverflowContact, mut m: OverflowManifold, 
     }
 }
 
-pub fn solve_overflow<B: MovingBodies>(mut states: B, cs: [OverflowContact], mut ms: [OverflowManifold], step: ContactStep) {
+pub fn solve_overflow<B: MovingBodies>(mut states: B, shared: [SharedState], cs: [OverflowContact], mut ms: [OverflowManifold], step: ContactStep) {
     for c in cs {
-        let p = load_pair(states, c)
+        let p = load_pair(states, shared, c)
         for i in 0..c.count { solve_manifold(mut p, c, mut ms[(c.start + i).to_u64()], step.inv_h) }
-        store_pair(mut states, c, p)
+        store_pair(mut states, shared, c, p)
     }
 }
 
@@ -313,12 +313,12 @@ priv fn solve_manifold(mut p: Pair, c: OverflowContact, mut m: OverflowManifold,
     apply(mut p, c, m.center_a, m.center_b, blend2(delta.x, m.tangent1, delta.y, m.tangent2))
 }
 
-pub fn restitution_overflow<B: MovingBodies>(mut states: B, cs: [OverflowContact], mut ms: [OverflowManifold], step: ContactStep) {
+pub fn restitution_overflow<B: MovingBodies>(mut states: B, shared: [SharedState], cs: [OverflowContact], mut ms: [OverflowManifold], step: ContactStep) {
     for c in cs {
         if !step.propagate_restitution && c.restitution == 0.0 { continue }
-        let p = load_pair(states, c)
+        let p = load_pair(states, shared, c)
         for i in 0..c.count { bounce_manifold(mut p, c, mut ms[(c.start + i).to_u64()], step) }
-        store_pair(mut states, c, p)
+        store_pair(mut states, shared, c, p)
     }
 }
 

@@ -105,26 +105,26 @@ priv fn MotionLockSolver.slide(s: MotionLockSolver, p: JointPair, at_a: Vec3, at
 
 /// How far each body moved in the step.
 @inline
-priv fn moves_of<B: MovingBodies>(states: B, c: JointBase) -> (Vec3, Vec3) { (state_or_fixed(states, c.index_a).delta_position(), state_or_fixed(states, c.index_b).delta_position()) }
+priv fn moves_of<B: MovingBodies>(states: B, shared: [SharedState], c: JointBase) -> (Vec3, Vec3) { (state_or_fixed(states, shared, c.index_a).delta_position(), state_or_fixed(states, shared, c.index_b).delta_position()) }
 
-pub fn MotionLockSolver.warm_start<B: MovingBodies>(s: MotionLockSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
-    let (moved_a, moved_b) = moves_of(states, s.base)
+pub fn MotionLockSolver.warm_start<B: MovingBodies>(s: MotionLockSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
+    let (moved_a, moved_b) = moves_of(states, shared, s.base)
     let at = s.slide(p, moved_a, moved_b)
     let axes = Matrix3.from_quat(p.dq_a.mul(s.base.frame_a.q))
     let push = blend3(s.j.linear_impulse.x, axes.cx, s.j.linear_impulse.y, axes.cy, s.j.linear_impulse.z, axes.cz)
     let turn = s.j.angular_part()
     p.push_turning(s.base, push, at.reach_a.cross(push).add(turn), at.r_b.cross(push).add(turn))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
-pub fn MotionLockSolver.solve<B: MovingBodies>(mut s: MotionLockSolver, mut states: B, use_bias: bool) {
-    let p = JointPair.load(states, s.base)
-    let (moved_a, moved_b) = moves_of(states, s.base)
+pub fn MotionLockSolver.solve<B: MovingBodies>(mut s: MotionLockSolver, mut states: B, shared: [SharedState], use_bias: bool) {
+    let p = JointPair.load(states, shared, s.base)
+    let (moved_a, moved_b) = moves_of(states, shared, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)
     if s.j.lock_angular_xy && !s.base.fixed_rotation { solve_lock_rotation(mut s, mut p, q_a, use_bias) }
     if s.j.lock_linear[0] || s.j.lock_linear[1] || s.j.lock_linear[2] { solve_lock_position(mut s, mut p, q_a, s.slide(p, moved_a, moved_b), use_bias) }
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
 @inline

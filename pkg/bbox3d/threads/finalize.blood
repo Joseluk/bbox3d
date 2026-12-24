@@ -222,7 +222,7 @@ priv fn update_sensors_with_threads<H: StepHooks + std.Portable + std.Storable>(
         update_sensors(mut w, mut hooks[0])
         return
     }
-    // Each thread gets every so manieth sensor, since those that see much are often made one after another.
+    // Dealt out in turn, since those that see much are often made one after another.
     let workers: Vec<SensorWorker<H>> = Vec.with_capacity(hooks.len())
     for hook in move std.mem.take(mut hooks) { workers.push(SensorWorker { hooks: move hook, points: [], sensors: [] }) }
     let count = w.sensors.len()

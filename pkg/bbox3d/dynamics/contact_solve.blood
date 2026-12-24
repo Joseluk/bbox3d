@@ -39,17 +39,17 @@ priv struct PushStep {
 }
 
 /// Applies the impulses of the last sub-step.
-pub fn warm_start_wide<B: MovingBodies>(mut states: B, warm: [WarmStart]) {
+pub fn warm_start_wide<B: MovingBodies>(mut states: B, shared: [SharedState], warm: [WarmStart]) {
     for i in 0..warm.len {
-        states.add_velocities(warm[i].index_a, warm[i].add_a)
-        states.add_velocities(warm[i].index_b, warm[i].add_b)
+        states.add_velocities(shared, warm[i].index_a, warm[i].add_a)
+        states.add_velocities(shared, warm[i].index_b, warm[i].add_b)
     }
 }
 
 /// Keeps shapes from overlapping, softly. No friction yet.
-pub fn push_wide<B: MovingBodies>(mut states: B, mut cs: [WideContact], step: ContactStep) {
+pub fn push_wide<B: MovingBodies>(mut states: B, shared: [SharedState], mut cs: [WideContact], step: ContactStep) {
     let k = new_push_step(step)
-    for c in mut cs { push_one(mut states, mut c, k) }
+    for c in mut cs { push_one(mut states, shared, mut c, k) }
 }
 
 @inline
@@ -66,21 +66,21 @@ priv fn new_push_step(step: ContactStep) -> PushStep {
 
 /// Takes back the speed that the soft push added, and applies friction and rolling resistance.
 /// Leaves `warm` ready for the next sub-step, unless this is the `last`.
-pub fn solve_wide<B: MovingBodies>(mut states: B, mut cs: [WideContact], mut rest: [WideRest], mut warm: [WarmStart], step: ContactStep, last: bool) {
+pub fn solve_wide<B: MovingBodies>(mut states: B, shared: [SharedState], mut cs: [WideContact], mut rest: [WideRest], mut warm: [WarmStart], step: ContactStep, last: bool) {
     let inv_h = splat_x8(step.inv_h)
     for i in 0..cs.len {
-        solve_one(mut states, mut cs[i], mut rest[i], inv_h)
+        solve_one(mut states, shared, mut cs[i], mut rest[i], inv_h)
         if !last { prepare_warm_start(mut warm[i], cs[i], rest[i]) }
     }
 }
 
 /// One round of bouncing.
-pub fn restitution_wide<B: MovingBodies>(mut states: B, mut cs: [WideContact], mut rest: [WideRest], step: ContactStep) {
+pub fn restitution_wide<B: MovingBodies>(mut states: B, shared: [SharedState], mut cs: [WideContact], mut rest: [WideRest], step: ContactStep) {
     let inv_h = splat_x8(step.inv_h)
     let threshold = splat_x8(-step.restitution_threshold)
     for i in 0..cs.len {
         if !step.propagate_restitution && all_zero_x8(rest[i].restitution) { continue }
-        restitution_one(mut states, mut cs[i], mut rest[i], inv_h, threshold, step.propagate_restitution)
+        restitution_one(mut states, shared, mut cs[i], mut rest[i], inv_h, threshold, step.propagate_restitution)
     }
 }
 
@@ -135,12 +135,12 @@ priv fn set_warm_start(mut warm: WarmStart, c: WideContact, sum: WideImpulse) {
 }
 
 @inline
-priv fn push_one<B: MovingBodies>(mut states: B, mut c: WideContact, k: PushStep) {
-    let a = states.gather_velocities(c.index_a)
-    let b = states.gather_velocities(c.index_b)
+priv fn push_one<B: MovingBodies>(mut states: B, shared: [SharedState], mut c: WideContact, k: PushStep) {
+    let a = states.gather_velocities(shared, c.index_a)
+    let b = states.gather_velocities(shared, c.index_b)
     push_manifold_x8(mut c, mut a, mut b, k, is_still_x8(c.index_a, c.index_b))
-    states.scatter_velocities(c.index_a, a.v, a.w)
-    states.scatter_velocities(c.index_b, b.v, b.w)
+    states.scatter_velocities(shared, c.index_a, a.v, a.w)
+    states.scatter_velocities(shared, c.index_b, b.v, b.w)
 }
 
 /// `still` says which lanes have a side that does not move.
@@ -195,12 +195,12 @@ priv fn push_manifold_x8(mut c: WideContact, mut a: Velocityx8, mut b: Velocityx
 }
 
 @inline
-priv fn solve_one<B: MovingBodies>(mut states: B, mut c: WideContact, mut rest: WideRest, inv_h: simd<f32, 8>) {
-    let a = states.gather_velocities(c.index_a)
-    let b = states.gather_velocities(c.index_b)
-    solve_manifold_x8(mut c, mut rest, mut a, mut b, states.gather_deltas(c.index_a), states.gather_deltas(c.index_b), inv_h)
-    states.scatter_velocities(c.index_a, a.v, a.w)
-    states.scatter_velocities(c.index_b, b.v, b.w)
+priv fn solve_one<B: MovingBodies>(mut states: B, shared: [SharedState], mut c: WideContact, mut rest: WideRest, inv_h: simd<f32, 8>) {
+    let a = states.gather_velocities(shared, c.index_a)
+    let b = states.gather_velocities(shared, c.index_b)
+    solve_manifold_x8(mut c, mut rest, mut a, mut b, states.gather_deltas(shared, c.index_a), states.gather_deltas(shared, c.index_b), inv_h)
+    states.scatter_velocities(shared, c.index_a, a.v, a.w)
+    states.scatter_velocities(shared, c.index_b, b.v, b.w)
 }
 
 @inline(always)
@@ -310,12 +310,12 @@ priv fn solve_manifold_x8(mut c: WideContact, mut rest: WideRest, mut a: Velocit
 }
 
 @inline
-priv fn restitution_one<B: MovingBodies>(mut states: B, mut c: WideContact, mut rest: WideRest, inv_h: simd<f32, 8>, threshold: simd<f32, 8>, propagate: bool) {
-    let a = states.gather_velocities(c.index_a)
-    let b = states.gather_velocities(c.index_b)
-    bounce_manifold_x8(mut c, mut rest, mut a, mut b, states.gather_deltas(c.index_a), states.gather_deltas(c.index_b), inv_h, threshold, propagate)
-    states.scatter_velocities(c.index_a, a.v, a.w)
-    states.scatter_velocities(c.index_b, b.v, b.w)
+priv fn restitution_one<B: MovingBodies>(mut states: B, shared: [SharedState], mut c: WideContact, mut rest: WideRest, inv_h: simd<f32, 8>, threshold: simd<f32, 8>, propagate: bool) {
+    let a = states.gather_velocities(shared, c.index_a)
+    let b = states.gather_velocities(shared, c.index_b)
+    bounce_manifold_x8(mut c, mut rest, mut a, mut b, states.gather_deltas(shared, c.index_a), states.gather_deltas(shared, c.index_b), inv_h, threshold, propagate)
+    states.scatter_velocities(shared, c.index_a, a.v, a.w)
+    states.scatter_velocities(shared, c.index_b, b.v, b.w)
 }
 
 @inline(always)

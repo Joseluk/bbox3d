@@ -72,10 +72,8 @@ pub fn solve_with_threads<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes
         contacts: lock_all(mut b.contacts), runs: lock_all(mut b.runs), joints: lock_all(mut b.joints), bodies: lock_all(mut b.bodies),
         slow: std.sync.Mutex.new(move slow),
     }
-    let states = std.sync.Shared.new(std.mem.take(mut b.states))
-    run_stages(w, b, states, locks, any_restitution, t, k, joint_step, warm, threads)
+    run_stages(w, b, locks, any_restitution, t, k, joint_step, warm, threads)
     let LockedBlocks { contacts, runs, joints, bodies, slow: slow_lock } = move locks
-    std.sync.Shared.release_with(move states) { move list => b.states = move list }
     unlock_all(mut b.contacts, move contacts)
     unlock_all(mut b.runs, move runs)
     unlock_all(mut b.joints, move joints)
@@ -93,7 +91,7 @@ pub fn solve_with_threads<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes
 }
 
 priv fn run_stages(
-    w: World, b: SolverBlocks, states: std.sync.Shared<Vec<SharedState>>, locks: LockedBlocks, any_restitution: std.sync.Atomic<bool>, t: StepTimes, k: ContactStep, joint_step: JointStep,
+    w: World, b: SolverBlocks, locks: LockedBlocks, any_restitution: std.sync.Atomic<bool>, t: StepTimes, k: ContactStep, joint_step: JointStep,
     warm: f32, threads: u64,
 ) needs { std.tasks.Tasks } {
     let awake = AWAKE_SET.to_u64()
@@ -103,7 +101,7 @@ priv fn run_stages(
             surfaces: w.contact_surfaces[..], contact_sims: w.contact_sims[..], manifolds: w.manifolds.all[..], bodies: w.step.solver_bodies[..],
             static_sims: w.sets[STATIC_SET.to_u64()].sims[..], states: w.sets[awake].states[..],
         },
-        states: states, contacts: locks.contacts[..], runs: locks.runs[..], joints: locks.joints[..],
+        shared: b.states[0..w.sets[awake].states.len()], contacts: locks.contacts[..], runs: locks.runs[..], joints: locks.joints[..],
         bodies: locks.bodies[..], slow: locks.slow, units: b.units[..], stages: b.stages[..], any_restitution: any_restitution,
         times: t, contact_step: k, joint_step: joint_step, warm: warm,
     }

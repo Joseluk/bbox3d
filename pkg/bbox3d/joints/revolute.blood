@@ -183,18 +183,18 @@ pub fn RevoluteSolver.new(base: JointBase, joint: RevoluteJoint, step: JointStep
     RevoluteSolver { base: base, j: j, axial_mass: inverse_or_zero(k), spring: Softness.new(j.hertz, j.damping_ratio, step.h) }
 }
 
-pub fn RevoluteSolver.warm_start<B: MovingBodies>(s: RevoluteSolver, mut states: B) {
-    let p = JointPair.load(states, s.base)
+pub fn RevoluteSolver.warm_start<B: MovingBodies>(s: RevoluteSolver, mut states: B, shared: [SharedState]) {
+    let p = JointPair.load(states, shared, s.base)
     let r_a = p.dq_a.rotate(s.base.frame_a.p)
     let r_b = p.dq_b.rotate(s.base.frame_b.p)
     let turn = s.j.angular_impulse()
     let push = s.j.linear_impulse
     p.push_turning(s.base, push, r_a.cross(push).add(turn), r_b.cross(push).add(turn))
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
-pub fn RevoluteSolver.solve<B: MovingBodies>(mut s: RevoluteSolver, mut states: B, step: JointStep, use_bias: bool) {
-    let p = JointPair.load(states, s.base)
+pub fn RevoluteSolver.solve<B: MovingBodies>(mut s: RevoluteSolver, mut states: B, shared: [SharedState], step: JointStep, use_bias: bool) {
+    let p = JointPair.load(states, shared, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)
     // On the same side of the sphere, for an angle from -pi to pi.
     let rel_q = q_a.inv_mul(nearer(q_a, p.dq_b.mul(s.base.frame_b.q)))
@@ -214,7 +214,7 @@ pub fn RevoluteSolver.solve<B: MovingBodies>(mut s: RevoluteSolver, mut states: 
     }
 
     hold_points(mut p, mut s.j.linear_impulse, s.base, use_bias)
-    p.store(mut states, s.base)
+    p.store(mut states, shared, s.base)
 }
 
 /// The spring, the motor and the limits, all about one axis.
