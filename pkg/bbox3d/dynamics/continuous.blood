@@ -65,8 +65,15 @@ priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, 
 
 /// Sweeps the awake body at `index`, and stops it at the first thing it meets. Updates the boxes of its shapes.
 pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt: f32) {
-    let awake = AWAKE_SET.to_u64()
-    let sim = w.sets[awake].sims[index]
+    let found = Swept {}
+    let fraction = sweep_body(w, mut hooks, mut found, index)
+    stop_body(mut w, index, fraction, found, dt)
+}
+
+/// How far the awake body at `index` comes, as a part of its way: 1 if it meets nothing. No body depends on where another one stops: only bullets are swept
+/// against what moves, after all others stopped, and never against each other.
+priv fn sweep_body<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, index: u64) -> f32 {
+    let sim = w.sets[AWAKE_SET.to_u64()].sims[index]
     let body = w.bodies[sim.body.to_u64()]
     let base = sim.center0
     let sweep = relative_sweep(sim, base)
@@ -76,20 +83,14 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
     let rotation_chord = 2.0 * sweep.q1.inv_mul(sweep.q2).v.length()
 
     let fraction: f32 = 1.0
-    let found = Swept {}
     let id = body.head_shape
     while id != NONE {
-        let at = id.to_u64()
-        let shape = w.shapes[at]
-        let box1 = shape.aabb
-        let box2 = shape.geometry.aabb(w.solids, xf2).offset(base)
-        // Kept for the end, if the body is not stopped.
-        w.shapes[at].aabb = box2
+        let shape = w.shapes[id.to_u64()]
         let c1 = xf1.point(shape.local_centroid)
         let c2 = xf2.point(shape.local_centroid)
         // What is not convex is not swept, and a sensor goes through everything.
         if shape.geometry.is_convex() && shape.flags & SHAPE_SENSOR == 0 && (is_bullet || is_shape_fast(shape, w.solids, c1, c2, rotation_chord, body.safety_factor)) {
-            let swept = box1.union(box2)
+            let swept = shape.aabb.union(shape.geometry.aabb(w.solids, xf2).offset(base))
             let kinds: u64 = if is_bullet { 3 } else { 1 }
             for kind in 0..kinds {
                 w.broad_phase.trees[kind].query(swept, DEFAULT_MASK_BITS, false, { _proxy, other =>
@@ -100,7 +101,16 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
         }
         id = shape.next_shape
     }
+    fraction
+}
 
+/// Puts a body that was swept where it came to, and updates the boxes of its shapes.
+priv fn stop_body(mut w: World, index: u64, fraction: f32, found: Swept, dt: f32) {
+    let awake = AWAKE_SET.to_u64()
+    let sim = w.sets[awake].sims[index]
+    let base = sim.center0
+    let sweep = relative_sweep(sim, base)
+    let xf2 = Transform { p: sweep.c2.sub(sweep.q2.rotate(sweep.local_center)), q: sweep.q2 }
     let stopped = fraction < 1.0
     if stopped {
         let q = sweep.q1.nlerp(sweep.q2, fraction)
@@ -124,10 +134,13 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
     }
 
     // Boxes that no longer fit in the tree. Bullets come after the trees were updated, and theirs are done at the end.
-    id = body.head_shape
+    let is_bullet = sim.flags & BODY_IS_BULLET != 0
+    let id = w.bodies[sim.body.to_u64()].head_shape
     while id != NONE {
         let at = id.to_u64()
-        if stopped { w.shapes[at].aabb = w.shapes[at].geometry.fat_aabb(w.solids, w.sets[awake].sims[index].transform, SPECULATIVE_DISTANCE) }
+        w.shapes[at].aabb = if stopped { w.shapes[at].geometry.fat_aabb(w.solids, w.sets[awake].sims[index].transform, SPECULATIVE_DISTANCE) } else {
+            w.shapes[at].geometry.aabb(w.solids, xf2).offset(base)
+        }
         if grow_fat_aabb(mut w, id) {
             if is_bullet { w.sets[awake].sims[index].flags = w.sets[awake].sims[index].flags | BODY_ENLARGE_BULLET_BOUNDS } else {
                 w.broad_phase.mark_moved(w.shapes[at].proxy_key, w.fat_aabbs[at])
