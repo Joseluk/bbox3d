@@ -71,7 +71,8 @@ priv fn find_reusable(w: World, ids: [i32; 8], count: u64) -> u32 {
     let origins: [simd<f32, 8>; 8] = [zero; 8]
     let reaches: [simd<f32, 8>; 8] = [zero; 8]
     let wanted = SIM_RELATIVE_TRANSFORM_VALID | CONTACT_RECYCLE
-    let short = min_f32(w.contact_recycle_distance, SPECULATIVE_DISTANCE)
+    // For shapes that do not touch, and for those that do. Looked up, since which it is cannot be foreseen.
+    let tolerances: [f32; 2] = [min_f32(w.contact_recycle_distance, SPECULATIVE_DISTANCE), w.contact_recycle_distance]
     let any = false
     for lane in 0..count {
         let at = ids[lane].to_u64()
@@ -82,7 +83,7 @@ priv fn find_reusable(w: World, ids: [i32; 8], count: u64) -> u32 {
         let b = pose_of(w, c.sim_code_b, at, 1)
         let (ra, rb, p) = (c.cached_rotation_a, c.cached_rotation_b, c.cached_position)
         let extent = std.simd.f32x4.max(a.max_extent, b.max_extent)
-        let tolerance = if c.flags & SIM_TOUCHING != 0 { w.contact_recycle_distance } else { short }
+        let tolerance = tolerances[((c.flags / SIM_TOUCHING) & 1).to_u64()]
         turns_before[lane] = std.simd.f32x8.from_array([ra.v.x, ra.v.y, ra.v.z, ra.s, rb.v.x, rb.v.y, rb.v.z, rb.s])
         turns[lane] = join_x4(a.rotation, b.rotation)
         origins[lane] = join_x4(a.origin, b.origin)
