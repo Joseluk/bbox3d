@@ -42,8 +42,8 @@ pub struct CollideScratch {
     priv direction: [[f32; 136]; 3] = [[0.0; 136]; 3]
     priv start: [[f32; 136]; 3] = [[0.0; 136]; 3]
     priv tolerance: [f32; 136] = [0.0; 136]
-    priv clip1: [ClipVertex; 264] = [ClipVertex {}; 264]
-    priv clip2: [ClipVertex; 264] = [ClipVertex {}; 264]
+    priv clip1: [Corner; 264] = [Corner {}; 264]
+    priv clip2: [Corner; 264] = [Corner {}; 264]
     priv points: [LocalManifoldPoint; 64] = [LocalManifoldPoint {}; 64]
 }
 

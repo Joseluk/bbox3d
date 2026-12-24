@@ -67,6 +67,7 @@ priv fn finish_hull(mut h: Hull) -> bool {
         h.edge_cosines.push(n1.dot(n2))
     }
     group_edges(mut h)
+    group_sides(mut h)
     let bounds = AABB { lower_bound: h.points[0], upper_bound: h.points[0] }
     for i in 1..h.points.len() { bounds = bounds.add_point(h.points[i]) }
     h.aabb = bounds
@@ -123,6 +124,43 @@ priv fn group_edges(mut h: Hull) {
             cosine: std.simd.f32x8.from_array(rows[8])
         })
     }
+}
+
+/// Works out the directions of the edges and the sides of the faces, to clip one face by another.
+priv fn group_sides(mut h: Hull) {
+    h.edge_axes.clear()
+    for edge in h.edges {
+        let end = h.points[h.edges[edge.twin.to_u64()].origin.to_u64()]
+        h.edge_axes.push(end.sub(h.points[edge.origin.to_u64()]).normalize())
+    }
+    h.side_groups.clear()
+    h.face_sides.clear()
+    for f in 0..h.planes.len() {
+        h.face_sides.push(h.side_groups.len().to_u16())
+        let first = h.face_edges[f]
+        let at = first
+        loop {
+            let (xs, ys, zs) = ([0.0f32; 8], [0.0f32; 8], [0.0f32; 8])
+            let offsets: [f32; 8] = [std.f32.INFINITY; 8]
+            let edges: [u8; 8] = [0; 8]
+            let n: u64 = 0
+            loop {
+                let normal = h.edge_axes[at.to_u64()].cross(h.planes[f].normal)
+                let side = Plane.from_normal_and_point(normal, h.points[h.edges[at.to_u64()].origin.to_u64()])
+                xs[n] = normal.x
+                ys[n] = normal.y
+                zs[n] = normal.z
+                offsets[n] = side.offset
+                edges[n] = at
+                n = n + 1
+                at = h.edges[at.to_u64()].next
+                if at == first || n == 8 { break }
+            }
+            h.side_groups.push(SideGroup { normal: Vec3x8.load(xs, ys, zs, 0), offset: std.simd.f32x8.from_array(offsets), edges: edges })
+            if at == first { break }
+        }
+    }
+    h.face_sides.push(h.side_groups.len().to_u16())
 }
 
 /// The area, volume, center, inertia and inner radius, as sums over the tetrahedra from the first point to every triangle

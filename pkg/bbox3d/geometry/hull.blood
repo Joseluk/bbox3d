@@ -42,6 +42,20 @@ pub struct Hull {
     pub edge_cosines: Vec<f32> = []
     /// The edges again, eight to a group, with what tells whether one can make the axis that parts the hull from another.
     pub edge_groups: Vec<EdgeGroup> = []
+    /// For each half edge, the unit vector along it.
+    pub edge_axes: Vec<Vec3> = []
+    /// The planes through the edges of each face that bound what is over it, eight to a group. Those of face `f` are the groups
+    /// from `face_sides[f]` to `face_sides[f + 1]`, in the order of its edges.
+    pub side_groups: Vec<SideGroup> = []
+    pub face_sides: Vec<u16> = []
+}
+
+/// Eight sides of a face, and their half edges. Over the end nothing is ever beyond them: their offsets are infinite.
+@derive(Copy)
+pub struct SideGroup {
+    pub normal: Vec3x8
+    pub offset: simd<f32, 8>
+    pub edges: [u8; 8]
 }
 
 /// Eight edges: the planes of the two faces of each, and the cosine between them. Over the end the offsets are NaN, so that what
