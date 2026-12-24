@@ -63,7 +63,7 @@ if [ $which != scenes ]; then
     exit
 fi
 # What draws no line between Box3D and the code of a scene goes in as it is; the rest calls what `names.h` says.
-rm "$own/main.o"
+rm "$own/main.o" "$own/meshes.o"
 into=$own compile "$here/scenes/record.c"
 plain=$flags
 for size in small large; do
@@ -71,8 +71,9 @@ for size in small large; do
     # Box3D's own scenes are smaller without NDEBUG.
     if [ $size = small ]; then flags="$flags -UNDEBUG"; else flags="$flags -DSCENES_LARGE"; fi
     into=$own/$size compile "$here"/scenes/main.c "$here"/scenes/own.c "$here"/scenes/joints.c "$here"/scenes/random_world.c "$here"/scenes/drives.c \
-        "$box3d"/shared/benchmarks.c "$box3d"/shared/determinism.c "$box3d"/shared/human.c "$box3d"/shared/overflow_color.c \
-        "$box3d"/shared/utils.c "$box3d"/shared/wagon.c
+        "$here"/scenes/on_meshes.c "$here"/meshes.c "$box3d"/shared/benchmarks.c "$box3d"/shared/determinism.c \
+        "$box3d"/shared/ghost_collisions.c "$box3d"/shared/human.c "$box3d"/shared/mesh_drop.c "$box3d"/shared/overflow_color.c \
+        "$box3d"/shared/stability.c "$box3d"/shared/utils.c "$box3d"/shared/wagon.c
 done
 "$cc" $plain "$objects"/*.o "$own"/*.o "$own"/small/*.o $libs -o "$out/scenes$exe"
 "$cc" $plain "$objects"/*.o "$own"/*.o "$own"/large/*.o $libs -o "$out/scenes-large$exe"

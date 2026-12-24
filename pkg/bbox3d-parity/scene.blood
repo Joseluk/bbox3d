@@ -22,6 +22,7 @@ priv fn play(scene_path: str, path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio
             put_answers(mut w, p)
             put_step(mut w, p, step == 0)
             put_sensors(mut w, p.world, p.shapes)
+            put_manifolds(mut w, p.world, p.shapes, step)
             step += 1
             w.input(step)
             if w.out.len() > 1 << 20 {
@@ -71,6 +72,8 @@ priv fn put_hit(mut w: Writer, kind: str, hit: bbox3d.RayHit) {
     w.xyz("point", hit.point.x, hit.point.y, hit.point.z)
     put_vec3(mut w, "normal", hit.normal)
     w.f32("fraction", hit.fraction)
+    w.u64("material", hit.user_material_id)
+    w.i32("triangle", hit.triangle_index)
     w.end()
 }
 
@@ -164,6 +167,8 @@ priv fn put_step(mut w: Writer, p: bbox3d_scene.Player, first: bool) {
         put_vec3(mut w, "spin a", e.angular_velocity_a)
         put_vec3(mut w, "velocity b", e.linear_velocity_b)
         put_vec3(mut w, "spin b", e.angular_velocity_b)
+        w.u64("material a", e.user_material_id_a)
+        w.u64("material b", e.user_material_id_b)
         w.end()
     }
 }

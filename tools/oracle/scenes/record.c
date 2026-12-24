@@ -17,6 +17,8 @@ static int s_shapeCount;
 static uint64_t* s_hulls;
 static int s_hullCount;
 static int s_jointCount;
+static uint64_t* s_meshes;
+static int s_meshCount;
 
 void StartRecording( const char* path, const char* name )
 {
@@ -29,6 +31,7 @@ void StartRecording( const char* path, const char* name )
 	s_shapeCount = 0;
 	s_jointCount = 0;
 	s_hullCount = 0;
+	s_meshCount = 0;
 	fprintf( s_file, "# %s\n", name );
 }
 
@@ -165,11 +168,11 @@ b3TreeStats Record_CastShape( b3WorldId world, b3Pos origin, const b3ShapeProxy*
 	return b3World_CastShape( world, origin, proxy, translation, filter, fcn, context );
 }
 
-static int FindHull( const b3HullData* hull )
+static int Find( const uint64_t* hashes, int count, uint64_t hash )
 {
-	for ( int i = s_hullCount - 1; i >= 0; --i )
+	for ( int i = count - 1; i >= 0; --i )
 	{
-		if ( s_hulls[i] == hull->hash )
+		if ( hashes[i] == hash )
 		{
 			return i;
 		}
@@ -180,12 +183,23 @@ static int FindHull( const b3HullData* hull )
 // Whether this one is new, and goes to the file.
 static bool AddHull( const b3HullData* hull )
 {
-	if ( hull == NULL || FindHull( hull ) >= 0 )
+	if ( hull == NULL || Find( s_hulls, s_hullCount, hull->hash ) >= 0 )
 	{
 		return false;
 	}
 	s_hulls = realloc( s_hulls, ( s_hullCount + 1 ) * sizeof( uint64_t ) );
 	s_hulls[s_hullCount++] = hull->hash;
+	return true;
+}
+
+static bool AddMesh( const b3MeshData* mesh )
+{
+	if ( mesh == NULL || Find( s_meshes, s_meshCount, mesh->hash ) >= 0 )
+	{
+		return false;
+	}
+	s_meshes = realloc( s_meshes, ( s_meshCount + 1 ) * sizeof( uint64_t ) );
+	s_meshes[s_meshCount++] = mesh->hash;
 	return true;
 }
 
@@ -264,6 +278,109 @@ b3HullData* Record_CreateHull( const b3Vec3* points, int pointCount, int maxVert
 	return hull;
 }
 
+b3MeshData* Record_CreateGridMesh( int nx, int nz, float cell, int materials, bool identifyEdges )
+{
+	b3MeshData* mesh = b3CreateGridMesh( nx, nz, cell, materials, identifyEdges );
+	if ( AddMesh( mesh ) )
+	{
+		fprintf( s_file, "grid %d %d", nx, nz );
+		Floats( &cell, 1 );
+		fprintf( s_file, " %d %d\n", materials, identifyEdges );
+	}
+	return mesh;
+}
+
+b3MeshData* Record_CreateWaveMesh( int nx, int nz, float cell, float amplitude, float rows, float columns )
+{
+	b3MeshData* mesh = b3CreateWaveMesh( nx, nz, cell, amplitude, rows, columns );
+	if ( AddMesh( mesh ) )
+	{
+		fprintf( s_file, "wave %d %d", nx, nz );
+		Floats( (float[]){ cell, amplitude, rows, columns }, 4 );
+		Line();
+	}
+	return mesh;
+}
+
+b3MeshData* Record_CreateTorusMesh( int radial, int tubular, float radius, float thickness )
+{
+	b3MeshData* mesh = b3CreateTorusMesh( radial, tubular, radius, thickness );
+	if ( AddMesh( mesh ) )
+	{
+		fprintf( s_file, "torus %d %d", radial, tubular );
+		Floats( (float[]){ radius, thickness }, 2 );
+		Line();
+	}
+	return mesh;
+}
+
+b3MeshData* Record_CreateBoxMesh( b3Vec3 center, b3Vec3 extent, bool identifyEdges )
+{
+	b3MeshData* mesh = b3CreateBoxMesh( center, extent, identifyEdges );
+	if ( AddMesh( mesh ) )
+	{
+		fprintf( s_file, "box-mesh" );
+		Vec( center );
+		Vec( extent );
+		fprintf( s_file, " %d\n", identifyEdges );
+	}
+	return mesh;
+}
+
+b3MeshData* Record_CreateHollowBoxMesh( b3Vec3 center, b3Vec3 extent )
+{
+	b3MeshData* mesh = b3CreateHollowBoxMesh( center, extent );
+	if ( AddMesh( mesh ) )
+	{
+		fprintf( s_file, "hollow-box" );
+		Vec( center );
+		Vec( extent );
+		Line();
+	}
+	return mesh;
+}
+
+b3MeshData* Record_CreatePlatformMesh( b3Vec3 center, float height, float top, float bottom )
+{
+	b3MeshData* mesh = b3CreatePlatformMesh( center, height, top, bottom );
+	if ( AddMesh( mesh ) )
+	{
+		fprintf( s_file, "platform" );
+		Vec( center );
+		Floats( (float[]){ height, top, bottom }, 3 );
+		Line();
+	}
+	return mesh;
+}
+
+b3MeshData* Record_CreateMesh( const b3MeshDef* def, int* degenerates, int capacity )
+{
+	b3MeshData* mesh = b3CreateMesh( def, degenerates, capacity );
+	if ( AddMesh( mesh ) == false )
+	{
+		return mesh;
+	}
+	if ( def->stride != 0 && def->stride != sizeof( b3Vec3 ) )
+	{
+		Fail( "a scene cannot say a stride" );
+	}
+	fprintf( s_file, "triangles %d", def->weldVertices );
+	Floats( &def->weldTolerance, 1 );
+	fprintf( s_file, " %d %d %d %d %d %d", def->useMedianSplit, def->identifyEdges, def->clockWiseWinding, def->vertexCount,
+			 def->triangleCount, def->materialIndices != NULL );
+	Floats( &def->vertices[0].x, 3 * def->vertexCount );
+	for ( int i = 0; i < 3 * def->triangleCount; ++i )
+	{
+		fprintf( s_file, " %d", def->indices[i] );
+	}
+	for ( int i = 0; def->materialIndices != NULL && i < def->triangleCount; ++i )
+	{
+		fprintf( s_file, " %d", def->materialIndices[i] );
+	}
+	Line();
+	return mesh;
+}
+
 b3BodyId Record_CreateBody( b3WorldId world, const b3BodyDef* def )
 {
 	b3BodyDef defaults = b3DefaultBodyDef();
@@ -281,7 +398,7 @@ b3BodyId Record_CreateBody( b3WorldId world, const b3BodyDef* def )
 static b3ShapeDef ShapeDef( const b3ShapeDef* def )
 {
 	b3ShapeDef defaults = b3DefaultShapeDef();
-	if ( def->materialCount > 0 || def->enableCustomFiltering || def->enablePreSolveEvents )
+	if ( def->enableCustomFiltering || def->enablePreSolveEvents )
 	{
 		Fail( "a scene cannot say this of a shape" );
 	}
@@ -313,7 +430,7 @@ b3ShapeId Record_CreateCapsuleShape( b3BodyId body, const b3ShapeDef* def, const
 
 b3ShapeId Record_CreateHullShape( b3BodyId body, const b3ShapeDef* def, const b3HullData* hull )
 {
-	int number = FindHull( hull );
+	int number = Find( s_hulls, s_hullCount, hull->hash );
 	if ( number < 0 )
 	{
 		Fail( "a hull that was not made in a way that a scene can say" );
@@ -321,6 +438,25 @@ b3ShapeId Record_CreateHullShape( b3BodyId body, const b3ShapeDef* def, const b3
 	fprintf( s_file, "hull %d %d", BodyNumber( body ), number );
 	b3ShapeDef own = ShapeDef( def );
 	return b3CreateHullShape( body, &own, hull );
+}
+
+b3ShapeId Record_CreateMeshShape( b3BodyId body, const b3ShapeDef* def, const b3MeshData* mesh, b3Vec3 scale )
+{
+	int number = Find( s_meshes, s_meshCount, mesh->hash );
+	if ( number < 0 )
+	{
+		Fail( "a mesh that was not made in a way that a scene can say" );
+	}
+	fprintf( s_file, "mesh %d %d", BodyNumber( body ), number );
+	Vec( scale );
+	b3ShapeDef own = ShapeDef( def );
+	return b3CreateMeshShape( body, &own, mesh, scale );
+}
+
+void Record_ApplyMassFromShapes( b3BodyId body )
+{
+	fprintf( s_file, "mass-from-shapes %d\n", BodyNumber( body ) );
+	b3Body_ApplyMassFromShapes( body );
 }
 
 void Record_DestroyBody( b3BodyId body )

@@ -21,6 +21,9 @@ typedef struct SceneCode
 	uint32_t hash;
 } SceneCode;
 
+// Which one of the scenes with this name it is, from 1. For those that have no random numbers, or few.
+int SceneSeed( void );
+
 // own.c
 void CreateFallingBox( b3WorldId world, Random* r );
 void CreateStacks( b3WorldId world, Random* r );
@@ -60,6 +63,17 @@ void CreateRandomWorld( b3WorldId world, Random* r );
 void StepRandomWorld( b3WorldId world, Random* r, int step );
 // The same with sensors on every type of body, and with some that are fast.
 void CreateSensorWorld( b3WorldId world, Random* r );
+
+// The same on a mesh, with some in the air.
+void CreateMeshWorld( b3WorldId world, Random* r );
+
+// on_meshes.c
+void CreateMeshFall( b3WorldId world, Random* r );
+bool AfterMeshFall( b3WorldId world );
+void CreateMeshDrops( b3WorldId world, Random* r );
+void CreateMeshMix( b3WorldId world, Random* r );
+void CreateGhosts( b3WorldId world, Random* r );
+bool AfterGhosts( b3WorldId world );
 
 // own.c, for the others too.
 b3BodyId AddGround( b3WorldId world, float halfWidth );

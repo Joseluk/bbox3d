@@ -1,0 +1,122 @@
+/// Meshes and materials in a scene. `tools/oracle/scene.h` says what they are made of.
+namespace bbox3d_scene
+
+/// How a mesh is made.
+pub enum MeshSource {
+    Grid { nx: u32, nz: u32, cell: f32, materials: u32, identify_edges: bool },
+    Wave { nx: u32, nz: u32, cell: f32, amplitude: f32, rows: f32, columns: f32 },
+    Torus { radial: u32, tubular: u32, radius: f32, thickness: f32 },
+    Box { center: bbox3d.Vec3, extent: bbox3d.Vec3, identify_edges: bool },
+    HollowBox { center: bbox3d.Vec3, extent: bbox3d.Vec3 },
+    Platform { center: bbox3d.Vec3, height: f32, top: f32, bottom: f32 },
+    Triangles { vertices: Vec<bbox3d.Vec3>, indices: Vec<u32>, options: bbox3d.MeshOptions },
+}
+
+priv fn make_mesh(m: MeshSource) -> bbox3d.Mesh fails { Refused } {
+    let made: Option<bbox3d.Mesh> = match m {
+        .Grid { nx, nz, cell, materials, identify_edges } => bbox3d.Mesh.from_grid(nx, nz, cell, materials, identify_edges)
+        .Wave { nx, nz, cell, amplitude, rows, columns } => bbox3d.Mesh.from_wave(nx, nz, cell, amplitude, rows, columns)
+        .Torus { radial, tubular, radius, thickness } => bbox3d.Mesh.from_torus(radial, tubular, radius, thickness)
+        .Box { center, extent, identify_edges } => bbox3d.Mesh.from_box(center, extent, identify_edges)
+        .HollowBox { center, extent } => bbox3d.Mesh.from_hollow_box(center, extent)
+        .Platform { center, height, top, bottom } => bbox3d.Mesh.from_platform(center, height, top, bottom)
+        .Triangles { vertices, indices, options } => bbox3d.Mesh.from_triangles(vertices, indices, options)
+    }
+    match move made {
+        .Some(mesh) => mesh
+        .None => fail Refused { command: 0 }
+    }
+}
+
+/// The mesh that a line with this name makes, or none if it makes something else.
+priv fn mesh_source(name: str, text: str, mut w: Words) -> Option<MeshSource> fails { BadScene } {
+    match name {
+        "grid" => {
+            let nx = whole(text, mut w)?.to_u32()
+            let nz = whole(text, mut w)?.to_u32()
+            let cell = float(text, mut w)?
+            let materials = whole(text, mut w)?.to_u32()
+            let identify_edges = flag(text, mut w)?
+            .Some(.Grid { nx, nz, cell, materials, identify_edges })
+        }
+        "wave" => {
+            let nx = whole(text, mut w)?.to_u32()
+            let nz = whole(text, mut w)?.to_u32()
+            let cell = float(text, mut w)?
+            let amplitude = float(text, mut w)?
+            let rows = float(text, mut w)?
+            let columns = float(text, mut w)?
+            .Some(.Wave { nx, nz, cell, amplitude, rows, columns })
+        }
+        "torus" => {
+            let radial = whole(text, mut w)?.to_u32()
+            let tubular = whole(text, mut w)?.to_u32()
+            let radius = float(text, mut w)?
+            let thickness = float(text, mut w)?
+            .Some(.Torus { radial, tubular, radius, thickness })
+        }
+        "box-mesh" => {
+            let center = vec3(text, mut w)?
+            let extent = vec3(text, mut w)?
+            let identify_edges = flag(text, mut w)?
+            .Some(.Box { center, extent, identify_edges })
+        }
+        "hollow-box" => {
+            let center = vec3(text, mut w)?
+            let extent = vec3(text, mut w)?
+            .Some(.HollowBox { center, extent })
+        }
+        "platform" => {
+            let center = vec3(text, mut w)?
+            let height = float(text, mut w)?
+            let top = float(text, mut w)?
+            let bottom = float(text, mut w)?
+            .Some(.Platform { center, height, top, bottom })
+        }
+        "triangles" => .Some(triangles(text, mut w)?)
+        _ => .None
+    }
+}
+
+priv fn triangles(text: str, mut w: Words) -> MeshSource fails { BadScene } {
+    let o = bbox3d.MeshOptions {}
+    let welds = flag(text, mut w)?
+    let tolerance = float(text, mut w)?
+    if welds { o.weld_tolerance = tolerance }
+    o.use_median_split = flag(text, mut w)?
+    o.identify_edges = flag(text, mut w)?
+    o.is_clockwise = flag(text, mut w)?
+    let vertex_count = whole(text, mut w)?
+    let triangle_count = whole(text, mut w)?
+    let has_materials = flag(text, mut w)?
+    let vertices: Vec<bbox3d.Vec3> = []
+    for _ in 0..vertex_count { vertices.push(vec3(text, mut w)?) }
+    let indices: Vec<u32> = []
+    for _ in 0..3 * triangle_count { indices.push(whole(text, mut w)?.to_u32()) }
+    if has_materials { for _ in 0..triangle_count { o.material_indices.push(whole(text, mut w)?.to_u8()) } }
+    .Triangles { vertices, indices, options: move o }
+}
+
+/// The materials of a shape that has several.
+priv fn materials(text: str, mut w: Words) -> Vec<bbox3d.SurfaceMaterial> fails { BadScene } {
+    let out: Vec<bbox3d.SurfaceMaterial> = []
+    let count = whole(text, mut w)?
+    for _ in 0..count {
+        let m = bbox3d.SurfaceMaterial {}
+        m.friction = float(text, mut w)?
+        m.restitution = float(text, mut w)?
+        m.rolling_resistance = float(text, mut w)?
+        m.tangent_velocity = vec3(text, mut w)?
+        m.user_material_id = whole(text, mut w)?
+        out.push(m)
+    }
+    out
+}
+
+test "a mesh with materials is read, and made" {
+    let text = "world\ntriangles 0 00000000 0 1 0 3 1 1 00000000 00000000 00000000 00000000 00000000 3f800000 3f800000 00000000 00000000 0 1 2 1\nbody\nmesh 0 0 3f800000 3f800000 bf800000 materials 1 3f000000 00000000 00000000 00000000 00000000 00000000 7\nmass-from-shapes 0\nstep 3c888889 4\nend 00000000\n"
+    let s = try { Scene.parse(text)? } catch { BadScene { .. } => Scene {} }
+    assert s.meshes.len() == 1 && s.shapes[0].materials[0].user_material_id == 7
+    let mesh = try { make_mesh(s.meshes[0])? } catch { Refused { .. } => bbox3d.Mesh {} }
+    assert mesh.triangle_count() == 1 && mesh.material_indices[0] == 1
+}

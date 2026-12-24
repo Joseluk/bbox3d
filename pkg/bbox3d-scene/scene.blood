@@ -4,6 +4,7 @@ namespace bbox3d_scene
 pub struct Scene {
     pub world: bbox3d.WorldDef = bbox3d.WorldDef {}
     pub hulls: Vec<HullSource> = []
+    pub meshes: Vec<MeshSource> = []
     pub bodies: Vec<bbox3d.BodyDef> = []
     pub shapes: Vec<bbox3d.ShapeDef> = []
     pub joints: Vec<JointSource> = []
@@ -22,7 +23,7 @@ pub enum HullSource {
     Points { most: u64, points: Vec<bbox3d.Vec3> },
 }
 
-/// Bodies, shapes, joints and hulls are numbers from 0, in the order in which they are made. `def` is a place in `Scene.shapes`, or in
+/// Bodies, shapes, joints, hulls and meshes are numbers from 0, in the order in which they are made. `def` is a place in `Scene.shapes`, or in
 /// `Scene.joints`.
 @derive(Copy)
 pub enum Command {
@@ -30,6 +31,8 @@ pub enum Command {
     Sphere { body: u64, center: bbox3d.Vec3, radius: f32, def: u64 },
     Capsule { body: u64, center1: bbox3d.Vec3, center2: bbox3d.Vec3, radius: f32, def: u64 },
     Hull { body: u64, hull: u64, def: u64 },
+    Mesh { body: u64, mesh: u64, scale: bbox3d.Vec3, def: u64 },
+    ShapesMass { body: u64 },
     Destroy { body: u64 },
     DestroyShape { shape: u64, update_mass: bool },
     SensorEvents { shape: u64, on: bool },
@@ -208,6 +211,7 @@ priv fn shape_def(text: str, mut w: Words) -> bbox3d.ShapeDef fails { BadScene }
             "rolling" => d.material.rolling_resistance = float(text, mut w)?
             "tangent" => d.material.tangent_velocity = vec3(text, mut w)?
             "material" => d.material.user_material_id = whole(text, mut w)?
+            "materials" => d.materials = materials(text, mut w)?
             "density" => d.density = float(text, mut w)?
             "category" => d.filter.category_bits = whole(text, mut w)?
             "mask" => d.filter.mask_bits = whole(text, mut w)?
@@ -304,7 +308,18 @@ priv fn line(mut s: Scene, name: str, text: str, mut w: Words) fails { BadScene 
             s.commands.push(.Joint { def: s.joints.len() })
             s.joints.push(joint_source(text, mut w)?)
         }
+        "mesh" => {
+            let body = whole(text, mut w)?
+            let mesh = whole(text, mut w)?
+            let scale = vec3(text, mut w)?
+            s.commands.push(.Mesh { body, mesh, scale, def: s.shapes.len() })
+            s.shapes.push(shape_def(text, mut w)?)
+        }
         _ => {
+            if mesh_source(name, text, mut w)? is .Some(mesh) {
+                s.meshes.push(mesh)
+                return
+            }
             let c = command(name, text, mut w)?
             if c is .Step { .. } { s.steps += 1 }
             s.commands.push(c)
@@ -360,6 +375,7 @@ priv fn command(name: str, text: str, mut w: Words) -> Command fails { BadScene 
     let body = whole(text, mut w)?
     match name {
         "destroy" => .Destroy { body }
+        "mass-from-shapes" => .ShapesMass { body }
         "awake" => .Awake { body, on: flag(text, mut w)? }
         "enable" => .Enable { body, on: flag(text, mut w)? }
         "type" => .Type { body, to: body_type(text, mut w)? }

@@ -48,6 +48,8 @@ PLAIN( CreateWagonCrash )
 PLAIN( CreateWagonHill )
 PLAIN( CreateWagonLedge )
 PLAIN( CreateWagonCurb )
+PLAIN( CreateTrees25 )
+PLAIN( CreateMeshDropBenchmark )
 PLAIN_STEP( StepWagon )
 PLAIN_STEP( StepWagonCurb )
 PLAIN_STEP( StepJunkyard )
@@ -128,10 +130,27 @@ static const SceneCode s_scenes[] = {
 	// A million bodies when it is large: a text is not the way to say that.
 	{ "large-world", 1, 300, GetLargeWorldCapacity, CreateLargeWorld_, StepLargeWorld_ },
 #endif
+	{ "trees", 1, STEPS( 200, 500 ), NULL, CreateTrees25_ },
+	{ "mesh-drop", 1, STEPS( 170, 170 ), NULL, CreateMeshDropBenchmark_ },
+#ifndef SCENES_LARGE
+	{ "mesh-world", 40, 300, NULL, CreateMeshWorld, StepRandomWorld },
+	{ "mesh-fall", 1, 400, NULL, CreateMeshFall, NULL, AfterMeshFall },
+	{ "mesh-drops", 8, 300, NULL, CreateMeshDrops },
+	{ "mesh-mix", 4, 180, NULL, CreateMeshMix },
+	{ "ghosts", 90, 240, NULL, CreateGhosts, NULL, AfterGhosts },
+#endif
 };
+
+static int s_seed;
+
+int SceneSeed( void )
+{
+	return s_seed;
+}
 
 static void Write( const char* name, int seed, const char* path )
 {
+	s_seed = seed;
 	for ( size_t i = 0; i < sizeof( s_scenes ) / sizeof( s_scenes[0] ); ++i )
 	{
 		const SceneCode* scene = s_scenes + i;

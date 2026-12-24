@@ -1,5 +1,7 @@
 #include "scene.h"
 
+#include "manifolds.h"
+#include "scene_read.h"
 #include "sensors.h"
 #include "scene_joints.h"
 #include "stream.h"
@@ -11,7 +13,7 @@ typedef enum Op
 {
 	opBody, opSphere, opCapsule, opHull, opDestroy, opDestroyShape, opGravity, opSleeping, opHitThreshold, opMove, opTarget,
 	opVelocity, opSpin, opForce, opTorque, opImpulse, opCenterImpulse, opAngularImpulse, opAwake, opEnable, opType, opRay,
-	opOverlap, opCast, opSensorEvents, opMass, opJoint, opSetJoint, opDestroyJoint, opStep, opCount,
+	opOverlap, opCast, opSensorEvents, opMesh, opShapesMass, opMass, opJoint, opSetJoint, opDestroyJoint, opStep, opCount,
 } Op;
 
 // How many of each kind of number a command has: first whole ones, then floats, then whole ones again.
@@ -45,6 +47,8 @@ static const struct
 	[opOverlap] = { "overlap", 0, 6 },
 	[opCast] = { "cast", 0, 7 },
 	[opSensorEvents] = { "sensor-events", 2 },
+	[opMesh] = { "mesh", 2, 3 },
+	[opShapesMass] = { "mass-from-shapes", 1 },
 	[opMass] = { "mass", 1, 13 },
 	[opJoint] = { "joint" },
 	[opSetJoint] = { "set-joint", 1 },
@@ -82,6 +86,8 @@ struct Scene
 	int jointCount;
 	b3HullData** hulls;
 	int hullCount;
+	b3MeshData** meshes;
+	int meshCount;
 	int stepCount;
 	uint32_t hash;
 };
@@ -96,148 +102,6 @@ struct Scene
 		LIST[( COUNT )++] = ITEM;                                                                                                    \
 	}                                                                                                                                \
 	while ( 0 )
-
-// The next word of a line, or null.
-static char* s_at;
-static int s_line;
-
-static char* Word( void )
-{
-	if ( *s_at == 0 )
-	{
-		return NULL;
-	}
-	char* word = s_at;
-	while ( *s_at != 0 && *s_at != ' ' )
-	{
-		s_at += 1;
-	}
-	if ( *s_at == ' ' )
-	{
-		*s_at++ = 0;
-	}
-	return word;
-}
-
-static uint64_t Whole( int base )
-{
-	char* word = Word();
-	char* end = word;
-	uint64_t v = word == NULL ? 0 : word[0] == '-' ? (uint64_t)strtoll( word, &end, base ) : strtoull( word, &end, base );
-	if ( end == word || *end != 0 )
-	{
-		Fail( "line %d of the scene: a number is missing, or is not one", s_line );
-	}
-	return v;
-}
-
-static float Float( void )
-{
-	uint32_t bits = (uint32_t)Whole( 16 );
-	float f;
-	memcpy( &f, &bits, 4 );
-	return f;
-}
-
-static const Key* FindKey( const Key* keys, const char* name )
-{
-	while ( keys->name != NULL && strcmp( keys->name, name ) != 0 )
-	{
-		keys += 1;
-	}
-	return keys;
-}
-
-// `more` is another table for the same definition, or null.
-static void ReadKeys( const Key* keys, const Key* more, void* def )
-{
-	for ( char* word; ( word = Word() ) != NULL; )
-	{
-		const Key* key = FindKey( keys, word );
-		if ( key->name == NULL && more != NULL )
-		{
-			key = FindKey( more, word );
-		}
-		if ( key->name == NULL )
-		{
-			Fail( "line %d of the scene: no key is called %s", s_line, word );
-		}
-		uint8_t* at = (uint8_t*)def + key->offset;
-		for ( int i = 0; i < key->count; ++i )
-		{
-			switch ( key->type )
-			{
-				case 'f':
-					( (float*)at )[i] = Float();
-					break;
-				case 'b':
-					( (bool*)at )[i] = Whole( 10 ) != 0;
-					break;
-				case 'q':
-					( (uint64_t*)at )[i] = Whole( 10 );
-					break;
-				default:
-					( (int32_t*)at )[i] = (int32_t)Whole( 10 );
-			}
-		}
-	}
-}
-
-// Makes a hull if that is what the line asks for.
-static bool ReadHull( Scene* s, const char* word )
-{
-	b3HullData* hull = NULL;
-	if ( strcmp( word, "box" ) == 0 )
-	{
-		float f[10];
-		for ( int i = 0; i < 10; ++i )
-		{
-			f[i] = Float();
-		}
-		b3Transform transform = { { f[3], f[4], f[5] }, { { f[6], f[7], f[8] }, f[9] } };
-		b3BoxHull box = b3MakeTransformedBoxHull( f[0], f[1], f[2], transform );
-		hull = b3CloneHull( &box.base );
-	}
-	else if ( strcmp( word, "rock" ) == 0 )
-	{
-		hull = b3CreateRock( Float() );
-	}
-	else if ( strcmp( word, "complex" ) == 0 )
-	{
-		hull = b3CreateComplexHull( Float() );
-	}
-	else if ( strcmp( word, "cylinder" ) == 0 )
-	{
-		float height = Float();
-		float radius = Float();
-		float y = Float();
-		hull = b3CreateCylinder( height, radius, y, (int)Whole( 10 ) );
-	}
-	else if ( strcmp( word, "points" ) == 0 )
-	{
-		int most = (int)Whole( 10 );
-		int count = (int)Whole( 10 );
-		b3Vec3* points = malloc( ( count + 1 ) * sizeof( b3Vec3 ) );
-		for ( int i = 0; i < count; ++i )
-		{
-			points[i].x = Float();
-			points[i].y = Float();
-			points[i].z = Float();
-		}
-		hull = b3CreateHull( points, count, most );
-		free( points );
-	}
-	else
-	{
-		return false;
-	}
-	if ( hull == NULL )
-	{
-		Fail( "line %d of the scene: Box3D makes no hull of this", s_line );
-	}
-	PUSH( s->hulls, s->hullCount, hull );
-	return true;
-}
 
 Scene* LoadScene( const char* path )
 {
@@ -286,8 +150,16 @@ Scene* LoadScene( const char* path )
 			ended = true;
 			continue;
 		}
-		if ( ReadHull( s, word ) )
+		b3HullData* hull = ReadHull( word );
+		if ( hull != NULL )
 		{
+			PUSH( s->hulls, s->hullCount, hull );
+			continue;
+		}
+		b3MeshData* mesh = ReadMesh( word );
+		if ( mesh != NULL )
+		{
+			PUSH( s->meshes, s->meshCount, mesh );
 			continue;
 		}
 		Command c = { .op = opBody };
@@ -319,7 +191,7 @@ Scene* LoadScene( const char* path )
 			c.def = s->bodyCount;
 			PUSH( s->bodies, s->bodyCount, def );
 		}
-		else if ( c.op == opSphere || c.op == opCapsule || c.op == opHull )
+		else if ( c.op == opSphere || c.op == opCapsule || c.op == opHull || c.op == opMesh )
 		{
 			b3ShapeDef def = b3DefaultShapeDef();
 			ReadKeys( g_shapeKeys, NULL, &def );
@@ -534,6 +406,8 @@ static void PutStep( Writer* w, b3WorldId world, const b3BodyId* bodies, int bod
 		PutVec3( w, "spin a", e->angularVelocityA );
 		PutVec3( w, "velocity b", e->linearVelocityB );
 		PutVec3( w, "spin b", e->angularVelocityB );
+		PutU64( w, "material a", e->userMaterialIdA );
+		PutU64( w, "material b", e->userMaterialIdB );
 		End( w );
 	}
 }
@@ -554,7 +428,7 @@ static bool OnOverlap( b3ShapeId shape, void* context )
 static float OnCast( b3ShapeId shape, b3Pos point, b3Vec3 normal, float fraction, uint64_t material, int triangle, int child,
 					 void* context )
 {
-	(void)material, (void)triangle, (void)child;
+	(void)child;
 	Writer* w = context;
 	if ( w != NULL )
 	{
@@ -563,6 +437,8 @@ static float OnCast( b3ShapeId shape, b3Pos point, b3Vec3 normal, float fraction
 		PutVec3( w, "point", point );
 		PutVec3( w, "normal", normal );
 		PutF32( w, "fraction", fraction );
+		PutU64( w, "material", material );
+		PutI32( w, "triangle", triangle );
 		End( w );
 	}
 	return fraction;
@@ -603,6 +479,12 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 				break;
 			case opHull:
 				shapes[shapeCount++] = b3CreateHullShape( body, s->shapes + c->def, s->hulls[c->n[1]] );
+				break;
+			case opMesh:
+				shapes[shapeCount++] = b3CreateMeshShape( body, s->shapes + c->def, s->meshes[c->n[1]], v );
+				break;
+			case opShapesMass:
+				b3Body_ApplyMassFromShapes( body );
 				break;
 			case opDestroy:
 				b3DestroyBody( body );
@@ -678,6 +560,8 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 					PutVec3( w, "point", r.point );
 					PutVec3( w, "normal", r.normal );
 					PutF32( w, "fraction", r.fraction );
+					PutU64( w, "material", r.userMaterialId );
+					PutI32( w, "triangle", r.triangleIndex );
 					End( w );
 				}
 				break;
@@ -712,6 +596,7 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 				{
 					PutStep( w, world, bodies, bodyCount, joints, jointCount, step == 0 );
 					PutSensors( w, world, shapes, shapeCount );
+					PutManifolds( w, shapes, shapeCount, step );
 					BeginInput( w, step + 1 );
 				}
 				step += 1;

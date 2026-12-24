@@ -18,6 +18,7 @@ pub struct Player {
     /// By the queries since the step before.
     pub found: Vec<Found>
     priv hulls: Vec<bbox3d.Hull>
+    priv meshes: Vec<bbox3d.Mesh>
     /// The next command.
     priv next: u64
 }
@@ -28,9 +29,11 @@ pub struct Player {
 pub fn Player.new(s: Scene) -> Player fails { Refused } {
     let hulls: Vec<bbox3d.Hull> = []
     for h in s.hulls { hulls.push(make_hull(h)?) }
+    let meshes: Vec<bbox3d.Mesh> = []
+    for m in s.meshes { meshes.push(make_mesh(m)?) }
     let world = try { bbox3d.World.new(s.world)? } catch { _ => fail Refused { command: 0 } }
     Player {
-        world, bodies: Vec.with_capacity(s.bodies.len()), shapes: Vec.with_capacity(s.shapes.len()), joints: Vec.with_capacity(s.joints.len()), found: [], hulls, next: 0,
+        world, bodies: Vec.with_capacity(s.bodies.len()), shapes: Vec.with_capacity(s.shapes.len()), joints: Vec.with_capacity(s.joints.len()), found: [], hulls, meshes, next: 0,
     }
 }
 
@@ -67,6 +70,8 @@ priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldErr
         .Sphere { body, center, radius, def } => p.shapes.push(p.world.create_sphere(p.bodies[body], s.shapes[def], bbox3d.Sphere { center, radius })?)
         .Capsule { body, center1, center2, radius, def } => p.shapes.push(p.world.create_capsule(p.bodies[body], s.shapes[def], bbox3d.Capsule { center1, center2, radius })?)
         .Hull { body, hull, def } => p.shapes.push(p.world.create_hull(p.bodies[body], s.shapes[def], p.hulls[hull])?)
+        .Mesh { body, mesh, scale, def } => p.shapes.push(p.world.create_mesh(p.bodies[body], s.shapes[def], p.meshes[mesh], scale)?)
+        .ShapesMass { body } => p.world.apply_mass_from_shapes(p.bodies[body])?
         .Destroy { body } => p.world.destroy_body(p.bodies[body])?
         .DestroyShape { shape, update_mass } => p.world.destroy_shape(p.shapes[shape], update_mass)?
         .SensorEvents { shape, on } => p.world.enable_sensor_events(p.shapes[shape], on)?

@@ -1,8 +1,8 @@
 // A scene is a text of commands, one on each line, that both sides play. tools/oracle/scenes writes them, by running code that uses
 // Box3D and writing down its calls. So a scene is written once, in C, and those of Box3D itself are used as they are.
 //
-// Words are separated by one space. A float is the eight hexadecimal digits of its bits, and all else is decimal. Bodies, shapes, joints
-// and hulls are numbered from 0 in the order in which they are made. KEYS are pairs of a name and its values, only for what is not
+// Words are separated by one space. A float is the eight hexadecimal digits of its bits, and all else is decimal. Bodies, shapes, joints,
+// hulls and meshes are numbered from 0 in the order in which they are made. KEYS are pairs of a name and its values, only for what is not
 // as in the default definition: scene_keys.c has their names.
 //
 //   # ANYTHING                                     a comment
@@ -12,10 +12,20 @@
 //   complex RADIUS                                 another
 //   cylinder HEIGHT RADIUS Y SIDES                 another
 //   points MAX N X Y Z ...                         another, of N points, with at most MAX vertices
+//   grid NX NZ CELL MATERIALS 0|1                  makes a mesh. The last says whether to look at its edges
+//   wave NX NZ CELL AMPLITUDE ROWS COLUMNS         another
+//   torus RADIAL TUBULAR RADIUS THICKNESS          another
+//   box-mesh X Y Z HX HY HZ 0|1                    another
+//   hollow-box X Y Z HX HY HZ                      another
+//   platform X Y Z HEIGHT TOP BOTTOM               another
+//   triangles WELD TOLERANCE MEDIAN EDGES CLOCKWISE N COUNT MATERIALS X Y Z ... A B C ... M ...
+//                                                  another, of N points. MATERIALS says whether there is an M for each triangle
 //   body KEYS                                      makes a body
 //   sphere BODY X Y Z RADIUS KEYS                  makes a shape
 //   capsule BODY X Y Z X Y Z RADIUS KEYS           another
 //   hull BODY HULL KEYS                            another
+//   mesh BODY MESH SX SY SZ KEYS                   another, at a scale
+//   mass-from-shapes BODY                          computes its mass from its shapes
 //   destroy BODY
 //   destroy-shape SHAPE UPDATE-MASS
 //   sensor-events SHAPE 0|1
@@ -54,7 +64,8 @@
 typedef struct Key
 {
 	const char* name;
-	// i: int, b: bool, f: float, q: uint64_t
+	// i: int, b: bool, f: float, q: uint64_t, m: the materials of a shape, which are their count, and for each its friction,
+	// restitution, rolling resistance, tangent velocity and number
 	char type;
 	int count;
 	size_t offset;

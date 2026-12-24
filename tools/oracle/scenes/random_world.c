@@ -1,6 +1,8 @@
 // Anything that can be done to a world, in any order: bodies are made, pushed, turned off, changed and destroyed between steps.
 #include "scenes.h"
 
+#include "../meshes.h"
+
 #include "box3d/collision.h"
 
 #define MOST 120
@@ -15,6 +17,7 @@ typedef struct Live
 static Live s_live[MOST];
 static int s_count;
 static bool s_sensors;
+static bool s_meshes;
 
 #define MOST_JOINTS 200
 
@@ -25,6 +28,38 @@ static int s_jointCount;
 static bool Chance( Random* r, uint32_t one, uint32_t of )
 {
 	return RandomBelow( r, of ) < one;
+}
+
+// A mesh at random, with as many materials as the shape has.
+static void AddMesh( b3BodyId body, Random* r, const b3ShapeDef* def )
+{
+	b3MeshData* mesh = RandomMesh( r );
+	b3Vec3 scale = RandomScale( r );
+	if ( mesh == NULL )
+	{
+		return;
+	}
+	// The mesh has to stay as long as the shape.
+	b3CreateMeshShape( body, def, mesh, scale );
+}
+
+static void SetMaterials( Random* r, b3ShapeDef* def )
+{
+	static b3SurfaceMaterial materials[4];
+	def->materials = materials;
+	def->materialCount = (int)RandomBelow( r, 5 );
+	for ( int i = 0; i < def->materialCount; ++i )
+	{
+		materials[i] = b3DefaultSurfaceMaterial();
+		materials[i].friction = RandomRange( r, 0.0f, 1.0f );
+		materials[i].restitution = Chance( r, 1, 4 ) ? RandomRange( r, 0.0f, 1.0f ) : 0.0f;
+		materials[i].rollingResistance = Chance( r, 1, 4 ) ? RandomRange( r, 0.0f, 0.5f ) : 0.0f;
+		materials[i].userMaterialId = RandomBelow( r, 100 );
+		if ( Chance( r, 1, 4 ) )
+		{
+			materials[i].tangentVelocity = RandomVec3In( r, -1.0f, 1.0f );
+		}
+	}
 }
 
 static void AddBody( b3WorldId world, Random* r )
@@ -76,6 +111,12 @@ static void AddBody( b3WorldId world, Random* r )
 			shape.isSensor = Chance( r, 1, 4 );
 			shape.enableSensorEvents = Chance( r, 7, 8 );
 		}
+		if ( s_meshes && Chance( r, 1, 10 ) )
+		{
+			SetMaterials( r, &shape );
+			AddMesh( id, r, &shape );
+			continue;
+		}
 		AddAnyShape( id, r, &shape, RandomRange( r, 0.15f, 0.7f ) );
 	}
 	s_live[s_count++] = (Live){ id, def.type, def.isEnabled };
@@ -118,7 +159,42 @@ static void CreateWorld( b3WorldId world, Random* r )
 {
 	s_count = 0;
 	s_jointCount = 0;
-	b3BodyId ground = AddGround( world, 20.0f );
+	b3BodyId ground;
+	if ( s_meshes )
+	{
+		// Higher than the ground of the others in places, and with nothing under it.
+		b3BodyDef groundDef = b3DefaultBodyDef();
+		ground = b3CreateBody( world, &groundDef );
+		b3ShapeDef groundShape = b3DefaultShapeDef();
+		groundShape.enableHitEvents = Chance( r, 1, 2 );
+		SetMaterials( r, &groundShape );
+		int cells = 8 + (int)RandomBelow( r, 32 );
+		b3MeshData* mesh;
+		if ( Chance( r, 1, 3 ) )
+		{
+			mesh = b3CreateGridMesh( cells, cells, 10.0f / cells, 4, true );
+		}
+		else
+		{
+			float amplitude = RandomRange( r, 0.05f, 0.6f );
+			float rows = RandomRange( r, 0.05f, 0.4f );
+			mesh = b3CreateWaveMesh( cells, cells, 10.0f / cells, amplitude, rows, RandomRange( r, 0.05f, 0.4f ) );
+		}
+		b3CreateMeshShape( ground, &groundShape, mesh, b3Vec3_one );
+		for ( int i = 0; i < 2; ++i )
+		{
+			groundDef.position = RandomVec3In( r, -2.0f, 2.0f );
+			groundDef.position.y += 2.0f;
+			groundDef.rotation = RandomRotation( r );
+			b3BodyId body = b3CreateBody( world, &groundDef );
+			SetMaterials( r, &groundShape );
+			AddMesh( body, r, &groundShape );
+		}
+	}
+	else
+	{
+		ground = AddGround( world, 20.0f );
+	}
 	b3ShapeDef def = b3DefaultShapeDef();
 	// Walls, so that they stay together.
 	for ( int i = 0; i < 4; ++i )
@@ -145,12 +221,21 @@ static void CreateWorld( b3WorldId world, Random* r )
 void CreateRandomWorld( b3WorldId world, Random* r )
 {
 	s_sensors = false;
+	s_meshes = false;
+	CreateWorld( world, r );
+}
+
+void CreateMeshWorld( b3WorldId world, Random* r )
+{
+	s_sensors = Chance( r, 1, 4 );
+	s_meshes = true;
 	CreateWorld( world, r );
 }
 
 void CreateSensorWorld( b3WorldId world, Random* r )
 {
 	s_sensors = true;
+	s_meshes = false;
 	CreateWorld( world, r );
 	// Some that stay where they are: a large one, and thin ones that the fast go through.
 	b3BodyDef bodyDef = b3DefaultBodyDef();

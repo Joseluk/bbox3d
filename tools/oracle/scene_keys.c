@@ -53,6 +53,7 @@ const Key g_shapeKeys[] = {
 	SHAPE( "rolling", 'f', 1, baseMaterial.rollingResistance ),
 	SHAPE( "tangent", 'f', 3, baseMaterial.tangentVelocity ),
 	SHAPE( "material", 'q', 1, baseMaterial.userMaterialId ),
+	SHAPE( "materials", 'm', 1, materials ),
 	SHAPE( "density", 'f', 1, density ),
 	SHAPE( "category", 'q', 1, filter.categoryBits ),
 	SHAPE( "mask", 'q', 1, filter.maskBits ),
@@ -72,10 +73,37 @@ static size_t SizeOf( char type )
 	return type == 'q' ? 8 : type == 'b' ? sizeof( bool ) : 4;
 }
 
+static void WriteMaterials( FILE* file, const char* name, const b3ShapeDef* def )
+{
+	if ( def->materialCount == 0 )
+	{
+		return;
+	}
+	fprintf( file, " %s %d", name, def->materialCount );
+	for ( int i = 0; i < def->materialCount; ++i )
+	{
+		const b3SurfaceMaterial* m = def->materials + i;
+		float f[6] = { m->friction,			 m->restitution,		m->rollingResistance,
+					   m->tangentVelocity.x, m->tangentVelocity.y, m->tangentVelocity.z };
+		for ( int j = 0; j < 6; ++j )
+		{
+			uint32_t bits;
+			memcpy( &bits, f + j, 4 );
+			fprintf( file, " %08" PRIx32, bits );
+		}
+		fprintf( file, " %" PRIu64, m->userMaterialId );
+	}
+}
+
 void WriteKeys( FILE* file, const Key* keys, const void* def, const void* defaults )
 {
 	for ( ; keys->name != NULL; ++keys )
 	{
+		if ( keys->type == 'm' )
+		{
+			WriteMaterials( file, keys->name, def );
+			continue;
+		}
 		const uint8_t* at = (const uint8_t*)def + keys->offset;
 		size_t size = SizeOf( keys->type );
 		if ( memcmp( at, (const uint8_t*)defaults + keys->offset, size * keys->count ) == 0 )

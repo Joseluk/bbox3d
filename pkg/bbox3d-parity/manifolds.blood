@@ -1,0 +1,55 @@
+/// All that is known of the contacts of meshes, as `tools/oracle/manifolds.c` writes it.
+namespace bbox3d_parity
+
+priv fn put_manifolds(mut w: Writer, world: bbox3d.World, shapes: [bbox3d.ShapeId], step: u64) {
+    for id in shapes {
+        if !world.is_shape_valid(id) { continue }
+        try {
+            if world.shape_geometry(id)? is .Mesh { .. } {
+                let contacts = world.shape_contacts(id)?
+                w.begin("mesh shape")
+                w.i32("shape", id.index1)
+                w.i32("contacts", contacts.len().to_i32())
+                w.end()
+                if contacts.len() <= 64 || step % 10 == 0 { for c in contacts { put_contact(mut w, world, c)? } }
+            }
+        } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a contact that is there cannot be read") }
+    }
+}
+
+priv fn put_contact(mut w: Writer, world: bbox3d.World, c: bbox3d.ContactInfo) fails { bbox3d.WorldError } {
+    let manifolds = world.contact_manifolds(c.id)?
+    w.begin("mesh contact")
+    w.i32("contact", c.id.index1)
+    w.u32("contact.generation", c.id.generation)
+    w.i32("shape a", c.shape_a.index1)
+    w.i32("shape b", c.shape_b.index1)
+    w.i32("manifolds", manifolds.len.to_i32())
+    w.end()
+    for m in manifolds {
+        w.begin("manifold")
+        w.i32("points", m.point_count)
+        put_vec3(mut w, "normal", m.normal)
+        w.f32("twist impulse", m.twist_impulse)
+        put_vec3(mut w, "friction impulse", m.friction_impulse)
+        put_vec3(mut w, "rolling impulse", m.rolling_impulse)
+        w.end()
+        for j in 0..m.point_count.to_u64() {
+            let p = m.points[j]
+            w.begin("manifold point")
+            put_vec3(mut w, "anchor a", p.anchor_a)
+            put_vec3(mut w, "anchor b", p.anchor_b)
+            w.f32("separation", p.separation)
+            w.f32("base separation", p.base_separation)
+            w.f32("normal impulse", p.normal_impulse)
+            w.f32("total normal impulse", p.total_normal_impulse)
+            w.f32("normal velocity", p.normal_velocity)
+            w.u32("feature", p.feature_id)
+            w.i32("triangle", p.triangle_index)
+            w.u32("triangle feature", triangle_feature(p.triangle_feature).to_u32())
+            w.u32("mesh flags", p.mesh_flags.to_u32())
+            w.bool("persisted", p.persisted)
+            w.end()
+        }
+    }
+}
