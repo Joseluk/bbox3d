@@ -28,6 +28,8 @@ jobs:
       - run: blood check
       - run: blood lint
       - run: blood test --release
+      - name: look for data races in the steps with threads
+        run: blood test --tsan --release -k threads -k "a world can go" -k "every part"
 
   compare:
     name: compare with Box3D
