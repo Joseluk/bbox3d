@@ -93,14 +93,17 @@ pub struct ContactSurface {
     pub tangent_velocity: Vec3 = Vec3 {},
 }
 
-/// For two hulls that do not touch, the face that parted them last, in a list that goes with `World.contacts`. As long as the ball around
-/// the other hull stays in front of it, they are known to be apart without looking at either.
-@align(32) @derive(Copy)
+/// For two hulls that do not touch, the face that parted them last, in a list that goes with `World.contacts`. As long as the box of the
+/// other hull, or the ball around that box's center, stays in front of it, they are known to be apart without looking at either.
+@align(16) @derive(Copy)
 pub struct ContactGap {
     /// Of the face, in the frame of its body.
     pub normal: Vec3 = Vec3 {},
-    /// How far along the normal, from the origin of its body, the center of the other hull has to be.
-    pub reach: f32 = 0.0,
-    /// The center of the other hull, in the frame of that one's body.
+    /// How far along the normal, from the origin of its body, the other hull has to stay.
+    pub offset: f32 = 0.0,
+    /// The box of the other hull in the frame of that one's body: its center, half of its size, and how far from the center the
+    /// hull goes at most.
     pub center: Vec3 = Vec3 {},
+    pub radius: f32 = 0.0,
+    pub extents: Vec3 = Vec3 {},
 }

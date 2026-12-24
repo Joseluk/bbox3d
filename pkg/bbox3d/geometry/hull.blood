@@ -22,7 +22,7 @@ pub struct Hull {
     pub volume: f32 = 0.0
     /// The radius of the largest ball around the center that fits in.
     pub inner_radius: f32 = 0.0
-    /// How far its farthest point is from the center.
+    /// How far its farthest point is from the center of its box.
     pub outer_radius: f32 = 0.0
     /// The center of mass.
     pub center: Vec3 = Vec3 {}

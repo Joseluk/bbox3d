@@ -106,7 +106,7 @@ priv fn digest(w: World) -> u32 {
         h = hash_word(hash_word(hash_word(h, c.flags), s.manifold_start.to_u32()), s.manifold_count.to_u32())
         h = hash_vec(hash_word(hash_word(hash_word(h, s.friction.to_bits()), s.restitution.to_bits()), s.rolling_resistance.to_bits()), s.tangent_velocity)
         h = hash_vec(hash_quat(hash_quat(h, c.cached_rotation_a), c.cached_rotation_b), c.cached_position)
-        h = hash_vec(hash_word(hash_vec(h, w.contact_gaps[i].normal), w.contact_gaps[i].reach.to_bits()), w.contact_gaps[i].center)
+        h = hash_vec(hash_word(hash_vec(h, w.contact_gaps[i].normal), w.contact_gaps[i].offset.to_bits()), w.contact_gaps[i].center)
         for m in w.manifolds.run(s.manifold_start, s.manifold_count) { h = hash_manifold(h, m) }
     }
     for e in w.body_events { h = hash_word(hash_quat(h, e.transform.q), e.body.index1.to_u32()) }

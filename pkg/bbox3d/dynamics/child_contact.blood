@@ -194,11 +194,12 @@ priv fn remember_child_gap(w: ShapeViews, contact: Contact, c: ContactSim, mut g
 
     let on_a = cache.kind == .FaceA
     let plane = if on_a { a.planes[cache.index_a.to_u64()].transform(child.transform) } else { b.planes[cache.index_b.to_u64()] }
-    let center = if on_a { b.center } else { child.transform.point(a.center) }
+    let box = if on_a { b.aabb } else { a.aabb.transform(child.transform) }
+    let (center, extents) = (box.center(), box.extents())
     let radius = if on_a { b.outer_radius } else { a.outer_radius }
     // As there, and also for what bringing the child to the compound can do.
-    let sizes = abs_f32(plane.offset) + center.abs().dot(Vec3.ONE) + 10.0 * (radius + child.transform.p.abs().dot(Vec3.ONE) + a.outer_radius + a.center.abs().dot(Vec3.ONE))
-    let reach = plane.offset + radius + SPECULATIVE_DISTANCE + LINEAR_SLOP + 2.0 * GAP_ROUNDING * sizes
-    gap = ContactGap { normal: plane.normal, reach: reach, center: center }
+    let sizes = abs_f32(plane.offset) + center.abs().add(extents).dot(Vec3.ONE) + 10.0 * (radius + child.transform.p.abs().dot(Vec3.ONE) + a.outer_radius + a.center.abs().dot(Vec3.ONE))
+    let slack = LINEAR_SLOP + 2.0 * GAP_ROUNDING * sizes
+    gap = ContactGap { normal: plane.normal, offset: plane.offset + SPECULATIVE_DISTANCE + slack, center: center, radius: radius, extents: extents }
     if on_a { SIM_GAP_A } else { SIM_GAP_B }
 }

@@ -125,11 +125,12 @@ priv fn remember_gap(w: ShapeViews, contact: Contact, c: ContactSim, mut gap: Co
         let on_a = cache.kind == .FaceA
         let (hull, other) = if on_a { (a.to_u64(), b.to_u64()) } else { (b.to_u64(), a.to_u64()) }
         let plane = w.solids.hulls.items[hull].planes[(if on_a { cache.index_a } else { cache.index_b }).to_u64()]
-        let center = w.solids.hulls.items[other].center
+        let center = w.solids.hulls.items[other].aabb.center()
+        let extents = w.solids.hulls.items[other].aabb.extents()
+        let radius = w.solids.hulls.items[other].outer_radius
         // Much more than what rounding can do, so that the exact test would say the same.
-        let slack = LINEAR_SLOP + GAP_ROUNDING * (abs_f32(plane.offset) + center.abs().dot(Vec3.ONE) + 10.0 * w.solids.hulls.items[other].outer_radius)
-        let reach = plane.offset + w.solids.hulls.items[other].outer_radius + SPECULATIVE_DISTANCE + slack
-        gap = ContactGap { normal: plane.normal, reach: reach, center: center }
+        let slack = LINEAR_SLOP + GAP_ROUNDING * (abs_f32(plane.offset) + center.abs().add(extents).dot(Vec3.ONE) + radius)
+        gap = ContactGap { normal: plane.normal, offset: plane.offset + SPECULATIVE_DISTANCE + slack, center: center, radius: radius, extents: extents }
         return if on_a { SIM_GAP_A } else { SIM_GAP_B }
     }
     if c.flags & SIM_COMPOUND != 0 { remember_child_gap(w, contact, c, mut gap) } else { 0 }

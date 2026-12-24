@@ -138,7 +138,8 @@ priv fn group_edges(mut h: Hull) {
 
 priv fn set_outer_radius(mut h: Hull) {
     h.outer_radius = 0.0
-    for p in h.points { h.outer_radius = max_f32(h.outer_radius, p.distance(h.center)) }
+    let center = h.aabb.center()
+    for p in h.points { h.outer_radius = max_f32(h.outer_radius, p.distance(center)) }
 }
 
 /// Works out the directions of the edges and the sides of the faces, to clip one face by another.
