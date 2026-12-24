@@ -95,7 +95,7 @@ priv fn inertia_row(m: Matrix3) -> simd<f32, 8> {
 
 /// Fills `c` from the contacts `ids`, which have one manifold each. A lane of `NONE` does nothing.
 /// Says whether any of them can bounce.
-pub fn prepare_wide_contact(mut c: WideContact, ids: [i32; 8], mut contacts: [Contact], mut manifolds: [Manifold], sims: [BodySim],
+pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_start: WarmStart, ids: [i32; 8], mut contacts: [Contact], mut manifolds: [Manifold], sims: [BodySim],
     static_sims: [BodySim], states: [BodyState], warm_start_scale: f32) -> bool {
     let zero = splat_x8(0.0)
     let one = splat_x8(1.0)
@@ -199,17 +199,20 @@ pub fn prepare_wide_contact(mut c: WideContact, ids: [i32; 8], mut contacts: [Co
     let i_ab = i_a.add(i_b)
     let rolling_resistance = std.simd.f32x8.from_array(rolling)
     let restitution_x8 = std.simd.f32x8.from_array(restitution)
-    c.base.index_a = index_a
-    c.base.index_b = index_b
-    c.base.contacts = ids
-    c.base.inv_mass_a = m_a
-    c.base.inv_mass_b = m_b
-    c.base.inv_inertia_a = i_a
-    c.base.inv_inertia_b = i_b
-    c.base.friction = std.simd.f32x8.from_array(friction)
-    c.base.rolling_resistance = rolling_resistance
-    c.base.restitution = restitution_x8
-    c.base.rolling_mass = if all_zero_x8(rolling_resistance) { SymMatrix3x8.zero() } else { i_ab.invert() }
+    c.index_a = index_a
+    c.index_b = index_b
+    rest.contacts = ids
+    rest.manifolds = starts
+    rest.hit_lanes = hit_lanes
+    c.inv_mass_a = m_a
+    c.inv_mass_b = m_b
+    c.inv_inertia_a = i_a
+    c.inv_inertia_b = i_b
+    c.friction = std.simd.f32x8.from_array(friction)
+    c.rolls = !all_zero_x8(rolling_resistance)
+    rest.rolling_resistance = rolling_resistance
+    rest.restitution = restitution_x8
+    rest.rolling_mass = if c.rolls { i_ab.invert() } else { SymMatrix3x8.zero() }
 
     // The manifold.
     let h = transpose_x8(heads)
@@ -219,21 +222,21 @@ pub fn prepare_wide_contact(mut c: WideContact, ids: [i32; 8], mut contacts: [Co
     let tangent1 = perp_x8(normal)
     let tangent2 = tangent1.cross(normal)
     let surface_velocity = gather_vec3(surface)
-    c.manifold.point_count = point_count
-    c.manifold.rolling_mask = rolling_mask
-    c.manifold.normal = normal
-    c.manifold.tangent1 = tangent1
-    c.manifold.tangent2 = tangent2
-    c.manifold.tangent_velocity1 = surface_velocity.dot(tangent1)
-    c.manifold.tangent_velocity2 = surface_velocity.dot(tangent2)
-    c.manifold.twist_impulse = warm * h[3]
-    c.manifold.rolling_impulse = Vec3x8 {
+    c.point_count = point_count
+    rest.rolling_mask = rolling_mask
+    c.normal = normal
+    c.tangent1 = tangent1
+    c.tangent2 = tangent2
+    c.tangent_velocity1 = surface_velocity.dot(tangent1)
+    c.tangent_velocity2 = surface_velocity.dot(tangent2)
+    c.twist_impulse = warm * h[3]
+    rest.rolling_impulse = Vec3x8 {
         x: keep_x8(warm * h[7], rolling_mask),
         y: keep_x8(warm * std.simd.f32x8.from_array(rolling_y), rolling_mask),
         z: keep_x8(warm * std.simd.f32x8.from_array(rolling_z), rolling_mask),
     }
-    c.manifold.friction_impulse_x = warm * friction_impulse.dot(tangent1)
-    c.manifold.friction_impulse_y = warm * friction_impulse.dot(tangent2)
+    c.friction_impulse_x = warm * friction_impulse.dot(tangent1)
+    c.friction_impulse_y = warm * friction_impulse.dot(tangent2)
 
     let turned_a: [Vec3x8; 3] = [Vec3x8.zero(); 3]
     let turned_b: [Vec3x8; 3] = [Vec3x8.zero(); 3]
@@ -298,7 +301,7 @@ pub fn prepare_wide_contact(mut c: WideContact, ids: [i32; 8], mut contacts: [Co
         let rn_a = r_a.cross(normal)
         let rn_b = r_b.cross(normal)
         let k_normal = m_a + m_b + rn_a.dot(i_a.mul_vec(rn_a)) + rn_b.dot(i_b.mul_vec(rn_b))
-        c.manifold.points[j] = WidePoint {
+        c.points[j] = WidePoint {
             anchor_a: r_a,
             anchor_b: r_b,
             base_separation: lifted - r_b.sub(r_a).dot(normal),
@@ -306,22 +309,22 @@ pub fn prepare_wide_contact(mut c: WideContact, ids: [i32; 8], mut contacts: [Co
             total_normal_impulse: zero,
             normal_mass: keep_x8(one / k_normal, (k_normal > zero) & point_mask),
             lever_arm: zero,
-            relative_velocity: zero,
-            restitution_impulse: zero,
         }
+        rest.relative_velocity[j] = zero
+        rest.restitution_impulse[j] = zero
     }
 
     let friction_valid = total_weight > zero
     let inv_weight = keep_x8(one / total_weight, friction_valid)
     center_a = center_a.scale(inv_weight)
     center_b = center_b.scale(inv_weight)
-    c.manifold.center_a = center_a
-    c.manifold.center_b = center_b
+    c.center_a = center_a
+    c.center_b = center_b
     for j in 0..point_count.to_u64() {
         let present: [i32; 8] = [0; 8]
         for lane in 0..8u64 { if j < point_counts[lane].to_u64() { present[lane] = 1 } }
-        let d = c.manifold.points[j].anchor_a.sub(center_a)
-        c.manifold.points[j].lever_arm = keep_x8(std.simd.f32x8.sqrt(d.dot(d)), mask_of(present))
+        let d = c.points[j].anchor_a.sub(center_a)
+        c.points[j].lever_arm = keep_x8(std.simd.f32x8.sqrt(d.dot(d)), mask_of(present))
     }
 
     let rt_a1 = center_a.cross(tangent1)
@@ -335,10 +338,14 @@ pub fn prepare_wide_contact(mut c: WideContact, ids: [i32; 8], mut contacts: [Co
     let kxy = rt_a1.dot(i_rt_a2) + rt_b1.dot(i_rt_b2)
     let det = kxx * kyy - kxy * kxy
     let inv_det = keep_x8(one / det, (std.simd.f32x8.abs(det) > splat_x8(MIN_DETERMINANT)) & friction_valid)
-    c.manifold.tangent_mass = SymMatrix2x8 { cxx: inv_det * kyy, cxy: -(inv_det * kxy), cyy: inv_det * kxx }
+    c.tangent_mass = SymMatrix2x8 { cxx: inv_det * kyy, cxy: -(inv_det * kxy), cyy: inv_det * kxx }
 
     let k_twist = normal.dot(i_ab.mul_vec(normal))
-    c.manifold.twist_mass = keep_x8(one / k_twist, k_twist > zero)
+    c.twist_mass = keep_x8(one / k_twist, k_twist > zero)
+
+    warm_start.index_a = index_a
+    warm_start.index_b = index_b
+    prepare_warm_start(mut warm_start, c, rest)
 
     // The velocity before the step is only read if somebody needs it.
     let have_restitution = (restitution_x8 > zero).any()
@@ -346,10 +353,10 @@ pub fn prepare_wide_contact(mut c: WideContact, ids: [i32; 8], mut contacts: [Co
         let body_a = gather_bodies(states, index_a)
         let body_b = gather_bodies(states, index_b)
         for j in 0..point_count.to_u64() {
-            let vr_a = body_a.v.add(body_a.w.cross(c.manifold.points[j].anchor_a))
-            let vr_b = body_b.v.add(body_b.w.cross(c.manifold.points[j].anchor_b))
+            let vr_a = body_a.v.add(body_a.w.cross(c.points[j].anchor_a))
+            let vr_b = body_b.v.add(body_b.w.cross(c.points[j].anchor_b))
             let vn = normal.dot(vr_b.sub(vr_a))
-            c.manifold.points[j].relative_velocity = vn
+            rest.relative_velocity[j] = vn
             for lane in 0..8u64 {
                 if (hit_lanes >> lane.to_u32()) & 1 != 0 && j < point_counts[lane].to_u64() {
                     manifolds[starts[lane].to_u64()].points[j].normal_velocity = vn.lane(lane)

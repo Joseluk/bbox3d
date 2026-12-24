@@ -33,13 +33,20 @@ pub struct WidePoint {
     pub normal_mass: simd<f32, 8>,
     /// From the friction center, for friction against turning.
     pub lever_arm: simd<f32, 8>,
-    /// Along the normal, before the step.
-    pub relative_velocity: simd<f32, 8>,
-    pub restitution_impulse: simd<f32, 8>,
 }
 
+/// Eight contacts of convex shapes, which have one manifold each. Every sub-step reads all of them, so what not every sub-step
+/// needs of every contact is apart, in `WideRest`.
 @derive(Copy)
-pub struct WideManifold {
+pub struct WideContact {
+    /// One more than the place of each body in the awake set. 0 for a static body, and for a lane without a contact.
+    pub index_a: [u32; 8],
+    pub index_b: [u32; 8],
+    pub inv_mass_a: simd<f32, 8>,
+    pub inv_mass_b: simd<f32, 8>,
+    pub inv_inertia_a: SymMatrix3x8,
+    pub inv_inertia_b: SymMatrix3x8,
+    pub friction: simd<f32, 8>,
     pub normal: Vec3x8,
     pub tangent1: Vec3x8,
     pub tangent2: Vec3x8,
@@ -51,37 +58,70 @@ pub struct WideManifold {
     pub tangent_mass: SymMatrix2x8,
     pub friction_impulse_x: simd<f32, 8>,
     pub friction_impulse_y: simd<f32, 8>,
-    pub rolling_impulse: Vec3x8,
-    /// Set where there is rolling resistance and a contact.
-    pub rolling_mask: simd<bool, 8>,
     pub tangent_velocity1: simd<f32, 8>,
     pub tangent_velocity2: simd<f32, 8>,
+    /// Whether any lane has rolling resistance.
+    pub rolls: bool,
     /// The most points of any lane. The others have a mass of zero there.
     pub point_count: i32,
     pub points: [WidePoint; 4],
 }
 
-/// One contact in each lane.
+/// What goes with a `WideContact` for contacts that roll or bounce, and to store the impulses.
 @derive(Copy)
-pub struct WideBase {
-    /// One more than the place of each body in the awake set. 0 for a static body, and for a lane without a contact.
-    pub index_a: [u32; 8],
-    pub index_b: [u32; 8],
-    /// The id of each contact, or `NONE`.
+pub struct WideRest {
+    /// The id of each contact, or `NONE`, and the place of its manifold.
     pub contacts: [i32; 8],
-    pub inv_mass_a: simd<f32, 8>,
-    pub inv_mass_b: simd<f32, 8>,
-    pub inv_inertia_a: SymMatrix3x8,
-    pub inv_inertia_b: SymMatrix3x8,
-    pub rolling_mass: SymMatrix3x8,
-    pub friction: simd<f32, 8>,
+    pub manifolds: [i32; 8],
+    /// A bit for each lane that wants hit events.
+    pub hit_lanes: u32,
     pub rolling_resistance: simd<f32, 8>,
+    pub rolling_mass: SymMatrix3x8,
+    pub rolling_impulse: Vec3x8,
+    /// Set where there is rolling resistance and a contact.
+    pub rolling_mask: simd<bool, 8>,
     pub restitution: simd<f32, 8>,
+    /// Of each point, along the normal, before the step.
+    pub relative_velocity: [simd<f32, 8>; 4],
+    pub restitution_impulse: [simd<f32, 8>; 4],
 }
 
-/// Eight contacts of convex shapes, which have one manifold each.
+/// What the impulses of a `WideContact` add to the velocities of its bodies when a sub-step begins, laid out as
+/// `BodyState.velocity`. They do not depend on the velocities, so whoever changes the impulses last leaves this ready.
 @derive(Copy)
-pub struct WideContact { pub base: WideBase, pub manifold: WideManifold }
+pub struct WarmStart {
+    /// As in `WideContact`.
+    pub index_a: [u32; 8],
+    pub index_b: [u32; 8],
+    pub add_a: [simd<f32, 8>; 8],
+    pub add_b: [simd<f32, 8>; 8],
+}
+
+pub fn WideContact.empty() -> WideContact {
+    let zero = splat_x8(0.0)
+    let v = Vec3x8.zero()
+    let m = SymMatrix3x8.zero()
+    let point = WidePoint { anchor_a: v, anchor_b: v, base_separation: zero, normal_impulse: zero, total_normal_impulse: zero, normal_mass: zero, lever_arm: zero }
+    WideContact {
+        index_a: [0; 8], index_b: [0; 8], inv_mass_a: zero, inv_mass_b: zero, inv_inertia_a: m, inv_inertia_b: m, friction: zero,
+        normal: v, tangent1: v, tangent2: v, center_a: v, center_b: v, twist_mass: zero, twist_impulse: zero,
+        tangent_mass: SymMatrix2x8 { cxx: zero, cxy: zero, cyy: zero }, friction_impulse_x: zero, friction_impulse_y: zero,
+        tangent_velocity1: zero, tangent_velocity2: zero, rolls: false, point_count: 0, points: [point; 4],
+    }
+}
+
+pub fn WideRest.empty() -> WideRest {
+    let zero = splat_x8(0.0)
+    WideRest {
+        contacts: [NONE; 8], manifolds: [NONE; 8], hit_lanes: 0, rolling_resistance: zero, rolling_mass: SymMatrix3x8.zero(),
+        rolling_impulse: Vec3x8.zero(), rolling_mask: std.simd.boolx8.splat(false), restitution: zero,
+        relative_velocity: [zero; 4], restitution_impulse: [zero; 4],
+    }
+}
+
+pub fn WarmStart.empty() -> WarmStart {
+    WarmStart { index_a: [0; 8], index_b: [0; 8], add_a: [splat_x8(0.0); 8], add_b: [splat_x8(0.0); 8] }
+}
 
 @inline(always)
 pub fn splat_x8(s: f32) -> simd<f32, 8> { std.simd.f32x8.splat(s) }
