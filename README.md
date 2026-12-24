@@ -28,7 +28,7 @@ It is pure Blood, with no FFI, no capabilities and no dependencies, so any proje
 
 What is here gives Box3D's bits, and its API may still change:
 
-- **Shapes:** spheres, capsules, convex hulls and triangle meshes, which can be scaled and have a material for each triangle.
+- **Shapes:** spheres, capsules, convex hulls, triangle meshes, height fields for terrain, and compounds of many shapes baked into one, with materials for each of their parts.
 - **Worlds:** falling, stacking, sliding, rolling, bouncing and sleep, on one thread, with continuous collision for what is fast.
 - **Joints:** all thirteen kinds of Box3D: hinges, balls, sliders, welds, springs, motors, wheels, tires and the rest, with limits, motors and events.
 - **Forces:** impulses, torques, wind, water and explosions.
@@ -36,12 +36,12 @@ What is here gives Box3D's bits, and its API may still change:
 - **Sensors and characters:** shapes that only tell what is in them, and movers that slide along what they meet.
 - **Drawing:** a trait that a program implements to see its world.
 
-Height fields, compounds, snapshots, recording and threads are being written.
+Snapshots, recording and threads are being written: they are what is left of Box3D.
 
 ## The same as Box3D
 
 `tools/parity.sh` gives both engines the same inputs and scenes and compares every bit that comes out: positions, rotations,
-velocities, contacts, islands, sleep and the order of events, after each step. More than 1.9 billion values are the same,
+velocities, contacts, islands, sleep and the order of events, after each step. More than 2.2 billion values are the same,
 on Windows and on Linux. CI runs it for every change.
 
 ## Performance

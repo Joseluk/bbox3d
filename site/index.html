@@ -63,7 +63,7 @@
     <p>the state is the same as Box3D's, bit for bit, after every step.</p>
   </div>
   <dl class="status">
-    <div><dt>compared</dt><dd><b>1,946 million values, 0 different,</b> on Windows and on Linux</dd></div>
+    <div><dt>compared</dt><dd><b>2,222 million values, 0 different,</b> on Windows and on Linux</dd></div>
     <div><dt>two programs</dt><dd>one in C calls Box3D, one in Blood calls bbox3d. both make the same inputs from a seed, and play the same scenes.</dd></div>
     <div><dt>the bits</dt><dd>both write their results as bits. a script compares them.</dd></div>
     <div><dt>no tolerance</dt><dd>one bit that differs is a bug. nothing is rounded.</dd></div>
@@ -77,11 +77,11 @@
     <p>bbox3d is new. its API may still change.</p>
   </div>
   <dl class="status">
-    <div><dt>first stage</dt><dd><b>done.</b> shapes, triangle meshes, contacts, stacking, sleep, forces, queries and events</dd></div>
+    <div><dt>first stage</dt><dd><b>done.</b> shapes, triangle meshes, terrain, compounds, contacts, stacking, sleep, forces, queries and events</dd></div>
     <div><dt>joints</dt><dd><b>done.</b> all thirteen kinds, with sensors and characters too</dd></div>
     <div><dt>same bits</dt><dd><b>done.</b> CI compares them for every change</dd></div>
     <div><dt>speed</dt><dd><b>next.</b> beside those of Box3D, with the next version</dd></div>
-    <div><dt>after that</dt><dd>height fields, compounds, snapshots, recording and threads</dd></div>
+    <div><dt>after that</dt><dd>snapshots, recording and threads, which are what is left of Box3D</dd></div>
   </dl>
 </section>
 
