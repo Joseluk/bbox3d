@@ -17,22 +17,22 @@ priv struct Candidate { a: i32 = 0, b: i32 = 0 }
 pub struct PairBuffers {
     /// The new pairs, to be sorted: the order of contacts, and of what the user is asked, does not depend on how the trees are made.
     priv keys: Vec<u64> = []
-    /// What is still to be looked at, and before it what was.
+    /// What is still to be looked at.
     priv meetings: Vec<Meeting> = []
     /// Most of them have a contact already, which is looked up for many after each other.
     priv candidates: Vec<Candidate> = []
 }
 
-/// How many candidates are gathered before they are looked up.
-priv const CANDIDATES: u64 = 256
+/// How many meetings are gone through together.
+priv const BLOCK: u64 = 64
 
 pub fn update_pairs<H: StepHooks>(mut w: World, mut hooks: H) {
     if !w.broad_phase.trees[0].has_moved() && !w.broad_phase.trees[1].needs_rebuild() && !w.broad_phase.trees[2].needs_rebuild() { return }
     let found = PairBuffers {}
     std.mem.swap(mut found, mut w.step.pairs)
     found.keys.clear()
-    grow_to(mut found.candidates, CANDIDATES, Candidate {})
-    grow_to(mut found.meetings, 2 * SIBLINGS, Meeting {})
+    grow_to(mut found.candidates, 4 * BLOCK, Candidate {})
+    grow_to(mut found.meetings, BLOCK, Meeting {})
     for other in 0..2u64 { collide_trees(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[other].nodes) }
     collide_with_itself(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[2].node_end().to_u64())
     w.broad_phase.trees[0].clear_moved()
@@ -57,15 +57,12 @@ priv fn collide_with_itself(w: World, mut found: PairBuffers, nodes: [TreeNode],
         found.meetings[count] = Meeting { a: 2 * pair.to_u32() + 1, b: 2 * pair.to_u32() + 2 }
         count = count + (if hit { 1u64 } else { 0 }) * (if moved { 1 } else { 0 })
         pair = pair + 2
-        if count == SIBLINGS || pair >= end {
+        if count == BLOCK || pair >= end {
             collide_nodes(w, mut found, nodes, nodes, count)
             count = 0
         }
     }
 }
-
-/// How many nodes that are together are gathered before what is inside is looked at.
-priv const SIBLINGS: u64 = 32
 
 /// Finds the pairs of a shape in one tree with a shape in another.
 priv fn collide_trees(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode]) {
@@ -73,34 +70,33 @@ priv fn collide_trees(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nod
     collide_nodes(w, mut found, nodes_a, nodes_b, 1)
 }
 
-/// Goes through the first meetings, and all that is inside.
+/// Goes through the first meetings, and all that is inside: always the last block of them, so that the list stays short however many shapes
+/// are in one place.
 priv fn collide_nodes(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64) {
-    let next: u64 = 0
     let count = start
-    while next < count {
-        let (left, end, candidates) = meet_nodes(mut found.meetings, mut found.candidates, nodes_a, nodes_b, next, count)
-        next = left
-        count = end
+    while count > 0 {
+        let taken = std.num.min(count, BLOCK)
+        count = count - taken
+        let block: [Meeting; 64] = [Meeting {}; 64]
+        for i in 0..taken { block[i] = found.meetings[count + i] }
+        grow_to(mut found.meetings, count + 4 * BLOCK, Meeting {})
+        let (inside, candidates) = meet_nodes(mut found.meetings[count..count + 4 * BLOCK], mut found.candidates, nodes_a, nodes_b, block[0..taken])
+        count = count + inside
         look_up_candidates(w, mut found, candidates)
-        if count + 4 > found.meetings.len() { grow_to(mut found.meetings, count + 4, Meeting {}) }
     }
 }
 
-/// Goes through the meetings from `start` on, until there are no more or one of the lists has no room. Returns which is the next one, how
-/// many there are, and how many candidates it found.
+/// Goes through a block of meetings. Writes those inside and the candidates it finds, and returns how many of both there are.
 ///
 /// Whether nodes overlap, and whether they are leaves, are guesses that the processor gets wrong half of the time, so nothing here branches
-/// on them: what may be found is written, and counted only if it is. And it takes them in the order in which they are written, so that none
-/// has to wait for what the one before finds.
+/// on them: what may be found is written, and counted only if it is. And no meeting is one that the block itself finds, so that none has to
+/// wait for another.
 priv fn meet_nodes(
-    mut meetings: [Meeting], mut candidates: [Candidate], nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64, end: u64,
-) -> (u64, u64, u64) {
-    let next = start
-    let count = end
+    mut meetings: [Meeting], mut candidates: [Candidate], nodes_a: [TreeNode], nodes_b: [TreeNode], block: [Meeting],
+) -> (u64, u64) {
+    let count: u64 = 0
     let found: u64 = 0
-    while next < count && count + 4 <= meetings.len() && found + 4 <= candidates.len() {
-        let meeting = meetings[next]
-        next = next + 1
+    for meeting in block {
         let at_a = ((meeting.a >> 2) << 1).to_u64()
         let at_b = ((meeting.b >> 2) << 1).to_u64()
         let a: [TreeNode] = nodes_a[at_a..at_a + 2]
@@ -123,7 +119,7 @@ priv fn meet_nodes(
             }
         }
     }
-    (next, count, found)
+    (count, found)
 }
 
 /// The three lower bits are set if two boxes overlap.

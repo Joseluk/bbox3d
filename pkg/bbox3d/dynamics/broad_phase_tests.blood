@@ -228,3 +228,14 @@ test "the user is asked once about each new pair, in the order of the shapes" {
     }
     assert count > 1000
 }
+
+test "shapes that are filtered from each other can all be in one place" {
+    let w = World.new(WorldDef { gravity: Vec3.ZERO })?
+    for _ in 0..500 {
+        let id = w.create_body(BodyDef { body_type: .Dynamic })?
+        let _ = w.create_sphere(id, ShapeDef { filter: Filter { category_bits: 1, mask_bits: 2 } }, Sphere { radius: 0.5 })?
+    }
+    w.step(1.0 / 60.0, 4)?
+    // Each two of them meet in the tree, but what is still to be looked at never becomes a list of all pairs.
+    assert w.contacts.is_empty() && w.step.pairs.meetings.len() < 10000
+}
