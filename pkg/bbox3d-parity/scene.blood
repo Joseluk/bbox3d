@@ -16,7 +16,7 @@ priv fn play(scene_path: str, path: str, threads: u64) -> u8 needs { std.sys.Fs,
     let failed: u8 = 0
     try {
         let p = bbox3d_scene.Player.new(scene)?
-        if threads > 1 { try { p.world.set_work_sizes(bbox3d.WorkSizes.LEAST)? } catch { _ => return 2 } }
+        if threads > 1 { p.cut_work_finely()? }
         w.input(0)
         let step: u64 = 0
         while if threads == 1 { p.step(scene)? } else { p.step_threads(scene, threads)? } {

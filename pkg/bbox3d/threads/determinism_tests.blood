@@ -1,0 +1,96 @@
+/// The two mixes of `test_determinism.c` of Box3D: small worlds where contacts of one, two and four points, that roll and that do not, share
+/// their lanes, so that a zero of the wrong sign shows. The other tests of that file are scenes of `tools/oracle`: `ragdolls`, `wave-pile`,
+/// `query-spawn` and `mesh-drops`.
+namespace bbox3d
+
+@overflow(wrap)
+priv fn next_seed(seed: u32) -> u32 { seed * 1664525 + 1013904223 }
+
+/// Balls, capsules and boxes in a grid, just above a floor and turning.
+priv fn rolling_mix() -> World fails { WorldError } {
+    let w = World.new(WorldDef {})?
+    let ground = w.create_body(BodyDef {})?
+    let _ = w.create_hull(ground, ShapeDef {}, Hull.from_box(40.0, 1.0, 40.0))?
+    let seed: u32 = 271828
+    for i in 0..64i32 {
+        let sign: f32 = if i % 2 == 1 { -1.0 } else { 1.0 }
+        let id = w.create_body(BodyDef { body_type: .Dynamic, position: Pos.new(2.0 * (i % 8).to_f32() - 7.0, 1.45, 2.0 * (i / 8).to_f32() - 7.0) })?
+        seed = next_seed(seed)
+        let def = ShapeDef { density: 1.0, material: SurfaceMaterial { rolling_resistance: if seed >> 28 < 5 { 0.2 } else { 0.0 } } }
+        match i % 3 {
+            0 => { let _ = w.create_sphere(id, def, Sphere { radius: 0.4 })? }
+            1 => { let _ = w.create_capsule(id, def, Capsule { center1: Vec3.new(-0.3, 0.0, 0.0), center2: Vec3.new(0.3, 0.0, 0.0), radius: 0.25 })? }
+            _ => { let _ = w.create_hull(id, def, Hull.from_cube(0.4))? }
+        }
+        w.set_linear_velocity(id, Vec3.new(-0.0, -0.5, sign * 0.5))?
+        w.set_angular_velocity(id, Vec3.new(sign * 3.0, -0.0, -2.0 * sign))?
+    }
+    w
+}
+
+/// Large and small ones on a fine mesh of waves, so that each has another number of manifolds.
+priv fn mesh_mix() -> World fails { WorldError } {
+    let w = World.new(WorldDef {})?
+    let ground = w.create_body(BodyDef { position: Pos.new(-10.0, 0.0, -10.0) })?
+    let _ = w.create_mesh(ground, ShapeDef {}, made(Mesh.from_wave(40, 40, 0.5, 0.3, 0.2, 0.3)), Vec3.ONE)?
+    let seed: u32 = 314159
+    for i in 0..64i32 {
+        let id = w.create_body(BodyDef { body_type: .Dynamic, position: Pos.new(2.2 * (i % 8).to_f32() - 7.7, 1.2, 2.2 * (i / 8).to_f32() - 7.7) })?
+        seed = next_seed(seed)
+        let def = ShapeDef { density: 1.0, material: SurfaceMaterial { rolling_resistance: if seed >> 28 < 5 { 0.2 } else { 0.0 } } }
+        match (seed >> 24) & 3 {
+            0 => { let _ = w.create_hull(id, def, Hull.from_box(0.9, 0.3, 0.9))? }
+            1 => { let _ = w.create_hull(id, def, Hull.from_cube(0.2))? }
+            2 => { let _ = w.create_sphere(id, def, Sphere { radius: 0.3 })? }
+            _ => { let _ = w.create_capsule(id, def, Capsule { center1: Vec3.new(-0.5, 0.0, 0.0), center2: Vec3.new(0.5, 0.0, 0.0), radius: 0.2 })? }
+        }
+        w.set_linear_velocity(id, Vec3.new(-0.0, -0.5, -0.0))?
+        w.set_angular_velocity(id, Vec3.new(-0.0, if i % 2 == 1 { -0.5 } else { 0.5 }, -0.0))?
+    }
+    w
+}
+
+/// Steps three worlds that begin alike side by side, one of them with one thread.
+priv fn assert_alike(mut one: World, mut some: World, mut many: World, threads: u64, steps: i32) needs { std.tasks.Tasks } fails { WorldError } {
+    some.set_work_sizes(WorkSizes.LEAST)?
+    many.set_work_sizes(WorkSizes { step: 0 })?
+    for _ in 0..steps {
+        one.step(DT, 4)?
+        some.step_threads(threads, DT, 4)?
+        many.step_threads(threads, DT, 4)?
+        let wanted = digest(one)
+        assert digest(some) == wanted && digest(many) == wanted
+    }
+    assert one.counters().contact_count > 20
+}
+
+test "a mix of rolling shapes comes out alike with 1 to 8 threads" {
+    provide { std.tasks.PoolTasks } {
+        for threads in [1u64, 2, 3, 4, 5, 8] { assert_alike(mut rolling_mix()?, mut rolling_mix()?, mut rolling_mix()?, threads, 120)? }
+    }
+}
+
+test "a mix on a mesh comes out alike with 1 to 8 threads" {
+    provide { std.tasks.PoolTasks } {
+        for threads in [1u64, 2, 3, 4, 5, 8] { assert_alike(mut mesh_mix()?, mut mesh_mix()?, mut mesh_mix()?, threads, 180)? }
+    }
+}
+
+// The lists of the world are kept, as with one thread. The lists of threads and of locks are made in each step, and are as few for any world.
+test "a step with threads asks for memory only a few times, however long it goes on" {
+    provide { std.tasks.PoolTasks } {
+        let (w, ids) = basin()?
+        w.set_work_sizes(WorkSizes.LEAST)?
+        for _ in 0..4 { shake_with(mut w, ids, 100)? }
+        let before = std.perf.heap_allocs()
+        for _ in 0..4 { shake_with(mut w, ids, 100)? }
+        assert (std.perf.heap_allocs() - before) / 400 <= 20
+        assert w.memory_use().step > 0
+    }
+}
+
+/// As `shake`, with four threads.
+priv fn shake_with(mut w: World, ids: [BodyId], n: i32) needs { std.tasks.Tasks } fails { WorldError } {
+    for i in 0..ids.len() { w.set_linear_velocity(ids[i], Vec3.new((i % 3).to_f32() - 1.0, if i % 20 == 0 { 40.0 } else { 6.0 + (i % 5).to_f32() }, (i % 4).to_f32() - 1.5))? }
+    for _ in 0..n { w.step_threads(4, DT, 4)? }
+}

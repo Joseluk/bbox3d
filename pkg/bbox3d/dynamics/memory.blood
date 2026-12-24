@@ -74,15 +74,15 @@ pub fn Compound.byte_count(c: Compound) -> u64 {
 }
 
 /// Without itself.
-priv fn SurfaceScratch.byte_count(s: SurfaceScratch) -> u64 {
+pub fn SurfaceScratch.byte_count(s: SurfaceScratch) -> u64 {
     bytes_of(s.found) + bytes_of(s.survivors) + bytes_of(s.points) + bytes_of(s.manifolds) + bytes_of(s.clusters) + bytes_of(s.cluster_points) + bytes_of(s.flat)
 }
 
-priv fn RunBuffers.byte_count(r: RunBuffers) -> u64 {
+pub fn RunBuffers.byte_count(r: RunBuffers) -> u64 {
     bytes_of(r.wide) + bytes_of(r.rest) + bytes_of(r.warm) + bytes_of(r.runs) + bytes_of(r.ids) + bytes_of(r.places)
 }
 
-priv fn PatchPool.byte_count(pool: PatchPool) -> u64 {
+pub fn PatchPool.byte_count(pool: PatchPool) -> u64 {
     let runs = bytes_of(pool.free)
     for f in pool.free { runs += bytes_of(f) }
     runs + bytes_of(pool.patches) + bytes_of(pool.caches.triangles) + bytes_of(pool.caches.sat) + bytes_of(pool.caches.simplex)
@@ -132,7 +132,7 @@ priv fn StepBuffers.byte_count(s: StepBuffers) -> u64 {
         bytes_of(s.split.contact_totals) + bytes_of(s.split.islands)
     let surfaces: u64 = 0
     for scratch in s.narrow { surfaces += scratch.surfaces.byte_count() }
-    marks + solver + pairs + split + surfaces + bytes_of(s.narrow) + s.joints.byte_count() + bytes_of(s.poses) + bytes_of(s.bullets) + bytes_of(s.masses) + bytes_of(s.shapes) + bytes_of(s.visitor_points)
+    marks + solver + pairs + split + surfaces + s.blocks.byte_count() + s.motion_buffers.byte_count() + s.pair_shares.byte_count() + bytes_of_findings(s.findings) + bytes_of(s.narrow) + s.joints.byte_count() + bytes_of(s.poses) + bytes_of(s.bullets) + bytes_of(s.masses) + bytes_of(s.shapes) + bytes_of(s.visitor_points)
 }
 
 priv fn JointPool.byte_count<T>(pool: JointPool<T>) -> u64 { bytes_of(pool.items) + pool.ids.byte_count() }
@@ -143,7 +143,7 @@ priv fn JointStore.byte_count(j: JointStore) -> u64 {
         j.movers.byte_count() + j.pogos.byte_count() + j.motion_locks.byte_count() + j.tires.byte_count()
 }
 
-priv fn JointBuffers.byte_count(b: JointBuffers) -> u64 {
+pub fn JointBuffers.byte_count(b: JointBuffers) -> u64 {
     bytes_of(b.runs) + b.loud.byte_count() + bytes_of(b.parallels) + bytes_of(b.distances) + bytes_of(b.motors) + bytes_of(b.prismatics) +
         bytes_of(b.revolutes) + bytes_of(b.sphericals) + bytes_of(b.welds) + bytes_of(b.wheels) + bytes_of(b.movers) + bytes_of(b.pogos) +
         bytes_of(b.motion_locks) + bytes_of(b.tires)

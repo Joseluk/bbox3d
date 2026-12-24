@@ -183,6 +183,7 @@ priv fn sweep_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: Wo
     for hook in move std.mem.take(mut hooks) { workers.push(SweepWorker { hooks: move hook, done: [] }) }
     let ticket = std.sync.Atomic.new<u64>(0)
     std.tasks.par_for_chunks_mut(mut workers[0..count], 1, { (_k: u64, mut own: [SweepWorker<H>]) -> () => sweep_share(w, mut own[0].hooks, mut own[0].done, indices, part, ticket) })
+    hooks.reserve(workers.len())
     for worker in move workers {
         let SweepWorker { hooks: hook, done } = move worker
         hooks.push(move hook)
@@ -234,6 +235,7 @@ priv fn update_sensors_with_threads<H: StepHooks + std.Portable + std.Storable>(
     for worker in mut workers { worker.sensors.reverse() }
     let sensors: Vec<Sensor> = Vec.with_capacity(count)
     for i in 0..count { if workers[i % threads].sensors.try_pop() is .Some(sensor) { sensors.push(move sensor) } }
+    hooks.reserve(workers.len())
     for worker in move workers {
         let SensorWorker { hooks: hook, .. } = move worker
         hooks.push(move hook)

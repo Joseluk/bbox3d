@@ -66,7 +66,12 @@ pub fn Player.step(mut p: Player, s: Scene) -> bool fails { Refused } {
     true
 }
 
-/// The same, with this many threads. To make all of them work, set `World.set_work_sizes` before the first step.
+/// Cuts the work of the steps in the smallest parts, so that threads find something to do in a small scene too.
+pub fn Player.cut_work_finely(mut p: Player) fails { Refused } {
+    try { p.world.set_work_sizes(bbox3d.WorkSizes.LEAST)? } catch { _ => fail Refused { command: 0 } }
+}
+
+/// As `Player.step`, with this many threads.
 pub fn Player.step_threads(mut p: Player, s: Scene, threads: u64) -> bool needs { std.tasks.Tasks } fails { Refused } {
     let .Some(step) = p.next_step(s)? else { return false }
     try { p.world.step_threads(threads, step.dt, step.sub_steps)? } catch { _ => fail Refused { command: p.next } }

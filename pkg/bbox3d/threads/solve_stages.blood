@@ -45,11 +45,13 @@ priv linear struct LockedBlocks {
 
 priv fn lock_all<T: std.Portable + std.Storable>(mut items: Vec<T>) -> Vec<std.sync.Mutex<T>> {
     let locks: Vec<std.sync.Mutex<T>> = Vec.new_linear()
+    locks.reserve(items.len())
     for item in move std.mem.take(mut items) { locks.push_linear(std.sync.Mutex.new(move item)) }
     locks
 }
 
 priv fn unlock_all<T: std.Portable + std.Storable>(mut items: Vec<T>, move locks: Vec<std.sync.Mutex<T>>) {
+    items.reserve(locks.len())
     for lock in move locks { items.push(std.sync.Mutex.into_inner(move lock)) }
 }
 

@@ -7,8 +7,7 @@ namespace bbox3d
 
 /// Does what `World.step` does with up to `threads` threads, one of which is the caller's. It uses no more than `std.tasks.Tasks` has.
 pub fn World.step_threads(mut w: World, threads: u64, dt: f32, sub_steps: i32) needs { std.tasks.Tasks } fails { WorldError } {
-    let hooks: Vec<NoHooks> = []
-    for _ in 0..std.num.clamp(threads, 1, MAX_WORKERS.to_u64()) { hooks.push(NoHooks {}) }
+    let hooks = Vec.filled(std.num.clamp(threads, 1, MAX_WORKERS.to_u64()), NoHooks {})
     w.step_threads_with(mut hooks, dt, sub_steps)?
 }
 

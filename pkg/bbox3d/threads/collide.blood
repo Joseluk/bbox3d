@@ -95,6 +95,7 @@ priv fn collide_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: 
     gather_poses(mut w)
     // Nobody asks the trees anything until this is over, so two of the threads begin with making them new.
     let trees: Vec<std.sync.Mutex<DynamicTree>> = Vec.new_linear()
+    trees.reserve(2)
     for kind in 1..3u64 { trees.push_linear(std.sync.Mutex.new(std.mem.replace(mut w.broad_phase.trees[kind], DynamicTree.none()))) }
     let tree_ticket = std.sync.Atomic.new<u64>(0)
     let workers: Vec<NarrowWorker<H>> = Vec.with_capacity(hooks.len())
@@ -115,7 +116,8 @@ priv fn collide_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: 
         w.broad_phase.trees[kind] = std.sync.Mutex.into_inner(move tree)
         kind += 1
     }
-    let findings: Vec<NarrowFindings> = Vec.with_capacity(hooks.len())
+    let findings: Vec<NarrowFindings> = Vec.with_capacity(MAX_WORKERS.to_u64())
+    hooks.reserve(workers.len())
     for worker in move workers {
         let NarrowWorker { hooks: hook, found } = move worker
         hooks.push(move hook)
