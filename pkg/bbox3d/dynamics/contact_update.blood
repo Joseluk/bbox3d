@@ -88,7 +88,7 @@ priv fn remember_gap(mut w: World, contact: u64) -> u32 {
         w.contact_gaps[contact] = ContactGap { normal: plane.normal, reach: reach, center: center }
         return if on_a { SIM_GAP_A } else { SIM_GAP_B }
     }
-    0
+    if c.flags & SIM_COMPOUND != 0 { remember_child_gap(mut w, contact) } else { 0 }
 }
 
 /// Gives a contact the points of `StepBuffers.local`, keeping the impulses of those that were there. `center_a` and `center_b` go from

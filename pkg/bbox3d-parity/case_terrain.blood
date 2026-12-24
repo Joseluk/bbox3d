@@ -7,6 +7,7 @@ priv enum Ground {
 }
 
 /// What the program is asked, and what it says. The order does not count.
+@derive(Copy)
 priv struct Asked { sum: u64 = 0, filter_calls: i32 = 0, pre_solve_calls: i32 = 0 }
 
 @overflow(wrap)

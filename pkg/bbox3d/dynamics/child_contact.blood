@@ -178,3 +178,26 @@ priv fn Toucher.roundness(t: Toucher) -> f32 {
         .Hull => 0.25 * t.hull.inner_radius,
     }
 }
+
+/// What `remember_gap` does, for a hull that is a child of a compound. The face or the center of the child is kept in the frame of the compound.
+priv fn remember_child_gap(mut w: World, contact: u64) -> u32 {
+    let cache = w.contacts[contact].sat_cache
+    let c = w.contact_sims[contact]
+    let .Compound { compound } = w.shapes[c.shape_a.to_u64()].geometry else { return 0 }
+    let .Hull { hull } = w.shapes[c.shape_b.to_u64()].geometry else { return 0 }
+    let whole: Compound = w.solids.compounds.items[compound.to_u64()]
+    let child = whole.child(w.contacts[contact].child_index.to_u64())
+    let .Hull { hull: part } = child.kind else { return 0 }
+    let a: Hull = whole.shared_hulls[part.to_u64()]
+    let b: Hull = w.solids.hulls.items[hull.to_u64()]
+
+    let on_a = cache.kind == .FaceA
+    let plane = if on_a { a.planes[cache.index_a.to_u64()].transform(child.transform) } else { b.planes[cache.index_b.to_u64()] }
+    let center = if on_a { b.center } else { child.transform.point(a.center) }
+    let radius = if on_a { b.outer_radius } else { a.outer_radius }
+    // As there, and also for what bringing the child to the compound can do.
+    let sizes = abs_f32(plane.offset) + center.abs().dot(Vec3.ONE) + 10.0 * (radius + child.transform.p.abs().dot(Vec3.ONE) + a.outer_radius + a.center.abs().dot(Vec3.ONE))
+    let reach = plane.offset + radius + SPECULATIVE_DISTANCE + LINEAR_SLOP + 2.0 * GAP_ROUNDING * sizes
+    w.contact_gaps[contact] = ContactGap { normal: plane.normal, reach: reach, center: center }
+    if on_a { SIM_GAP_A } else { SIM_GAP_B }
+}
