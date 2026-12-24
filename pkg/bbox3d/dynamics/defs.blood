@@ -124,6 +124,8 @@ pub struct SurfaceMaterial {
     pub tangent_velocity: Vec3 = Vec3 {},
     /// For the user. It comes back in queries, hit events and mixing rules.
     pub user_material_id: u64 = 0,
+    /// For `World.draw`, instead of the color of its body.
+    pub custom_color: Color = Color {},
 }
 
 pub struct ShapeDef {

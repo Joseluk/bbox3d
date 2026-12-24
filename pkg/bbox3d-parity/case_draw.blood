@@ -1,0 +1,135 @@
+/// What a debug view of a small world draws: the same as `tools/oracle/cases/draw.c`.
+namespace bbox3d_parity
+
+/// Writes each call instead of drawing.
+priv struct Recorder { w: Writer }
+
+impl bbox3d.DebugDraw for Recorder {
+    fn shape(mut self_: Recorder, w: bbox3d.World, shape: bbox3d.ShapeId, transform: bbox3d.WorldTransform, color: bbox3d.Color) {
+        self_.w.begin("draw shape")
+        self_.w.i32("shape", shape.index1)
+        put_transform(mut self_.w, transform)
+        self_.w.u32("color", color.bits)
+        self_.w.end()
+    }
+    fn segment(mut self_: Recorder, p1: bbox3d.Pos, p2: bbox3d.Pos, color: bbox3d.Color) {
+        self_.w.begin("draw segment")
+        self_.w.vec3("p1", p1.to_vec3())
+        self_.w.vec3("p2", p2.to_vec3())
+        self_.w.u32("color", color.bits)
+        self_.w.end()
+    }
+    fn transform(mut self_: Recorder, transform: bbox3d.WorldTransform) {
+        self_.w.begin("draw transform")
+        put_transform(mut self_.w, transform)
+        self_.w.end()
+    }
+    fn point(mut self_: Recorder, p: bbox3d.Pos, size: f32, color: bbox3d.Color) {
+        self_.w.begin("draw point")
+        self_.w.vec3("p", p.to_vec3())
+        self_.w.f32("size", size)
+        self_.w.u32("color", color.bits)
+        self_.w.end()
+    }
+    fn bounds(mut self_: Recorder, aabb: bbox3d.AABB, color: bbox3d.Color) {
+        self_.w.begin("draw bounds")
+        self_.w.aabb("aabb", aabb)
+        self_.w.u32("color", color.bits)
+        self_.w.end()
+    }
+    fn text(mut self_: Recorder, p: bbox3d.Pos, s: str, color: bbox3d.Color) {
+        self_.w.begin("draw text")
+        self_.w.vec3("p", p.to_vec3())
+        self_.w.i32("length", s.len().to_i32())
+        self_.w.u32("text", bbox3d.hash_bytes(bbox3d.HASH_INIT, s))
+        self_.w.u32("color", color.bits)
+        self_.w.end()
+    }
+}
+
+priv fn random_material(mut r: Random) -> bbox3d.DebugMaterial {
+    match r.below(6) {
+        0 => .Default
+        1 => .Matte
+        2 => .Soft
+        3 => .Dead
+        4 => .Glossy
+        _ => .Metallic
+    }
+}
+
+priv fn add_drawn_body(mut world: bbox3d.World, mut r: Random) fails { bbox3d.WorldError } {
+    let def = bbox3d.BodyDef {}
+    let kind = r.below(8)
+    def.body_type = if kind == 0 { .Static } else if kind == 1 { .Kinematic } else { .Dynamic }
+    def.position = bbox3d.Pos.from_vec3(r.vec3_in(-2.0, 2.0))
+    def.position.y += 2.0
+    def.rotation = random_turn(mut r)
+    if def.body_type != .Static {
+        let speed: f32 = if r.below(4) == 0 { 100.0 } else { 2.0 }
+        def.linear_velocity = r.vec3_in(-speed, speed)
+    }
+    def.is_bullet = r.below(4) == 0
+    def.is_awake = r.below(8) != 0
+    def.is_enabled = r.below(8) != 0
+    def.sleep_threshold = if r.below(4) == 0 { 0.0 } else { 0.5 }
+    def.name = if r.below(2) == 0 { "a body" } else { "" }
+    let id = world.create_body(def)?
+    for _ in 0..1 + r.below(2) {
+        let shape_def = bbox3d.ShapeDef {}
+        shape_def.is_sensor = r.below(6) == 0
+        shape_def.density = if r.below(6) == 0 { 0.0 } else { 1000.0 }
+        if r.below(6) == 0 { shape_def.material.custom_color = bbox3d.Color.BOX2D_BLUE.with_material(random_material(mut r)) }
+        shape_def.filter.category_bits = 1 + r.below(3).to_u64()
+        let shape_kind = random_kind(mut r)
+        let _ = create_shape(mut world, id, shape_def, random_shape(mut r, shape_kind))?
+    }
+}
+
+priv fn draw_world(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
+    let world = bbox3d.World.new(bbox3d.WorldDef { maximum_linear_speed: 50.0 })?
+    let ground = world.create_body(bbox3d.BodyDef {})?
+    let _ = world.create_hull(ground, bbox3d.ShapeDef {}, bbox3d.Hull.from_offset_box(10.0, 1.0, 10.0, bbox3d.Vec3.new(0.0, -1.0, 0.0)))?
+    for _ in 0..2 + r.below(8) { add_drawn_body(mut world, mut r)? }
+    for _ in 0..4 {
+        for _ in 0..r.below(12) { world.step(1.0 / 60.0, 4)? }
+        if r.below(8) == 0 { world.step(0.0, 4)? }
+        let options = bbox3d.DrawOptions {}
+        if r.below(4) == 0 {
+            options.bounds.lower_bound = r.vec3_in(-3.0, 0.0)
+            options.bounds.upper_bound = r.vec3_in(0.0, 3.0)
+        }
+        let bits = r.u32()
+        options.shapes = bits & 1 != 0
+        options.shape_bounds = (bits >> 1) & 1 != 0
+        options.mass = (bits >> 2) & 1 != 0
+        options.sleep = (bits >> 3) & 1 != 0
+        options.body_names = (bits >> 4) & 1 != 0
+        options.contacts = (bits >> 5) & 1 != 0
+        options.anchor_a = (bits >> 6) & 1 != 0
+        options.graph_colors = (bits >> 7) & 1 != 0
+        options.contact_features = (bits >> 8) & 1 != 0
+        options.contact_normals = (bits >> 9) & 1 != 0
+        options.contact_forces = (bits >> 10) & 1 != 0
+        options.islands = (bits >> 11) & 1 != 0
+        let mask = if r.below(4) == 0 { 2 } else { bbox3d.DEFAULT_MASK_BITS }
+        w.begin("draw")
+        w.u32("options", bits & 0xFFF)
+        w.end()
+        // It needs a writer of its own while it draws.
+        let recorder = Recorder { w: Writer.new() }
+        std.mem.swap(mut w, mut recorder.w)
+        let drawn = try { world.draw(mut recorder, options, mask)? }
+        std.mem.swap(mut w, mut recorder.w)
+        if !drawn.is_ok() { w.wrong("a world cannot be drawn") }
+    }
+    w.begin("graph color")
+    let index = r.below(24)
+    w.u32("index", index)
+    w.u32("color", bbox3d.graph_color(index.to_u64()).bits)
+    w.end()
+}
+
+priv fn case_draw(mut w: Writer, mut r: Random) {
+    try { draw_world(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => w.wrong("a call on the world was refused") }
+}
