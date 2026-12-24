@@ -8,10 +8,12 @@
 /// To add a case: a function in a file of its own, its name here twice, and the same in `tools/oracle/cases`.
 namespace bbox3d_parity
 
-priv const CASES: [str; 24] = [
+priv const CASES: [str; 37] = [
     "random", "scalar", "vector", "rotation", "matrix", "box", "segment", "wide", "hull", "shape", "spheres",
     "capsule-sphere", "capsules", "hull-sphere", "hull-capsule", "hulls", "tree", "impact", "bodies",
     "sensors", "planes", "body-query", "mover", "draw",
+    "joint-filter", "joint-parallel", "joint-distance", "joint-motor", "joint-prismatic", "joint-revolute",
+    "joint-spherical", "joint-weld", "joint-wheel", "joint-mover", "joint-pogo", "joint-motion-lock", "joint-tire",
 ]
 
 /// Draws one input of the case called `name` from `r`, and writes it and what comes of it.
@@ -41,6 +43,19 @@ priv fn run_case(name: str, mut w: Writer, mut r: Random) {
         "body-query" => case_body_query(mut w, mut r)
         "mover" => case_mover(mut w, mut r)
         "draw" => case_draw(mut w, mut r)
+        "joint-filter" => case_joint(mut w, mut r, .Filter)
+        "joint-parallel" => case_joint(mut w, mut r, .Parallel)
+        "joint-distance" => case_joint(mut w, mut r, .Distance)
+        "joint-motor" => case_joint(mut w, mut r, .Motor)
+        "joint-prismatic" => case_joint(mut w, mut r, .Prismatic)
+        "joint-revolute" => case_joint(mut w, mut r, .Revolute)
+        "joint-spherical" => case_joint(mut w, mut r, .Spherical)
+        "joint-weld" => case_joint(mut w, mut r, .Weld)
+        "joint-wheel" => case_joint(mut w, mut r, .Wheel)
+        "joint-mover" => case_joint(mut w, mut r, .Mover)
+        "joint-pogo" => case_joint(mut w, mut r, .Pogo)
+        "joint-motion-lock" => case_joint(mut w, mut r, .MotionLock)
+        "joint-tire" => case_joint(mut w, mut r, .Tire)
         _ => w.wrong("no case is called $name")
     }
 }

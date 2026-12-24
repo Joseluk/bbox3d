@@ -1,0 +1,190 @@
+/// Joints at random: the same as those of `tools/oracle/joints.c` where they are not tame.
+namespace bbox3d_parity
+
+/// Mostly near the middle of a body, and turned any way.
+priv fn random_joint_frame(mut r: Random) -> bbox3d.Transform {
+    let p = if r.below(4) < 1 { bbox3d.Vec3.ZERO } else { r.vec3_in(-0.6, 0.6) }
+    let q = if r.below(3) < 1 { bbox3d.Quat.IDENTITY } else { random_quat(mut r) }
+    bbox3d.Transform { p, q }
+}
+
+priv fn random_joint_base(mut r: Random, w: bbox3d.World, a: bbox3d.BodyId, b: bbox3d.BodyId) -> bbox3d.JointDef fails { bbox3d.WorldError } {
+    let base = bbox3d.JointDef {}
+    base.local_frame_a = random_joint_frame(mut r)
+    base.local_frame_b = random_joint_frame(mut r)
+    if r.below(16) < 15 {
+        base.local_frame_a = w.body_transform(a)?.inv_mul(w.body_transform(b)?.mul(base.local_frame_b))
+        base.local_frame_a.q = base.local_frame_a.q.normalize()
+    }
+    if r.below(3) < 1 { base.force_threshold = r.range(0.0, 20000.0) }
+    if r.below(3) < 1 { base.torque_threshold = r.range(0.0, 5000.0) }
+    if r.below(4) < 1 {
+        base.constraint_hertz = r.range(0.0, 120.0)
+        base.constraint_damping_ratio = r.range(0.0, 5.0)
+    }
+    base.collide_connected = r.below(3) < 1
+    base
+}
+
+/// All that a joint of this kind is made with.
+priv fn random_joint(mut r: Random, kind: bbox3d.JointType, w: bbox3d.World, a: bbox3d.BodyId, b: bbox3d.BodyId) -> bbox3d_scene.JointDefs fails { bbox3d.WorldError } {
+    let spring = r.below(2) < 1
+    let motor = r.below(2) < 1
+    let limit = r.below(2) < 1
+    let hertz = r.range(0.0, 10.0)
+    let damping = r.range(0.0, 2.0)
+    let strength = r.range(0.0, 3000.0)
+    let lower = r.range(-1.5, 0.5)
+    let upper = r.range(-0.5, 1.5)
+    let strong = r.range(0.0, 20000.0)
+    let base = random_joint_base(mut r, w, a, b)?
+    match kind {
+        .Filter => .Filter { def: bbox3d.FilterJointDef { base } }
+        .Revolute => {
+            let def = bbox3d.RevoluteJointDef { base }
+            def.target_angle = r.range(-3.0, 3.0)
+            def.enable_spring = spring
+            def.hertz = hertz
+            def.damping_ratio = damping
+            def.max_spring_torque = if r.below(2) < 1 { std.f32.MAX } else { strength }
+            def.enable_limit = limit
+            def.lower_angle = lower
+            def.upper_angle = upper
+            def.enable_motor = motor
+            def.max_motor_torque = strength
+            def.motor_speed = r.range(-5.0, 5.0)
+            .Revolute { def }
+        }
+        .Spherical => {
+            let def = bbox3d.SphericalJointDef { base }
+            def.enable_spring = spring
+            def.hertz = hertz
+            def.damping_ratio = damping
+            def.target_rotation = if r.below(8) < 7 { bbox3d.Quat.IDENTITY } else { random_quat(mut r) }
+            def.enable_cone_limit = r.below(2) < 1
+            def.cone_angle = r.range(0.0, 2.0)
+            def.enable_twist_limit = limit
+            def.lower_twist_angle = lower
+            def.upper_twist_angle = upper
+            def.enable_motor = motor
+            def.max_motor_torque = strength
+            def.motor_velocity = r.vec3_in(-3.0, 3.0)
+            .Spherical { def }
+        }
+        .Parallel => .Parallel { def: bbox3d.ParallelJointDef { base, hertz, damping_ratio: damping, max_torque: if r.below(2) < 1 { std.f32.MAX } else { strength } } }
+        .Distance => {
+            let def = bbox3d.DistanceJointDef { base }
+            let reach = r.range(0.5, 1.5)
+            let apart = random_quat(mut r).rotate(bbox3d.Vec3.AXIS_X).scale(reach)
+            def.base.local_frame_a.p = def.base.local_frame_a.p.add(apart)
+            def.base.collide_connected = true
+            def.length = r.range(0.7, 1.3) * apart.length()
+            def.enable_spring = r.below(4) < 3
+            def.hertz = hertz
+            def.damping_ratio = damping
+            if spring {
+                def.lower_spring_force = -strong
+                def.upper_spring_force = strength
+            }
+            def.enable_limit = limit || motor
+            def.min_length = r.range(0.5, 1.0) * def.length
+            def.max_length = r.range(1.0, 2.0) * def.length
+            def.enable_motor = motor
+            def.max_motor_force = strong
+            def.motor_speed = r.range(-2.0, 2.0)
+            .Distance { def }
+        }
+        .Motor => {
+            let def = bbox3d.MotorJointDef { base }
+            def.linear_velocity = r.vec3_in(-1.0, 1.0)
+            def.angular_velocity = r.vec3_in(-1.0, 1.0)
+            def.max_velocity_force = if motor { strong } else { 0.0 }
+            def.max_velocity_torque = if r.below(2) < 1 { strength } else { 0.0 }
+            def.linear_hertz = hertz
+            def.linear_damping_ratio = damping
+            def.max_spring_force = if spring { strong } else { 0.0 }
+            def.angular_hertz = if limit { hertz } else { 0.0 }
+            def.angular_damping_ratio = damping
+            def.max_spring_torque = strength
+            .Motor { def }
+        }
+        .Prismatic => {
+            let def = bbox3d.PrismaticJointDef { base }
+            def.enable_spring = spring
+            def.hertz = hertz
+            def.damping_ratio = damping
+            def.target_translation = r.range(-1.0, 1.0)
+            def.enable_limit = limit || r.below(8) < 7
+            def.lower_translation = bbox3d.min_f32(lower, upper)
+            def.upper_translation = bbox3d.max_f32(lower, upper)
+            def.enable_motor = motor
+            def.max_motor_force = strong
+            def.motor_speed = r.range(-2.0, 2.0)
+            .Prismatic { def }
+        }
+        .Weld => .Weld {
+            def: bbox3d.WeldJointDef {
+                base, linear_hertz: if spring { hertz } else { 0.0 }, linear_damping_ratio: damping,
+                angular_hertz: if motor { hertz } else { 0.0 }, angular_damping_ratio: damping,
+            }
+        }
+        .Wheel => {
+            let def = bbox3d.WheelJointDef { base }
+            def.enable_suspension_spring = spring
+            def.suspension_hertz = hertz
+            def.suspension_damping_ratio = damping
+            def.enable_suspension_limit = limit
+            def.lower_suspension_limit = bbox3d.min_f32(lower, upper)
+            def.upper_suspension_limit = bbox3d.max_f32(lower, upper)
+            def.enable_spin_motor = motor
+            def.max_spin_torque = strength
+            def.spin_speed = r.range(-5.0, 5.0)
+            def.enable_steering = r.below(2) < 1
+            def.steering_hertz = hertz
+            def.steering_damping_ratio = damping
+            def.target_steering_angle = r.range(-1.0, 1.0)
+            def.max_steering_torque = strength
+            def.enable_steering_limit = r.below(2) < 1
+            def.lower_steering_limit = r.range(-1.0, 0.0)
+            def.upper_steering_limit = r.range(0.0, 1.0)
+            .Wheel { def }
+        }
+        .Mover => .Mover { def: bbox3d.MoverJointDef { base, linear_velocity: r.vec3_in(-2.0, 2.0), max_force: strong } }
+        .Pogo => {
+            let def = bbox3d.PogoJointDef { base }
+            def.normal = random_quat(mut r).rotate(bbox3d.Vec3.AXIS_Y)
+            def.rest_length = r.range(0.0, 1.0)
+            def.hertz = if r.below(8) < 7 { hertz } else { 0.0 }
+            def.damping_ratio = damping
+            def.max_tension_force = strength
+            def.max_compression_force = strong
+            def.impulse = r.range(-1.0, 1.0)
+            def.velocity = r.range(-1.0, 1.0)
+            .Pogo { def }
+        }
+        .MotionLock => .MotionLock {
+            def: bbox3d.MotionLockJointDef {
+                base, lock_linear_x: spring || motor, lock_linear_y: spring || limit, lock_linear_z: motor || limit, lock_angular_xy: r.below(2) < 1,
+            }
+        }
+        .Tire => {
+            let def = bbox3d.TireJointDef { base }
+            def.normal = random_quat(mut r).rotate(bbox3d.Vec3.AXIS_Y)
+            def.radius = r.range(0.1, 0.5)
+            def.half_width = if spring { 0.0 } else { r.unit() * def.radius }
+            def.max_suspension_length = r.range(0.0, 0.5)
+            def.rest_length = def.max_suspension_length + (if motor { 0.0 } else { r.range(0.0, 0.2) })
+            def.suspension_hertz = if r.below(8) < 7 { hertz } else { 0.0 }
+            def.suspension_damping_ratio = damping
+            def.bump_damping_ratio = r.range(0.0, 2.0)
+            def.max_suspension_force = if r.below(2) < 1 { std.f32.MAX } else { strong }
+            def.bump_stop_hertz = if limit { 10.0 * hertz } else { 0.0 }
+            def.lateral_friction = r.range(0.0, 1.0)
+            def.rolling_friction = r.range(0.0, 1.0)
+            def.rolling_resistance = r.range(0.0, 0.1)
+            def.brake_force = if r.below(2) < 1 { strength } else { 0.0 }
+            def.tire_force_height = r.range(-0.1, 0.3)
+            .Tire { def }
+        }
+    }
+}

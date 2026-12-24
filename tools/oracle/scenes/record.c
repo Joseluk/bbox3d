@@ -445,7 +445,7 @@ static int JointNumber( b3JointId id )
 	return (int)(intptr_t)b3Joint_GetUserData( id ) - 1;
 }
 
-static b3JointId CreateJoint( b3WorldId world, b3JointType type, const JointDefs* def )
+b3JointId RecordJoint( b3WorldId world, b3JointType type, const JointDefs* def )
 {
 	const JointKind* kind = g_jointKinds + type;
 	JointDefs defaults;
@@ -462,7 +462,7 @@ static b3JointId CreateJoint( b3WorldId world, b3JointType type, const JointDefs
 #define CREATE_JOINT( NAME, FIELD, TYPE )                                                                                            \
 	b3JointId Record_Create##NAME##Joint( b3WorldId world, const b3##NAME##JointDef* def )                                           \
 	{                                                                                                                                \
-		return CreateJoint( world, TYPE, &(JointDefs){ .FIELD = *def } );                                                            \
+		return RecordJoint( world, TYPE, &(JointDefs){ .FIELD = *def } );                                                            \
 	}
 CREATE_JOINT( Parallel, parallel, b3_parallelJoint )
 CREATE_JOINT( Distance, distance, b3_distanceJoint )
