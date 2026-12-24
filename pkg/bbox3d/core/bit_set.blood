@@ -97,6 +97,12 @@ pub fn SharedBits.set(set: SharedBits, bit: i32) {
 @inline
 pub fn SharedBits.word_len(set: SharedBits) -> u64 { set.word_count }
 
+@inline
+pub fn SharedBits.get(set: SharedBits, bit: i32) -> bool {
+    let b = bit.to_u64()
+    (set.word(b / 64) >> (b % 64)) & 1 != 0
+}
+
 /// Bits `64 * i` to `64 * i + 63`.
 @inline
 pub fn SharedBits.word(set: SharedBits, i: u64) -> u64 {

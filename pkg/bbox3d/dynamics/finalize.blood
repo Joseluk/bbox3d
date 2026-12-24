@@ -191,11 +191,11 @@ priv fn finalize_body<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes, i:
 
 /// An island that has to be split before it can sleep, and how long one of its bodies has been still.
 @derive(Copy)
-priv struct SleepyIsland { sleep_time: f32 = 0.0, island: i32 = NONE }
+pub struct SleepyIsland { sleep_time: f32 = 0.0, island: i32 = NONE }
 
 /// The one that has been still for longer, and of two alike the one with the greater id.
 @inline
-priv fn SleepyIsland.sleepier(a: SleepyIsland, b: SleepyIsland) -> SleepyIsland {
+pub fn SleepyIsland.sleepier(a: SleepyIsland, b: SleepyIsland) -> SleepyIsland {
     if b.sleep_time > a.sleep_time || (b.sleep_time == a.sleep_time && b.island > a.island) { b } else { a }
 }
 

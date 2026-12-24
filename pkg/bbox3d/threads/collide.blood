@@ -295,7 +295,7 @@ priv fn lower_bound(ids: [i32], id: i32) -> u64 {
 priv fn write_findings(mut w: World, findings: Vec<NarrowFindings>, threads: u64) needs { std.tasks.Tasks } {
     let count = w.contact_sims.len()
     // Whole words of the set of awake contacts, so that parts do not share lines of memory either.
-    let part = (part_len(count, threads, 1024) + 63) & ~63
+    let part = (part_len(count, threads, w.step.blocks.sizes.items) + 63) & ~63
     std.tasks.par_for_chunks_mut(mut w.contact_sims[..], part, { (k: u64, mut own: [ContactSim]) -> () => for f in findings { write_sims(mut own, k * part, f) } })
     std.tasks.par_for_chunks_mut(mut w.contacts[..], part, { (k: u64, mut own: [Contact]) -> () =>
         for f in findings {
@@ -316,7 +316,7 @@ priv fn write_findings(mut w: World, findings: Vec<NarrowFindings>, threads: u64
             for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) { own[f.renewed[i].to_u64() - k * part] = f.renewals[i].gap }
         }
     })
-    let run = part_len(w.manifolds.all.len(), threads, 256)
+    let run = part_len(w.manifolds.all.len(), threads, w.step.blocks.sizes.items)
     std.tasks.par_for_chunks_mut(mut w.manifolds.all[..], run, { (k: u64, mut own: [Manifold]) -> () =>
         for f in findings {
             for i in 0..f.places.len() {
@@ -327,7 +327,7 @@ priv fn write_findings(mut w: World, findings: Vec<NarrowFindings>, threads: u64
     })
     let any_patches = false
     for f in findings { any_patches = any_patches || !f.patches.is_empty() }
-    if any_patches { write_patches(mut w.patches.caches, findings, threads) }
+    if any_patches { write_patches(mut w.patches.caches, findings, threads, w.step.blocks.sizes.items) }
 }
 
 priv fn write_sims(mut own: [ContactSim], first: u64, f: NarrowFindings) {
@@ -342,8 +342,8 @@ priv fn write_sims(mut own: [ContactSim], first: u64, f: NarrowFindings) {
 }
 
 /// Runs do not end where the parts do, so each thread writes only what of a run is in its part.
-priv fn write_patches(mut pool: TriangleCaches, findings: Vec<NarrowFindings>, threads: u64) needs { std.tasks.Tasks } {
-    let part = part_len(pool.sat.len(), threads, 1024)
+priv fn write_patches(mut pool: TriangleCaches, findings: Vec<NarrowFindings>, threads: u64, least: u64) needs { std.tasks.Tasks } {
+    let part = part_len(pool.sat.len(), threads, least)
     std.tasks.par_for_chunks_mut(mut pool.triangles[..], part, { (k: u64, mut own: [i32]) -> () => for f in findings { write_runs(mut own, k * part, f.patches, f.caches.triangles) } })
     std.tasks.par_for_chunks_mut(mut pool.sat[..], part, { (k: u64, mut own: [SatCache]) -> () => for f in findings { write_runs(mut own, k * part, f.patches, f.caches.sat) } })
     std.tasks.par_for_chunks_mut(mut pool.simplex[..], part, { (k: u64, mut own: [SimplexCache]) -> () => for f in findings { write_runs(mut own, k * part, f.patches, f.caches.simplex) } })

@@ -10,6 +10,10 @@ pub struct BlockSizes {
     pub contacts: u64 = 64
     pub bodies: u64 = 128
     pub joints: u64 = 32
+    /// The least of a list that is worth a thread, where little is to do for each item.
+    pub items: u64 = 256
+    /// The same for things that take long: fast bodies and sensors.
+    pub sweeps: u64 = 4
 }
 
 /// Convex contacts of one color.

@@ -1,0 +1,247 @@
+/// The end of a step with several threads: what `finalize_bodies` and `finish_bullets` do, and what sensors see. Each thread writes to a part of one
+/// list at a time, and reads the others.
+namespace bbox3d
+
+/// What `finalize_with_threads` hands on from list to list.
+pub struct MotionBuffers {
+    /// Of each awake body, its id in the upper half and its `Motion.sleep_velocity` in the lower one.
+    motions: Vec<std.sync.Atomic<u64>> = []
+    /// The awake bodies that are still, and those that are fast, by their places in the awake set.
+    still: SharedBits = SharedBits {}
+    fast: SharedBits = SharedBits {}
+    /// The shapes of awake bodies that are not fast.
+    moved_shapes: SharedBits = SharedBits {}
+    /// Those of them whose box does not fit in the tree any more.
+    outgrown: SharedBits = SharedBits {}
+    awake_islands: SharedBits = SharedBits {}
+    /// Places in the awake set of the bodies to sweep.
+    sweeps: Vec<i32> = []
+}
+
+/// Does what `finalize_bodies` does, with the states that the solver left in its blocks.
+priv fn finalize_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>, t: StepTimes) needs { std.tasks.Tasks } {
+    let awake = AWAKE_SET.to_u64()
+    let threads = hooks.len()
+    let n = w.sets[awake].sims.len()
+    let b = std.mem.replace(mut w.step.motion_buffers, MotionBuffers {})
+    b.still.reset(n)
+    b.fast.reset(n)
+    b.moved_shapes.reset(w.shapes.len())
+    b.outgrown.reset(w.shapes.len())
+    b.awake_islands.reset(w.sets[awake].islands.len())
+    grow_with(mut b.motions, n) { std.sync.Atomic.new<u64>(0) }
+    let states = std.mem.take(mut w.step.blocks.states)
+    // Eight bodies move together.
+    let part = (part_len(n, threads, w.step.blocks.sizes.items) + 7) & ~7
+
+    let sims = std.mem.take(mut w.sets[awake].sims)
+    std.tasks.par_for_chunks_mut(mut sims[..], part, { (k: u64, mut own: [BodySim]) -> () => move_sims(mut own, k * part, w, states, b, t) })
+    std.tasks.par_for_chunks_mut(mut w.sets[awake].states[..], part, { (k: u64, mut own: [BodyState]) -> () =>
+        for i in 0..own.len {
+            own[i] = states[k * part + i].get()
+            own[i].set_deltas(Vec3.ZERO, Quat.IDENTITY, own[i].flags() & ~BODY_TRANSIENT)
+        }
+    })
+    let events = std.mem.take(mut w.body_events)
+    grow_to(mut events, n, BodyMoveEvent {})
+    events.truncate(n)
+    std.tasks.par_for_chunks_mut(mut events[..], part, { (k: u64, mut own: [BodyMoveEvent]) -> () =>
+        for i in 0..own.len {
+            let sim = sims[k * part + i]
+            own[i] = BodyMoveEvent { user_data: w.bodies[sim.body.to_u64()].user_data, transform: sim.transform, body: w.body_id(sim.body), fell_asleep: false }
+        }
+    })
+    w.body_events = move events
+
+    let bodies = std.mem.take(mut w.bodies)
+    let sleepiest = std.sync.Mutex.new(SleepyIsland {})
+    let body_part = part_len(bodies.len(), threads, w.step.blocks.sizes.items)
+    std.tasks.par_for_chunks_mut(mut bodies[..], body_part, { (k: u64, mut own: [Body]) -> () => note_motions(mut own, k * body_part, n, w, states, b, t.dt, sleepiest) })
+    w.bodies = move bodies
+    w.sets[awake].sims = move sims
+    w.step.blocks.states = move states
+
+    let shapes = std.mem.take(mut w.shapes)
+    let shape_part = (part_len(shapes.len(), threads, w.step.blocks.sizes.items) + 63) & ~63
+    std.tasks.par_for_chunks_mut(mut shapes[..], shape_part, { (k: u64, mut own: [Shape]) -> () => move_shapes(mut own, k * shape_part, w, b) })
+    w.shapes = move shapes
+
+    // From here on one thread, but for the sweeps.
+    let sleepy = std.sync.Mutex.into_inner(move sleepiest)
+    w.split_island = NONE
+    w.step.split_island = sleepy.island
+    w.step.split_sleep_time = sleepy.sleep_time
+    w.step.awake_islands.copy_from(b.awake_islands)
+    for word in 0..b.outgrown.word_len() {
+        let bits = b.outgrown.word(word)
+        while bits != 0 {
+            let shape = (64 * word + bits.trailing_zeros()).to_i32()
+            bits = bits.clear_lowest()
+            let _ = grow_fat_aabb(mut w, shape)
+            w.broad_phase.mark_moved(w.shapes[shape.to_u64()].proxy_key, w.fat_aabbs[shape.to_u64()])
+        }
+    }
+    w.step.bullets.clear()
+    b.sweeps.clear()
+    for word in 0..b.fast.word_len() {
+        let bits = b.fast.word(word)
+        while bits != 0 {
+            let i = 64 * word + bits.trailing_zeros()
+            bits = bits.clear_lowest()
+            if w.sets[awake].sims[i].flags & BODY_IS_BULLET != 0 {
+                w.step.bullets.push(i.to_i32())
+                // As if it met nothing. It is swept once all others are where they will be.
+                turn_inertia(mut w.sets[awake].sims[i])
+            } else { b.sweeps.push(i.to_i32()) }
+        }
+    }
+    sweep_with_threads(mut w, mut hooks, b.sweeps, t.dt)
+    for i in b.sweeps { turn_inertia(mut w.sets[awake].sims[i.to_u64()]) }
+    w.step.motion_buffers = move b
+}
+
+/// Moves the bodies from `first` on, which are in `own`.
+priv fn move_sims(mut own: [BodySim], first: u64, w: World, states: [SharedState], b: MotionBuffers, t: StepTimes) {
+    let motions = b.motions[..]
+    for group in 0..(own.len + 7) / 8 {
+        let start = 8 * group
+        let end = std.num.min(start + 8, own.len)
+        let eight: [BodyState; 8] = [BodyState.identity(0); 8]
+        for i in start..end { eight[i - start] = states[first + i].get() }
+        let places = new_places(eight[0..end - start], own[start..end])
+        for i in start..end {
+            let at = first + i
+            let id = own[i].body
+            let motion = move_sim(mut own[i], w.bodies[id.to_u64()], places[i - start], t, w.enable_sleep, w.enable_continuous)
+            motions[at].store((id.to_u64() << 32) | motion.sleep_velocity.to_bits().to_u64(), .Relaxed)
+            if motion.is_still { b.still.set(at.to_i32()) }
+            if motion.is_fast {
+                b.fast.set(at.to_i32())
+                continue
+            }
+            let shape = w.bodies[id.to_u64()].head_shape
+            while shape != NONE {
+                b.moved_shapes.set(shape)
+                shape = w.shapes[shape.to_u64()].next_shape
+            }
+        }
+    }
+}
+
+/// Goes through all `count` awake bodies and does what is to do for those in `own`, the bodies from `first` on. `sleepiest` gets the island that most needs to
+/// be split before it can sleep.
+priv fn note_motions(mut own: [Body], first: u64, count: u64, w: World, states: [SharedState], b: MotionBuffers, dt: f32, sleepiest: std.sync.Mutex<SleepyIsland>) {
+    let motions = b.motions[..]
+    let sleepy = SleepyIsland {}
+    for i in 0..count {
+        let motion = motions[i].load(.Relaxed)
+        let at = (motion >> 32).wrapping_sub(first)
+        if at >= own.len { continue }
+        let m = Motion { sleep_velocity: std.f32.from_bits((motion & 0xffff_ffff).to_u32()), is_still: b.still.get(i.to_i32()), is_fast: false }
+        note_motion(mut own[at], i, states[i].get().flags(), m, dt)
+        // One body that moves keeps its whole island awake.
+        let island = w.islands[own[at].island.to_u64()]
+        if own[at].sleep_time < TIME_TO_SLEEP { b.awake_islands.set(island.local_index) } else if island.removed > 0 {
+            sleepy = sleepy.sleepier(SleepyIsland { sleep_time: own[at].sleep_time, island: own[at].island })
+        }
+    }
+    sleepiest.with { (mut all: SleepyIsland) -> () => all = all.sleepier(sleepy) }
+}
+
+/// Gives the shapes in `own`, those from `first` on, their new boxes.
+priv fn move_shapes(mut own: [Shape], first: u64, w: World, b: MotionBuffers) {
+    for word in first / 64..(first + own.len + 63) / 64 {
+        let bits = b.moved_shapes.word(word)
+        while bits != 0 {
+            let shape = 64 * word + bits.trailing_zeros()
+            bits = bits.clear_lowest()
+            let at = shape - first
+            let body = w.bodies[own[at].body.to_u64()]
+            let transform = w.sets[AWAKE_SET.to_u64()].sims[body.local_index.to_u64()].transform
+            own[at].aabb = own[at].geometry.fat_aabb(w.solids, transform, SPECULATIVE_DISTANCE)
+            if !w.fat_aabbs[shape].contains(own[at].aabb) { b.outgrown.set(shape.to_i32()) }
+        }
+    }
+}
+
+/// Where a body that was swept stops, and which sensors it met.
+@derive(Copy)
+priv struct SweptBody { index: i32, fraction: f32, found: Swept }
+
+/// A thread that sweeps bodies.
+priv struct SweepWorker<H> { hooks: H, done: Vec<SweptBody> }
+
+/// Does what `solve_continuous` does for each of the awake bodies at `indices`, either all bullets or none.
+priv fn sweep_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>, indices: [i32], dt: f32) needs { std.tasks.Tasks } {
+    let part = w.step.blocks.sizes.sweeps
+    if indices.len <= part {
+        for i in indices { solve_continuous(mut w, mut hooks[0], i.to_u64(), dt) }
+        return
+    }
+    let count = std.num.min(hooks.len(), (indices.len + part - 1) / part)
+    let workers: Vec<SweepWorker<H>> = Vec.with_capacity(hooks.len())
+    for hook in move std.mem.take(mut hooks) { workers.push(SweepWorker { hooks: move hook, done: [] }) }
+    let ticket = std.sync.Atomic.new<u64>(0)
+    std.tasks.par_for_chunks_mut(mut workers[0..count], 1, { (_k: u64, mut own: [SweepWorker<H>]) -> () => sweep_share(w, mut own[0].hooks, mut own[0].done, indices, part, ticket) })
+    for worker in move workers {
+        let SweepWorker { hooks: hook, done } = move worker
+        hooks.push(move hook)
+        // In any order: no body depends on another, and what sensors get is sorted.
+        for s in done { stop_body(mut w, s.index.to_u64(), s.fraction, s.found, dt) }
+    }
+}
+
+priv fn sweep_share<H: StepHooks>(w: World, mut hooks: H, mut done: Vec<SweptBody>, indices: [i32], part: u64, ticket: std.sync.Atomic<u64>) {
+    loop {
+        let start = ticket.fetch_add(1, .Relaxed) * part
+        if start >= indices.len { return }
+        for i in start..std.num.min(start + part, indices.len) {
+            let found = Swept {}
+            let fraction = sweep_body(w, mut hooks, mut found, indices[i].to_u64())
+            done.push(SweptBody { index: indices[i], fraction: fraction, found: found })
+        }
+    }
+}
+
+/// Does what `finish_bullets` does.
+priv fn finish_bullets_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>, dt: f32) needs { std.tasks.Tasks } {
+    let bullets = std.mem.take(mut w.step.bullets)
+    sweep_with_threads(mut w, mut hooks, bullets, dt)
+    w.step.bullets = move bullets
+    grow_bullets(mut w)
+}
+
+/// A thread that looks at sensors, and one of them that it has now.
+priv struct SensorWorker<H> { hooks: H, points: Vec<Vec3>, sensors: Vec<Sensor> }
+
+/// Does what `update_sensors` does.
+priv fn update_sensors_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>) needs { std.tasks.Tasks } {
+    let threads = std.num.min(hooks.len(), w.sensors.len() / w.step.blocks.sizes.sweeps)
+    if threads < 2 {
+        update_sensors(mut w, mut hooks[0])
+        return
+    }
+    // Each thread gets every so manieth sensor, since those that see much are often made one after another.
+    let workers: Vec<SensorWorker<H>> = Vec.with_capacity(hooks.len())
+    for hook in move std.mem.take(mut hooks) { workers.push(SensorWorker { hooks: move hook, points: [], sensors: [] }) }
+    let count = w.sensors.len()
+    let next: u64 = 0
+    for sensor in move std.mem.take(mut w.sensors) {
+        workers[next % threads].sensors.push(move sensor)
+        next += 1
+    }
+    std.tasks.par_for_chunks_mut(mut workers[0..threads], 1, { (_k: u64, mut own: [SensorWorker<H>]) -> () => look_from_sensors(w, mut own[0]) })
+    for worker in mut workers { worker.sensors.reverse() }
+    let sensors: Vec<Sensor> = Vec.with_capacity(count)
+    for i in 0..count { if workers[i % threads].sensors.try_pop() is .Some(sensor) { sensors.push(move sensor) } }
+    for worker in move workers {
+        let SensorWorker { hooks: hook, .. } = move worker
+        hooks.push(move hook)
+    }
+    for sensor in sensors { tell_changes(mut w, sensor) }
+    w.sensors = move sensors
+}
+
+priv fn look_from_sensors<H: StepHooks>(w: World, mut own: SensorWorker<H>) {
+    for sensor in mut own.sensors { find_visitors(w, mut own.hooks, mut own.points, mut sensor) }
+}

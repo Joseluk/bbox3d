@@ -33,11 +33,8 @@ pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w
             hooks[0].phase(.SplitIslands)
             split_sleepy_island(mut w)
             solve_with_threads(mut w, mut hooks[0], t, threads)
-            for i in 0..w.sets[AWAKE_SET.to_u64()].states.len() {
-                w.sets[AWAKE_SET.to_u64()].states[i] = w.step.blocks.states[i].get()
-            }
             hooks[0].phase(.Transforms)
-            finalize_bodies(mut w, mut hooks[0], t)
+            finalize_with_threads(mut w, mut hooks, t)
             hooks[0].phase(.JointEvents)
             report_joints(mut w)
             hooks[0].phase(.HitEvents)
@@ -45,14 +42,14 @@ pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w
             hooks[0].phase(.Refit)
             w.broad_phase.refit()
             hooks[0].phase(.Bullets)
-            finish_bullets(mut w, mut hooks[0], dt)
+            finish_bullets_with_threads(mut w, mut hooks, dt)
             hooks[0].phase(.SleepIslands)
             sleep_islands(mut w)
         }
     }
 
     hooks[0].phase(.Sensors)
-    update_sensors(mut w, mut hooks[0])
+    update_sensors_with_threads(mut w, mut hooks)
     end_step(mut w)
     hooks[0].phase(.Done)
 }

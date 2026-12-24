@@ -15,10 +15,10 @@ impl Marks for SharedMarks {
 }
 
 /// Lists what the solver reads of each awake body, and how fast it is before the step.
-priv fn list_bodies(mut w: World, threads: u64) needs { std.tasks.Tasks } {
+priv fn list_bodies(mut w: World, threads: u64, least: u64) needs { std.tasks.Tasks } {
     let awake = AWAKE_SET.to_u64()
     let n = w.sets[awake].sims.len()
-    let part = part_len(n, threads, 256)
+    let part = part_len(n, threads, least)
     let bodies = std.mem.take(mut w.step.solver_bodies)
     grow_to(mut bodies, n, SolverBody.of(BodySim {}))
     let sims: [BodySim] = w.sets[awake].sims
@@ -60,7 +60,7 @@ pub fn solve_with_threads<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes
     }
     lay_out_blocks(mut b, w.graph.colors, w.contact_surfaces, w.sets[AWAKE_SET.to_u64()].sims.len())
     plan_stages(mut b.stages, b, t.sub_steps, w.restitution_iterations)
-    list_bodies(mut w, threads)
+    list_bodies(mut w, threads, b.sizes.items)
     let slow = SlowBlock {
         contacts: std.mem.take(mut w.step.overflow), manifolds: std.mem.take(mut w.step.overflow_manifolds),
         joints: std.mem.replace(mut w.step.joints, JointBuffers.new()),
@@ -132,7 +132,7 @@ priv fn store_all(mut w: World, mut b: SolverBlocks, mut slow: SlowBlock, thread
 
 /// Every thread goes through all contacts, and writes those manifolds that are in its part of the list.
 priv fn store_manifolds(mut manifolds: Vec<Manifold>, b: SolverBlocks, hit_threshold: f32, any: std.sync.Atomic<bool>, threads: u64) needs { std.tasks.Tasks } {
-    let part = part_len(manifolds.len(), threads, 256)
+    let part = part_len(manifolds.len(), threads, b.sizes.items)
     std.tasks.par_for_chunks_mut(mut manifolds[..], part, { (k: u64, mut own: [Manifold]) -> () =>
         if store_part(mut own, k * part, b, hit_threshold) { any.store(true, .Relaxed) }
     })

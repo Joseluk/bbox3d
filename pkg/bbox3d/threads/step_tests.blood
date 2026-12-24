@@ -16,11 +16,11 @@ impl StepHooks for Rules {
     fn pre_solve(mut self_: Rules, shape_a: ShapeId, shape_b: ShapeId, point: Pos, normal: Vec3) -> bool { (shape_a.index1 ^ shape_b.index1) & 1 == 0 || normal.y.abs() > 0.5 }
 }
 
-/// Boxes, balls, capsules and rocks that fall, some of them fast or bouncing or rolling badly, on a floor of waves with walls. Among them are chains, a
-/// heavy plate with so many contacts that some find no color, a mill that turns, and a sensor.
+/// Boxes, balls, capsules and rocks that fall, some of them fast or bouncing or rolling badly, on a mesh, a height field and a compound
+/// between walls. Among them are chains, a heavy plate with so many contacts that some find no color, a mill that turns, and sensors.
 priv fn fair(count: i32) -> (World, Vec<BodyId>) fails { WorldError } {
     let w = World.new(WorldDef { hit_event_threshold: 0.5 })?
-    w.step.blocks.sizes = BlockSizes { contacts: 8, bodies: 8, joints: 2 }
+    w.step.blocks.sizes = BlockSizes { contacts: 8, bodies: 8, joints: 2, items: 8, sweeps: 1 }
     let ground = w.create_body(BodyDef {})?
     let .Some(waves) = Mesh.from_wave(24, 24, 1.0, 0.3, 0.2, 0.3) else { fail .InvalidInput }
     let floor = w.create_body(BodyDef { position: Pos.new(-12.0, 0.0, -12.0) })?
@@ -29,7 +29,14 @@ priv fn fair(count: i32) -> (World, Vec<BodyId>) fails { WorldError } {
         let _ = w.create_hull(ground, ShapeDef {}, Hull.from_offset_box(0.5, 6.0, 8.0, Vec3.new(6.5 * side, 4.0, 0.0)))?
         let _ = w.create_hull(ground, ShapeDef {}, Hull.from_offset_box(8.0, 6.0, 0.5, Vec3.new(0.0, 4.0, 6.5 * side)))?
     }
-    let _ = w.create_hull(ground, ShapeDef { is_sensor: true, enable_sensor_events: true }, Hull.from_offset_box(3.0, 1.0, 3.0, Vec3.new(0.0, 2.0, 0.0)))?
+    let hill = w.create_body(BodyDef { position: Pos.new(-6.0, 0.1, -6.0) })?
+    let _ = w.create_height_field(hill, ShapeDef {}, hills())?
+    let village = w.create_body(BodyDef { position: Pos.new(0.0, -0.1, 0.0) })?
+    let _ = w.create_compound(village, ShapeDef {}, small_village())?
+    for i in 0..6 {
+        let place = Vec3.new(-3.0 + 3.0 * (i % 3).to_f32(), 2.0, -2.0 + 4.0 * (i / 3).to_f32())
+        let _ = w.create_hull(ground, ShapeDef { is_sensor: true, enable_sensor_events: true }, Hull.from_offset_box(1.4, 1.0, 1.4, place))?
+    }
     let ids: Vec<BodyId> = []
 
     let plate = w.create_body(BodyDef { body_type: .Dynamic, position: Pos.new(0.0, 1.4, 0.0) })?
@@ -106,8 +113,8 @@ priv fn digest(w: World) -> u32 {
     for e in w.begin_events { h = hash_word(hash_word(hash_word(h, e.shape_a.index1.to_u32()), e.shape_b.index1.to_u32()), e.contact.index1.to_u32()) }
     for e in w.contact_end_events() { h = hash_word(hash_word(hash_word(h, e.shape_a.index1.to_u32()), e.shape_b.index1.to_u32()), e.contact.index1.to_u32()) }
     for e in w.hit_events { h = hash_word(hash_vec(hash_word(h, e.contact.index1.to_u32()), e.normal), e.approach_speed.to_bits()) }
-    for e in w.sensor_begin_events { h = hash_word(h, e.visitor.index1.to_u32()) }
-    for e in w.sensor_end_events() { h = hash_word(h, e.visitor.index1.to_u32()) }
+    for e in w.sensor_begin_events { h = hash_word(hash_word(h, e.sensor.index1.to_u32()), e.visitor.index1.to_u32()) }
+    for e in w.sensor_end_events() { h = hash_word(hash_word(h, e.sensor.index1.to_u32()), e.visitor.index1.to_u32()) }
     for e in w.joints.events { h = hash_word(h, e.joint.index1.to_u32()) }
     for j in w.joints.sphericals.items { h = hash_vec(h, j.linear_impulse) }
     for j in w.joints.revolutes.items { h = hash_vec(h, j.linear_impulse) }
