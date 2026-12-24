@@ -686,13 +686,15 @@ static void CaseJoint( Writer* w, Random* r, b3JointType kind, void ( *set )( b3
 	JointDefs def;
 	RandomJoint( r, kind, a, b, false, &def );
 	b3JointId joint = g_jointKinds[kind].create( world, &def );
+	bool away = false;
 	for ( int i = 0; i < 6; ++i )
 	{
 		int count = 1 + (int)RandomBelow( r, 3 );
 		int subSteps = 1 + (int)RandomBelow( r, 4 );
-		for ( int j = 0; j < count; ++j )
+		for ( int j = 0; j < count && away == false; ++j )
 		{
 			b3World_Step( world, 1.0f / 60.0f, subSteps );
+			away = RunsAway( world );
 		}
 		PutBody( w, a );
 		PutBody( w, b );
@@ -701,7 +703,7 @@ static void CaseJoint( Writer* w, Random* r, b3JointType kind, void ( *set )( b3
 		{
 			put( w, joint );
 		}
-		if ( RunsAway( world ) )
+		if ( away )
 		{
 			break;
 		}
@@ -720,8 +722,11 @@ static void CaseJoint( Writer* w, Random* r, b3JointType kind, void ( *set )( b3
 	Begin( w, "destroyed" );
 	PutBool( w, "valid", b3Joint_IsValid( joint ) );
 	End( w );
-	b3World_Step( world, 1.0f / 60.0f, 4 );
-	PutBody( w, b );
+	if ( away == false )
+	{
+		b3World_Step( world, 1.0f / 60.0f, 4 );
+		PutBody( w, b );
+	}
 	b3DestroyWorld( world );
 }
 

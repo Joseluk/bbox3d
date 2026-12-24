@@ -108,9 +108,15 @@ priv fn draw_world(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
         }
         last = id
     }
+    let away = false
     for _ in 0..4 {
-        for _ in 0..r.below(12) { world.step(1.0 / 60.0, 4)? }
-        if runs_away(world)? { break }
+        for _ in 0..r.below(12) {
+            if !away {
+                world.step(1.0 / 60.0, 4)?
+                away = runs_away(world)?
+            }
+        }
+        if away { break }
         if r.below(8) == 0 { world.step(0.0, 4)? }
         let options = bbox3d.DrawOptions {}
         if r.below(4) == 0 {

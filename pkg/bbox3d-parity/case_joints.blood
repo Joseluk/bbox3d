@@ -434,15 +434,21 @@ priv fn joint_case(mut out: Writer, mut r: Random, kind: bbox3d.JointType) fails
     let a = add_joined_body(mut r, mut w, if types < 2 { .Static } else if types == 2 { .Kinematic } else { .Dynamic })?
     let b = add_joined_body(mut r, mut w, if types == 3 { .Kinematic } else { .Dynamic })?
     let joint = bbox3d_scene.create_joint(mut w, a, b, random_joint(mut r, kind, w, a, b)?)?
+    let away = false
     for i in 0..6 {
         let count = 1 + r.below(3)
         let sub_steps = 1 + r.below(4).to_i32()
-        for _ in 0..count { w.step(1.0 / 60.0, sub_steps)? }
+        for _ in 0..count {
+            if !away {
+                w.step(1.0 / 60.0, sub_steps)?
+                away = runs_away(w)?
+            }
+        }
         put_joined_body(mut out, w, a)?
         put_joined_body(mut out, w, b)?
         put_any_joint(mut out, w, joint)?
         put_kind(mut out, w, joint, kind)?
-        if runs_away(w)? { break }
+        if away { break }
         let t = random_values(mut r)
         if kind != .Filter && i % 3 != 2 { set_kind(mut w, joint, kind, t)? } else { set_any_joint(mut w, joint, t)? }
     }
@@ -450,8 +456,10 @@ priv fn joint_case(mut out: Writer, mut r: Random, kind: bbox3d.JointType) fails
     out.begin("destroyed")
     out.bool("valid", w.is_joint_valid(joint))
     out.end()
-    w.step(1.0 / 60.0, 4)?
-    put_joined_body(mut out, w, b)?
+    if !away {
+        w.step(1.0 / 60.0, 4)?
+        put_joined_body(mut out, w, b)?
+    }
 }
 
 priv fn put_kind(mut out: Writer, w: bbox3d.World, id: bbox3d.JointId, kind: bbox3d.JointType) fails { bbox3d.WorldError } {

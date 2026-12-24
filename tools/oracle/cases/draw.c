@@ -159,14 +159,16 @@ void CaseDraw( Writer* w, Random* r )
 		}
 		last = id;
 	}
+	bool away = false;
 	for ( int i = 0; i < 4; ++i )
 	{
 		int steps = (int)RandomBelow( r, 12 );
-		for ( int j = 0; j < steps; ++j )
+		for ( int j = 0; j < steps && away == false; ++j )
 		{
 			b3World_Step( world, 1.0f / 60.0f, 4 );
+			away = RunsAway( world );
 		}
-		if ( RunsAway( world ) )
+		if ( away )
 		{
 			break;
 		}
