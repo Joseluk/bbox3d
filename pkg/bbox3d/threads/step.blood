@@ -21,11 +21,14 @@ pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w
     }
     let t = begin_step(mut w, dt, sub_steps)?
     hooks[0].phase(.Pairs)
-    update_pairs(mut w, mut hooks[0])
+    update_pairs_with_threads(mut w, mut hooks[0], threads)
 
     let will_solve = dt > 0.0 && !w.sets[AWAKE_SET.to_u64()].sims.is_empty()
     hooks[0].phase(.Collide)
-    if will_solve { collide_with_threads(mut w, mut hooks) } else { collide(mut w, mut hooks[0], false) }
+    if will_solve { collide_with_threads(mut w, mut hooks) } else {
+        rebuild_trees(mut w)
+        collide(mut w, mut hooks[0], false)
+    }
 
     if dt > 0.0 {
         w.step_index += 1

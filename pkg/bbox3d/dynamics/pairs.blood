@@ -27,16 +27,33 @@ pub struct PairBuffers {
 priv const BLOCK: u64 = 64
 
 pub fn update_pairs<H: StepHooks>(mut w: World, mut hooks: H) {
-    if !w.broad_phase.trees[0].has_moved() && !w.broad_phase.trees[1].needs_rebuild() && !w.broad_phase.trees[2].needs_rebuild() { return }
-    let found = PairBuffers {}
-    std.mem.swap(mut found, mut w.step.pairs)
-    found.keys.clear()
-    grow_to(mut found.candidates, 4 * BLOCK, Candidate {})
-    grow_to(mut found.meetings, BLOCK, Meeting {})
+    if !may_have_new_pairs(w) { return }
+    let found = std.mem.replace(mut w.step.pairs, PairBuffers {})
+    found.clear()
     // Compounds are only on static bodies.
     collide_trees(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[0].nodes, w.solids.compounds.len() > 0)
     collide_trees(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[1].nodes, false)
-    collide_with_itself(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[2].node_end().to_u64())
+    collide_with_itself(w, mut found, w.broad_phase.trees[2].nodes, 2, w.broad_phase.trees[2].node_end().to_u64())
+    make_contacts(mut w, mut hooks, mut found)
+    w.step.pairs = move found
+    rebuild_trees(mut w)
+}
+
+/// Whether anything moved since pairs were looked for.
+@inline
+priv fn may_have_new_pairs(w: World) -> bool {
+    w.broad_phase.trees[0].has_moved() || w.broad_phase.trees[1].needs_rebuild() || w.broad_phase.trees[2].needs_rebuild()
+}
+
+/// Ready to look for pairs.
+pub fn PairBuffers.clear(mut found: PairBuffers) {
+    found.keys.clear()
+    grow_to(mut found.candidates, 4 * BLOCK, Candidate {})
+    grow_to(mut found.meetings, BLOCK, Meeting {})
+}
+
+/// Makes a contact for each new pair that the user allows, in the order of the shapes.
+priv fn make_contacts<H: StepHooks>(mut w: World, mut hooks: H, mut found: PairBuffers) {
     w.broad_phase.trees[0].clear_moved()
     found.keys.sort_unstable()
     let (last_a, last_b, allowed) = (NONE, NONE, false)
@@ -48,15 +65,18 @@ pub fn update_pairs<H: StepHooks>(mut w: World, mut hooks: H) {
         last_b = b
         if allowed { create_contact(mut w, a, b, child) }
     }
-    std.mem.swap(mut found, mut w.step.pairs)
+}
+
+/// Makes the trees of what moves new, where it moved.
+priv fn rebuild_trees(mut w: World) {
     let _ = w.broad_phase.trees[2].rebuild(false)
     let _ = w.broad_phase.trees[1].rebuild(false)
 }
 
-/// Every two nodes that are together in a box, against each other. No pair is found twice, for two shapes are apart in only one place.
-priv fn collide_with_itself(w: World, mut found: PairBuffers, nodes: [TreeNode], end: u64) {
+/// Every two nodes from `start` to `end` that are together in a box, against each other. No pair is found twice, for two shapes are apart in only one place.
+priv fn collide_with_itself(w: World, mut found: PairBuffers, nodes: [TreeNode], start: u64, end: u64) {
     let count: u64 = 0
-    let pair: u64 = 2
+    let pair = start
     while pair < end {
         let two: [TreeNode] = nodes[pair..pair + 2]
         let hit = side_bits(BoxV.from_node(two, 0), BoxV.from_node(two, 1)) & 7 == 7
@@ -80,8 +100,13 @@ priv fn collide_trees(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nod
 /// Goes through the first meetings, and all that is inside: always the last block of them, so that the list stays short however many shapes
 /// are in one place.
 priv fn collide_nodes(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64, has_compounds: bool) {
+    let _ = open_nodes(w, mut found, nodes_a, nodes_b, start, std.u64.MAX, has_compounds)
+}
+
+/// The same, but stops once there are `enough` meetings, and says how many are left at the start of the list.
+priv fn open_nodes(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64, enough: u64, has_compounds: bool) -> u64 {
     let count = start
-    while count > 0 {
+    while count > 0 && count < enough {
         let taken = std.num.min(count, BLOCK)
         count = count - taken
         let block: [Meeting; 64] = [Meeting {}; 64]
@@ -92,6 +117,7 @@ priv fn collide_nodes(w: World, mut found: PairBuffers, nodes_a: [TreeNode], nod
         let plain = if has_compounds { expand_compounds(w, mut found, candidates) } else { candidates }
         look_up_candidates(w, mut found, plain)
     }
+    count
 }
 
 /// Goes through a block of meetings. Writes those inside and the candidates it finds, and returns how many of both there are.

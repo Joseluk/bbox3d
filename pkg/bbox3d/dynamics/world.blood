@@ -118,6 +118,7 @@ pub struct StepBuffers {
     /// The velocities before the step, for hit events.
     pub velocities: Vec<simd<f32, 8>>
     pub pairs: PairBuffers
+    pub pair_shares: PairShares
     pub masses: Vec<MassData>
     /// What the narrow phase needs of one thread. A list of one, since it is large, and here a world stays small to move.
     pub narrow: Vec<NarrowScratch>
@@ -147,7 +148,7 @@ pub fn StepBuffers.new() -> StepBuffers {
         poses: [], grown: BitSet.new(1024), awake: BitSet.new(1024), changed: BitSet.new(1024), hits: BitSet.new(1024), any_hits: false,
         awake_islands: BitSet.new(256),
         wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], runs: RunBuffers {}, run_ranges: [], outdated: BitSet.new(1024), joints: JointBuffers.new(), blocks: SolverBlocks {}, overflow: [],
-        overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
+        overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {}, pair_shares: PairShares {},
         masses: [], narrow: [NarrowScratch.new()], findings: [], motion_buffers: MotionBuffers {}, shapes: [], visitor_points: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0, toi: ToiIterations {},
     }

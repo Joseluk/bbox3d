@@ -1,0 +1,80 @@
+/// Finds the new pairs of shapes with several threads. What they find is sorted, so it does not matter who finds what.
+namespace bbox3d
+
+/// A part of the work: some pairs of nodes of the tree of dynamic bodies against each other, or some of `PairShares.meetings`.
+@derive(Copy)
+priv struct PairPart {
+    /// The other tree, or 2 for the tree of dynamic bodies itself.
+    tree: u64
+    start: u64
+    end: u64
+}
+
+pub struct PairShares {
+    /// For each thread.
+    buffers: Vec<PairBuffers> = []
+    /// Where the tree of dynamic bodies meets another one, some way down from the roots.
+    meetings: Vec<Meeting> = []
+    parts: Vec<PairPart> = []
+}
+
+/// As many parts for each thread, since some have much more to do than others.
+priv const PAIR_PARTS: u64 = 8
+
+/// Does what `update_pairs` does, but leaves the trees for `rebuild_trees`.
+priv fn update_pairs_with_threads<H: StepHooks>(mut w: World, mut hooks: H, threads: u64) needs { std.tasks.Tasks } {
+    if !may_have_new_pairs(w) { return }
+    let found = std.mem.replace(mut w.step.pairs, PairBuffers {})
+    let PairShares { buffers, meetings, parts } = std.mem.replace(mut w.step.pair_shares, PairShares {})
+    found.clear()
+    meetings.clear()
+    parts.clear()
+    let enough = PAIR_PARTS * threads
+    // The top of the trees is gone through here, until there is enough to share out.
+    for tree in 0..2u64 {
+        found.meetings[0] = Meeting { a: 1, b: 1 }
+        let left = open_nodes(w, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[tree].nodes, 1, enough, tree == 0 && w.solids.compounds.len() > 0)
+        let first = meetings.len()
+        for i in 0..left { meetings.push(found.meetings[i]) }
+        add_parts(mut parts, tree, first, first + left, part_len(left, enough, 1))
+    }
+    // Both nodes of a pair stay together.
+    let end = w.broad_phase.trees[2].node_end().to_u64()
+    add_parts(mut parts, 2, 2, end, (part_len(end, enough, w.step.blocks.sizes.items) + 1) & ~1)
+
+    grow_with(mut buffers, threads) { PairBuffers {} }
+    let ticket = std.sync.Atomic.new<u64>(0)
+    let count = std.num.clamp(parts.len(), 1, threads)
+    std.tasks.par_for_chunks_mut(mut buffers[0..count], 1, { (_k: u64, mut own: [PairBuffers]) -> () =>
+        find_pair_share(w, mut own[0], meetings, parts, ticket)
+    })
+    for i in 0..count { for key in buffers[i].keys { found.keys.push(key) } }
+    make_contacts(mut w, mut hooks, mut found)
+    w.step.pairs = move found
+    w.step.pair_shares = PairShares { buffers: move buffers, meetings: move meetings, parts: move parts }
+}
+
+priv fn add_parts(mut parts: Vec<PairPart>, tree: u64, first: u64, end: u64, len: u64) {
+    let start = first
+    while start < end {
+        parts.push(PairPart { tree: tree, start: start, end: std.num.min(start + len, end) })
+        start += len
+    }
+}
+
+priv fn find_pair_share(w: World, mut own: PairBuffers, meetings: [Meeting], parts: [PairPart], ticket: std.sync.Atomic<u64>) {
+    own.clear()
+    loop {
+        let i = ticket.fetch_add(1, .Relaxed)
+        if i >= parts.len { return }
+        let p = parts[i]
+        if p.tree == 2 {
+            collide_with_itself(w, mut own, w.broad_phase.trees[2].nodes, p.start, p.end)
+            continue
+        }
+        let count = p.end - p.start
+        grow_to(mut own.meetings, count, Meeting {})
+        for k in 0..count { own.meetings[k] = meetings[p.start + k] }
+        collide_nodes(w, mut own, w.broad_phase.trees[2].nodes, w.broad_phase.trees[p.tree].nodes, count, p.tree == 0 && w.solids.compounds.len() > 0)
+    }
+}

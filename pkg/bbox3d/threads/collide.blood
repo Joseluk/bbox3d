@@ -88,8 +88,15 @@ priv struct NarrowWorker<H> { hooks: H, found: NarrowFindings }
 
 /// Does what `collide` does.
 priv fn collide_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>) needs { std.tasks.Tasks } {
-    if !list_awake_contacts(mut w) { return }
+    if !list_awake_contacts(mut w) {
+        rebuild_trees(mut w)
+        return
+    }
     gather_poses(mut w)
+    // Nobody asks the trees anything until this is over, so two of the threads begin with making them new.
+    let trees: Vec<std.sync.Mutex<DynamicTree>> = Vec.new_linear()
+    for kind in 1..3u64 { trees.push_linear(std.sync.Mutex.new(std.mem.replace(mut w.broad_phase.trees[kind], DynamicTree.none()))) }
+    let tree_ticket = std.sync.Atomic.new<u64>(0)
     let workers: Vec<NarrowWorker<H>> = Vec.with_capacity(hooks.len())
     let spare = std.mem.take(mut w.step.findings)
     for hook in move std.mem.take(mut hooks) {
@@ -99,7 +106,15 @@ priv fn collide_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: 
     }
     let ticket = std.sync.Atomic.new<u64>(0)
     let words = std.num.max(w.step.awake.word_len() / (32 * workers.len()), 1)
-    std.tasks.par_for_chunks_mut(mut workers[..], 1, { (_k: u64, mut own: [NarrowWorker<H>]) -> () => collide_share(w, mut own[0].hooks, mut own[0].found, ticket, words) })
+    std.tasks.par_for_chunks_mut(mut workers[..], 1, { (_k: u64, mut own: [NarrowWorker<H>]) -> () =>
+        rebuild_share(trees, tree_ticket)
+        collide_share(w, mut own[0].hooks, mut own[0].found, ticket, words)
+    })
+    let kind: u64 = 1
+    for tree in move trees {
+        w.broad_phase.trees[kind] = std.sync.Mutex.into_inner(move tree)
+        kind += 1
+    }
     let findings: Vec<NarrowFindings> = Vec.with_capacity(hooks.len())
     for worker in move workers {
         let NarrowWorker { hooks: hook, found } = move worker
@@ -113,6 +128,19 @@ priv fn collide_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: 
     for found in move spare { findings.push(move found) }
     w.step.findings = move findings
     finish_collide(mut w)
+}
+
+/// Takes trees and rebuilds them until none is left, the larger one first.
+priv fn rebuild_share(trees: Vec<std.sync.Mutex<DynamicTree>>, ticket: std.sync.Atomic<u64>) {
+    loop {
+        let i = ticket.fetch_add(1, .Relaxed)
+        if i >= trees.len() { return }
+        rebuild_locked(trees[..], trees.len() - 1 - i)
+    }
+}
+
+priv fn rebuild_locked(trees: [std.sync.Mutex<DynamicTree>], i: u64) {
+    trees[i].with { (mut tree: DynamicTree) -> () => { let _ = tree.rebuild(false) } }
 }
 
 /// Takes some words of the set of awake contacts at a time and updates the contacts in them, until none are left.
