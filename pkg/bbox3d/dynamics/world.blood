@@ -100,6 +100,8 @@ pub struct StepBuffers {
     pub masses: Vec<MassData>
     /// What finding the points of two hulls needs, for each thread. There is one thread. It is large, and here a world stays small to move.
     pub collide: Vec<CollideScratch>
+    /// Where the shapes of the contact that is being computed touch, in the frame of the first.
+    pub local: LocalManifold
     pub shapes: Vec<i32>
     pub split: SplitBuffers
     /// The best island to split so far, and how long its stillest body has been still.
@@ -121,7 +123,7 @@ pub fn StepBuffers.new() -> StepBuffers {
         awake_islands: BitSet.new(256),
         wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], outdated: BitSet.new(1024), overflow: [],
         overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
-        masses: [], collide: [CollideScratch.new()], shapes: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
+        masses: [], collide: [CollideScratch.new()], local: LocalManifold {}, shapes: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0,
     }
 }

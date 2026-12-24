@@ -288,15 +288,25 @@ priv fn axis_cache(kind: SeparatingFeature, axis: SeparatingAxis) -> SatCache {
 /// The cache is that of the last step for the same two shapes, or an empty one.
 pub fn collide_hulls(mut cache: SatCache, mut scratch: CollideScratch, a: Hull, b: Hull, xf: Transform) -> LocalManifold {
     let m = LocalManifold {}
+    write_hull_contact(mut m, mut cache, mut scratch, a, b, xf)
+    m
+}
+
+/// As `collide_hulls`, into a manifold that may have been used before. Without points only their count means something.
+pub fn write_hull_contact(mut m: LocalManifold, mut cache: SatCache, mut scratch: CollideScratch, a: Hull, b: Hull, xf: Transform) {
+    m.point_count = 0
     cache.hit = false
     match cache.kind {
         .FaceA | .FaceB | .EdgePair => {
             if try_cached_axis(mut m, mut scratch, cache, a, b, xf) {
                 cache.hit = true
-                return m
+                return
             }
         }
-        .ManualFaceA | .ManualFaceB | .ManualEdgePair => return collide_by_hand(mut cache, mut scratch, a, b, xf)
+        .ManualFaceA | .ManualFaceB | .ManualEdgePair => {
+            m = collide_by_hand(mut cache, mut scratch, a, b, xf)
+            return
+        }
         .Invalid | .Backside | .ClosestPoints => ()
     }
 
@@ -306,15 +316,15 @@ pub fn collide_hulls(mut cache: SatCache, mut scratch: CollideScratch, a: Hull, 
     match q.separated {
         .FaceA => {
             cache = axis_cache(.FaceA, q.face_a)
-            return m
+            return
         }
         .FaceB => {
             cache = axis_cache(.FaceB, q.face_b)
-            return m
+            return
         }
         .EdgePair => {
             cache = axis_cache(.EdgePair, q.edge)
-            return m
+            return
         }
         _ => ()
     }
@@ -324,7 +334,7 @@ pub fn collide_hulls(mut cache: SatCache, mut scratch: CollideScratch, a: Hull, 
     } else if q.face_b.index_b != -1 {
         let _ = build_face_b_contact(mut m, mut cache, mut scratch, a, b, xf, q.face_b.index_a.to_u64(), q.face_b.index_b.to_u64())
     }
-    if q.edge.index_a == -1 { return m }
+    if q.edge.index_a == -1 { return }
 
     // Edges only when they are clearly better, or when the faces gave nothing.
     let face_separation = max_f32(q.face_a.separation, q.face_b.separation)
@@ -333,8 +343,7 @@ pub fn collide_hulls(mut cache: SatCache, mut scratch: CollideScratch, a: Hull, 
         let edge_cache = SatCache {}
         if build_edge_contact(mut edge_manifold, mut edge_cache, a, b, xf, q.edge.normal, q.edge.index_a.to_u8(), q.edge.index_b.to_u8()) {
             cache = edge_cache
-            return edge_manifold
+            m = edge_manifold
         }
     }
-    m
 }
