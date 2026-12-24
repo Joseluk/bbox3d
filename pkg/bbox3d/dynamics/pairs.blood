@@ -4,23 +4,36 @@
 /// of shapes that moved, and not with that of all shapes for each.
 namespace bbox3d
 
+/// Two nodes of one tree against two of another, or one instead of two: twice the index of the first of the two, and 1, 2 or 3 for the first,
+/// the second or both of them.
 @derive(Copy)
-priv struct NodePair { a: i32, b: i32 }
+priv struct Meeting { a: u32 = 0, b: u32 = 0 }
+
+/// Two shapes whose boxes overlap.
+@derive(Copy)
+priv struct Candidate { a: i32 = 0, b: i32 = 0 }
 
 /// What finding pairs needs, kept between steps.
 pub struct PairBuffers {
     /// The new pairs, to be sorted: the order of contacts does not depend on how the trees are made.
     priv keys: Vec<u64> = []
-    /// Made as long as two trees can need before they are gone through.
-    priv stack: Vec<NodePair> = []
+    /// What is still to be looked at, and before it what was.
+    priv meetings: Vec<Meeting> = []
+    /// Most of them have a contact already, which is looked up for many after each other.
+    priv candidates: Vec<Candidate> = []
 }
+
+/// How many candidates are gathered before they are looked up.
+priv const CANDIDATES: u64 = 256
 
 pub fn update_pairs<H: StepHooks>(mut w: World, mut hooks: H) {
     if !w.broad_phase.trees[0].has_moved() && !w.broad_phase.trees[1].needs_rebuild() && !w.broad_phase.trees[2].needs_rebuild() { return }
     let found = PairBuffers {}
     std.mem.swap(mut found, mut w.step.pairs)
     found.keys.clear()
-    for other in 0..2u64 { collide_branches(w, mut hooks, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[other].nodes, 0, 0) }
+    grow_to(mut found.candidates, CANDIDATES, Candidate {})
+    grow_to(mut found.meetings, 2 * SIBLINGS, Meeting {})
+    for other in 0..2u64 { collide_trees(w, mut hooks, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[other].nodes) }
     collide_with_itself(w, mut hooks, mut found, w.broad_phase.trees[2].nodes, w.broad_phase.trees[2].node_end().to_u64())
     w.broad_phase.trees[0].clear_moved()
     found.keys.sort_unstable()
@@ -35,107 +48,113 @@ pub fn update_pairs<H: StepHooks>(mut w: World, mut hooks: H) {
 
 /// Every two nodes that are together in a box, against each other. No pair is found twice, for two shapes are apart in only one place.
 priv fn collide_with_itself<H: StepHooks>(w: World, mut hooks: H, mut found: PairBuffers, nodes: [TreeNode], end: u64) {
+    let count: u64 = 0
     let pair: u64 = 2
     while pair < end {
-        if (nodes[pair].flag_index | nodes[pair + 1].flag_index) & MOVED_NODE != 0 {
-            collide_branches(w, mut hooks, mut found, nodes, nodes, pair, pair + 1)
-        }
+        let two: [TreeNode] = nodes[pair..pair + 2]
+        let hit = side_bits(BoxV.from_node(two, 0), BoxV.from_node(two, 1)) & 7 == 7
+        let moved = moved_bits(two) != 0
+        found.meetings[count] = Meeting { a: 2 * pair.to_u32() + 1, b: 2 * pair.to_u32() + 2 }
+        count = count + (if hit { 1u64 } else { 0 }) * (if moved { 1 } else { 0 })
         pair = pair + 2
+        if count == SIBLINGS || pair >= end {
+            collide_nodes(w, mut hooks, mut found, nodes, nodes, count)
+            count = 0
+        }
     }
 }
 
-/// Finds the pairs of a shape under one node with a shape under another, but not those of two shapes under the same.
-@inline
-priv fn collide_branches<H: StepHooks>(
-    w: World, mut hooks: H, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], root_a: u64, root_b: u64,
-) {
-    let a = nodes_a[root_a]
-    let b = nodes_b[root_b]
-    if (a.flag_index | b.flag_index) & MOVED_NODE == 0 || !BoxV.from_node(nodes_a, root_a).overlaps(BoxV.from_node(nodes_b, root_b)) { return }
-    // Each two nodes that are taken from the stack put at most four on it, one level below in both.
-    let deepest = 4 * (node_height(a) + node_height(b)).to_u64() + 8
-    grow_to(mut found.stack, deepest, NodePair { a: 0, b: 0 })
-    let count = meet(w, mut hooks, mut found, nodes_a, nodes_b, a, b, 0)
-    if count > 0 { collide_pairs(w, mut hooks, mut found, nodes_a, nodes_b, count) }
+/// How many nodes that are together are gathered before what is inside is looked at.
+priv const SIBLINGS: u64 = 32
+
+/// Finds the pairs of a shape in one tree with a shape in another.
+priv fn collide_trees<H: StepHooks>(w: World, mut hooks: H, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode]) {
+    found.meetings[0] = Meeting { a: 1, b: 1 }
+    collide_nodes(w, mut hooks, mut found, nodes_a, nodes_b, 1)
 }
 
-/// Goes through the pairs of nodes on the stack, and all that is inside.
-priv fn collide_pairs<H: StepHooks>(
+/// Goes through the first meetings, and all that is inside.
+priv fn collide_nodes<H: StepHooks>(
     w: World, mut hooks: H, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64,
 ) {
+    let next: u64 = 0
     let count = start
-    while count > 0 {
-        count = count - 1
-        let pair = found.stack[count]
-        let a: [TreeNode] = nodes_a[pair.a.to_u64()..pair.a.to_u64() + 2]
-        let b: [TreeNode] = nodes_b[pair.b.to_u64()..pair.b.to_u64() + 2]
-        // All four answers before anything is done with one, since each by itself is a guess that the processor gets wrong half of the time.
+    while next < count {
+        let (left, end, candidates) = meet_nodes(mut found.meetings, mut found.candidates, nodes_a, nodes_b, next, count)
+        next = left
+        count = end
+        look_up_candidates(w, mut hooks, mut found, candidates)
+        if count + 4 > found.meetings.len() { grow_to(mut found.meetings, count + 4, Meeting {}) }
+    }
+}
+
+/// Goes through the meetings from `start` on, until there are no more or one of the lists has no room. Returns which is the next one, how
+/// many there are, and how many candidates it found.
+///
+/// Whether nodes overlap, and whether they are leaves, are guesses that the processor gets wrong half of the time, so nothing here branches
+/// on them: what may be found is written, and counted only if it is. And it takes them in the order in which they are written, so that none
+/// has to wait for what the one before finds.
+priv fn meet_nodes(
+    mut meetings: [Meeting], mut candidates: [Candidate], nodes_a: [TreeNode], nodes_b: [TreeNode], start: u64, end: u64,
+) -> (u64, u64, u64) {
+    let next = start
+    let count = end
+    let found: u64 = 0
+    while next < count && count + 4 <= meetings.len() && found + 4 <= candidates.len() {
+        let meeting = meetings[next]
+        next = next + 1
+        let at_a = ((meeting.a >> 2) << 1).to_u64()
+        let at_b = ((meeting.b >> 2) << 1).to_u64()
+        let a: [TreeNode] = nodes_a[at_a..at_a + 2]
+        let b: [TreeNode] = nodes_b[at_b..at_b + 2]
         let (a0, a1, b0, b1) = (BoxV.from_node(a, 0), BoxV.from_node(a, 1), BoxV.from_node(b, 0), BoxV.from_node(b, 1))
-        let hits = touch(a0, b0, a[0], b[0]) | (touch(a0, b1, a[0], b[1]) << 1) | (touch(a1, b0, a[1], b[0]) << 2) | (touch(a1, b1, a[1], b[1]) << 3)
-        while hits != 0 {
-            let k = hits.trailing_zeros()
-            hits = hits.clear_lowest()
-            count = meet(w, mut hooks, mut found, nodes_a, nodes_b, a[k >> 1], b[k & 1], count)
-        }
-    }
-}
-
-/// 1 if two nodes overlap and one of them has moved, or else 0.
-@inline(always)
-priv fn touch(box_a: BoxV, box_b: BoxV, a: TreeNode, b: TreeNode) -> u64 {
-    let moved = (((a.flag_index | b.flag_index) & MOVED_NODE) / MOVED_NODE).to_u64()
-    if box_a.overlaps(box_b) { moved } else { 0 }
-}
-
-/// What to do with two nodes that overlap. Returns how many pairs of nodes are on the stack then.
-@inline(always)
-priv fn meet<H: StepHooks>(
-    w: World, mut hooks: H, mut found: PairBuffers, nodes_a: [TreeNode], nodes_b: [TreeNode], a: TreeNode, b: TreeNode, count: u64,
-) -> u64 {
-    if a.is_leaf() && b.is_leaf() {
-        add_pair(w, mut hooks, mut found, a.height, b.height)
-    } else if a.is_leaf() {
-        collide_leaf(w, mut hooks, mut found, a, nodes_b, b.index(), count)
-    } else if b.is_leaf() {
-        collide_leaf(w, mut hooks, mut found, b, nodes_a, a.index(), count)
-    } else {
-        found.stack[count] = NodePair { a: a.index(), b: b.index() }
-        return count + 1
-    }
-    count
-}
-
-/// Finds the pairs of one shape with those in the two nodes at `pair`. The stack is free from `bottom` on.
-priv fn collide_leaf<H: StepHooks>(
-    w: World, mut hooks: H, mut found: PairBuffers, leaf: TreeNode, nodes: [TreeNode], pair: i32, bottom: u64,
-) {
-    let box = BoxV.from_aabb(leaf.aabb)
-    let moved = leaf.flag_index & MOVED_NODE
-    let shape = leaf.height
-    let count = bottom
-    let at = pair
-    loop {
-        let two: [TreeNode] = nodes[at.to_u64()..at.to_u64() + 2]
+        // Four bits for each two nodes, of which three have to be set.
+        let sides = side_bits(a0, b0) | (side_bits(a0, b1) << 4) | (side_bits(a1, b0) << 8) | (side_bits(a1, b1) << 12)
+        let moved = of_a(moved_bits(a)) | of_b(moved_bits(b))
+        let hits = ((sides & 0x7777) + 0x1111) & of_a(meeting.a & 3) & of_b(meeting.b & 3) & moved
+        let next_a = [inside_or_itself(a[0], 2 * at_a.to_u32() + 1), inside_or_itself(a[1], 2 * at_a.to_u32() + 2)]
+        let next_b = [inside_or_itself(b[0], 2 * at_b.to_u32() + 1), inside_or_itself(b[1], 2 * at_b.to_u32() + 2)]
         for i in 0..2u64 {
-            if (two[i].flag_index | moved) & MOVED_NODE == 0 || !box.overlaps(BoxV.from_node(two, i)) { continue }
-            if two[i].is_leaf() {
-                add_pair(w, mut hooks, mut found, shape, two[i].height)
-            } else {
-                found.stack[count] = NodePair { a: two[i].index(), b: 0 }
-                count = count + 1
+            for j in 0..2u64 {
+                let hit = (hits >> (8 * i + 4 * j + 3).to_u32()) & 1
+                let both_leaves = (a[i].flag_index & b[j].flag_index) >> 31
+                candidates[found] = Candidate { a: a[i].height, b: b[j].height }
+                found = found + (hit & both_leaves).to_u64()
+                meetings[count] = Meeting { a: next_a[i], b: next_b[j] }
+                count = count + (hit & (both_leaves ^ 1)).to_u64()
             }
         }
-        if count == bottom { return }
-        count = count - 1
-        at = found.stack[count].a
     }
+    (next, count, found)
 }
 
-priv fn add_pair<H: StepHooks>(w: World, mut hooks: H, mut found: PairBuffers, shape_a: i32, shape_b: i32) {
-    let a = std.num.min(shape_a, shape_b)
-    let b = std.num.max(shape_a, shape_b)
-    let key = pair_key(a, b, 0)
-    if !w.broad_phase.pairs.contains(key) && should_make_pair(w, mut hooks, a, b) { found.keys.push(key) }
+/// The three lower bits are set if two boxes overlap.
+@inline(always)
+priv fn side_bits(a: BoxV, b: BoxV) -> u32 { ((a.lower <= b.upper) & (b.lower <= a.upper)).bitmask() }
+
+/// 1, 2 or 3 if the first, the second or both nodes have moved, or else 0.
+@inline(always)
+priv fn moved_bits(two: [TreeNode]) -> u32 { ((two[0].flag_index >> 30) & 1) | ((two[1].flag_index >> 29) & 2) }
+
+/// Bit 3 of the four bits of each two nodes, if the one of A is among `which`.
+@inline(always)
+priv fn of_a(which: u32) -> u32 { (which & 1) * 0x0088 | (which >> 1) * 0x8800 }
+
+@inline(always)
+priv fn of_b(which: u32) -> u32 { (which & 1) * 0x0808 | (which >> 1) * 0x8080 }
+
+/// Both nodes inside a node, or a leaf as it is.
+@inline(always)
+priv fn inside_or_itself(node: TreeNode, itself: u32) -> u32 { if node.is_leaf() { itself } else { 2 * node.index().to_u32() + 3 } }
+
+/// Keeps the candidates that need a contact and have none.
+priv fn look_up_candidates<H: StepHooks>(w: World, mut hooks: H, mut found: PairBuffers, count: u64) {
+    for candidate in found.candidates[0..count] {
+        let key = pair_key(candidate.a, candidate.b, 0)
+        if w.broad_phase.pairs.contains(key) { continue }
+        let (a, b, _child) = pair_of_key(key)
+        if should_make_pair(w, mut hooks, a, b) { found.keys.push(key) }
+    }
 }
 
 /// Whether two shapes whose boxes overlap can have a contact. What is asked does not depend on where they are.
