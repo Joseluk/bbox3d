@@ -100,11 +100,12 @@ pub fn solve_constraints(mut w: World, t: StepTimes) {
     if prepare_overflow(mut w.step.overflow, mut w.step.overflow_manifolds, w.graph.colors[overflow].others, mut w.contacts, mut w.manifolds,
         w.sets[awake].sims, w.sets[fixed].sims, w.sets[awake].states, k, warm) { any_restitution = true }
 
+    prepare_motions(mut w.step.motions, mut w.step.gyroscopes, w.sets[awake].sims, w.gravity, t.h)
     w.step.velocities.clear()
     for state in w.sets[awake].states { w.step.velocities.push(state.velocity) }
 
     for _sub_step in 0..t.sub_steps {
-        integrate_velocities(mut w.sets[awake].states, w.sets[awake].sims, w.gravity, t.h)
+        integrate_velocities(mut w.sets[awake].states, w.step.motions, w.step.gyroscopes, t.h)
 
         warm_start_overflow(mut w.sets[awake].states, w.step.overflow, w.step.overflow_manifolds)
         for c in w.step.colors { warm_start_wide(mut w.sets[awake].states, w.step.wide[c.start..c.end]) }

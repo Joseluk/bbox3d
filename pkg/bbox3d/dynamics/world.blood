@@ -75,6 +75,9 @@ pub struct StepBuffers {
     pub overflow_manifolds: Vec<OverflowManifold>
     /// Places in the awake set of fast bullets.
     pub bullets: Vec<i32>
+    /// What gravity, forces and damping do to each awake body.
+    pub motions: Vec<BodyMotion>
+    pub gyroscopes: Vec<WideGyroscope>
     /// The velocities before the step, for hit events.
     pub velocities: Vec<simd<f32, 8>>
     pub pairs: PairBuffers
@@ -99,7 +102,7 @@ pub struct ColorRange { pub color: i32 = NONE, pub start: u64 = 0, pub end: u64 
 pub fn StepBuffers.new() -> StepBuffers {
     StepBuffers {
         awake: BitSet.new(1024), changed: BitSet.new(1024), hits: BitSet.new(1024), any_hits: false, awake_islands: BitSet.new(256),
-        wide: [], colors: [], overflow: [], overflow_manifolds: [], bullets: [], velocities: [], pairs: PairBuffers {},
+        wide: [], colors: [], overflow: [], overflow_manifolds: [], bullets: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
         masses: [], collide: [CollideScratch.new()], shapes: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0,
     }
