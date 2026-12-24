@@ -201,6 +201,12 @@ pub fn World.body_extent(w: World, id: BodyId) -> ShapeExtent fails { WorldError
     ShapeExtent { min_extent: sim.min_extent, max_extent: sim.max_extent }
 }
 
+/// How far the body can reach from its own origin along each of its axes, at most.
+pub fn World.body_extent_from_origin(w: World, id: BodyId) -> Vec3 fails { WorldError } {
+    let sim = w.sim_at(w.body_index(id)?)
+    sim.max_extent.add(sim.local_center.abs())
+}
+
 pub fn World.shape_count(w: World, id: BodyId) -> i32 fails { WorldError } { w.bodies[w.body_index(id)?.to_u64()].shape_count }
 
 /// The shapes of a body, the last one first.

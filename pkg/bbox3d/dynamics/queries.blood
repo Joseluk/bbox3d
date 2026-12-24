@@ -10,12 +10,19 @@ pub struct RayHit {
     /// How much of the translation was done. 0 if it began inside.
     pub fraction: f32 = 0.0,
     pub user_material_id: u64 = 0,
+    /// The triangle of a mesh or of a height field.
+    pub triangle_index: i32 = 0,
+    /// The part of a compound.
+    pub child_index: i32 = 0,
+    /// How much work it was to find.
+    pub iterations: u32 = 0,
 }
 
 priv fn ray_hit(w: World, shape: i32, origin: Pos, out: CastOutput) -> RayHit {
     RayHit {
         shape: w.shape_id(shape), point: origin.offset(out.point), normal: out.normal, fraction: out.fraction,
-        user_material_id: w.shapes[shape.to_u64()].material.user_material_id,
+        user_material_id: w.shapes[shape.to_u64()].material.user_material_id, triangle_index: out.triangle_index, child_index: out.child_index,
+        iterations: out.iterations,
     }
 }
 
