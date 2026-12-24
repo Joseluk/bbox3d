@@ -20,10 +20,6 @@ priv fn push_quat(mut out: std.bytes.Bytes, q: Quat) {
 }
 priv fn next_rotation(mut r: ByteReader) -> Quat fails { RecordingError } { quat_at(r.take(16)?, 0) }
 
-priv fn push_transform(mut out: std.bytes.Bytes, t: Transform) {
-    push_vec3(mut out, t.p)
-    push_quat(mut out, t.q)
-}
 priv fn next_transform(mut r: ByteReader) -> Transform fails { RecordingError } { transform_at(r.take(28)?, 0) }
 
 priv fn push_mass(mut out: std.bytes.Bytes, m: MassData) {

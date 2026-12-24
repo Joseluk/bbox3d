@@ -5,7 +5,8 @@ namespace bbox3d
 /// Which joints a set or a color has, and where what each has is in the bytes. It is read when the joints are known.
 priv struct JointPlaces { at: Vec<u64> }
 
-/// The world of an image, whose hulls and meshes are in `shapes`. With `own` it takes the data of the user, and what comes after the image.
+/// The world of an image, whose shapes are made of what is in `shapes`. With `own` it takes the data of the user, and what comes after the image. If
+/// nothing does it is one of Box3D.
 priv fn read_image(data: [u8], mut shapes: GeometryTable, world: u16, own: bool) -> World fails { RecordingError } {
     let r = ByteReader { data: data }
     if r.left() < 16 { fail .Broken }
@@ -14,7 +15,7 @@ priv fn read_image(data: [u8], mut shapes: GeometryTable, world: u16, own: bool)
     if version != IMAGE_VERSION || layout != IMAGE_LAYOUT || flags & ~IMAGE_CHECKED != 0 { fail .OtherVersion }
 
     let w = try { World.new(WorldDef { world: world })? } catch { _ => fail .Broken }
-    read_settings(mut w, mut r)?
+    let compounds = read_settings(mut w, mut r)?
     w.body_ids = read_ids(mut r)?
     w.shape_ids = read_ids(mut r)?
     w.contact_ids = read_ids(mut r)?
@@ -25,6 +26,7 @@ priv fn read_image(data: [u8], mut shapes: GeometryTable, world: u16, own: bool)
     read_sets(mut w, mut r, mut places)?
     let body_names = read_body_list(mut w, mut r)?
     let shape_names = read_shape_list(mut w, mut r, mut shapes)?
+    if compound_shapes(w) != compounds { fail .Broken }
     let boxes = r.count(24)?
     if boxes != w.shapes.len() { fail .Broken }
     for _i in 0..boxes { w.fat_aabbs.push(aabb_at(r.take(24)?, 0)) }
@@ -37,7 +39,10 @@ priv fn read_image(data: [u8], mut shapes: GeometryTable, world: u16, own: bool)
     read_graph(mut w, mut r, mut places)?
     for at in places.at { read_joint_sim(data[at..at + JOINT_SIM_SIZE], mut w.joints)? }
     read_names(mut w, mut r, body_names, shape_names)?
-    if own { read_extra(mut w, mut r)? } else { forget_user_data(mut w) }
+    if own && r.left() > 0 { read_extra(mut w, mut r)? } else {
+        forget_user_data(mut w)
+        for i in 0..3u64 { drop_unused_proxies(mut w.broad_phase.trees[i]) }
+    }
     if !is_sound_world(w) { fail .Broken }
     w
 }
@@ -49,7 +54,8 @@ priv fn forget_user_data(mut w: World) {
     for joint in mut w.joints.list { joint.user_data = 0 }
 }
 
-priv fn read_settings(mut w: World, mut r: ByteReader) fails { RecordingError } {
+/// Gives how many shapes are compounds.
+priv fn read_settings(mut w: World, mut r: ByteReader) -> i32 fails { RecordingError } {
     let b: [u8] = r.take(97)?
     w.gravity = vec3_at(b, 0)
     w.hit_event_threshold = f32_at(b, 12)
@@ -66,7 +72,6 @@ priv fn read_settings(mut w: World, mut r: ByteReader) fails { RecordingError } 
     w.inv_h = f32_at(b, 60)
     w.inv_dt = f32_at(b, 64)
     w.end_event_index = u32_at(b, 68).to_u64()
-    if i32_at(b, 72) != 0 { fail .UnknownShape }
     w.max_capacity = Capacity {
         static_shape_count: i32_at(b, 76), dynamic_shape_count: i32_at(b, 80), static_body_count: i32_at(b, 84), dynamic_body_count: i32_at(b, 88),
         contact_count: i32_at(b, 92),
@@ -78,9 +83,10 @@ priv fn read_settings(mut w: World, mut r: ByteReader) fails { RecordingError } 
     w.enable_restitution_propagation = flags & 0x10 != 0
     // No step goes this far, and neither number may go over its end.
     if w.end_event_index > 1 || w.step_index >> 62 != 0 || w.restitution_iterations > MAX_RESTITUTION_ITERATIONS { fail .Broken }
+    i32_at(b, 72)
 }
 
-priv fn read_list(mut r: ByteReader) -> Vec<i32> fails { RecordingError } {
+priv fn read_numbers(mut r: ByteReader) -> Vec<i32> fails { RecordingError } {
     let n = r.count(4)?
     let b: [u8] = r.take(4 * n)?
     let list = Vec.with_capacity<i32>(n)
@@ -90,7 +96,7 @@ priv fn read_list(mut r: ByteReader) -> Vec<i32> fails { RecordingError } {
 
 priv fn read_ids(mut r: ByteReader) -> IdPool fails { RecordingError } {
     let next = r.i32()?
-    IdPool { next: next, free: read_list(mut r)? }
+    IdPool { next: next, free: read_numbers(mut r)? }
 }
 
 /// Notes where some joint sims are, and gives the ids of the joints.
@@ -112,8 +118,8 @@ priv fn read_sets(mut w: World, mut r: ByteReader, mut places: JointPlaces) fail
         for _i in 0..r.count(SIM_SIZE)? { set.sims.push(read_sim(r.take(SIM_SIZE)?)) }
         for _i in 0..r.count(STATE_SIZE)? { set.states.push(read_state(r.take(STATE_SIZE)?)) }
         set.joints = note_joints(mut r, mut places)?
-        set.contacts = read_list(mut r)?
-        set.islands = read_list(mut r)?
+        set.contacts = read_numbers(mut r)?
+        set.islands = read_numbers(mut r)?
         w.sets.push(move set)
     }
 }
@@ -149,6 +155,8 @@ priv fn read_shape_list(mut w: World, mut r: ByteReader, mut shapes: GeometryTab
                 shape.material_count = count_of(materials)
                 if materials.len() == 1 { materials.clear() }
             }
+            // Its children say which of them they have.
+            if shape.geometry is .Compound { compound } && count_of(w.solids.compounds.items[compound.to_u64()].materials) != shape.material_count { fail .Broken }
         } else if !materials.is_empty() || kind != NONE { fail .Broken }
         w.shapes.push(shape)
         w.shape_names.push("")
@@ -158,7 +166,7 @@ priv fn read_shape_list(mut w: World, mut r: ByteReader, mut shapes: GeometryTab
     names
 }
 
-/// What a shape is made of. `known` says where in the world the hulls and meshes are that came already.
+/// What a shape is made of. `known` says where in the world each of `shapes` is that came already.
 priv fn read_geometry(mut w: World, mut r: ByteReader, mut shapes: GeometryTable, mut known: Vec<i32>, kind: i32) -> Geometry fails { RecordingError } {
     match kind {
         5 => {
@@ -174,18 +182,21 @@ priv fn read_geometry(mut w: World, mut r: ByteReader, mut shapes: GeometryTable
             let mesh = use_solid(mut w, mut shapes, mut known, r.u32()?, MESH_BYTES)?
             .Mesh { mesh: mesh, scale: vec3_at(r.take(12)?, 0) }
         }
-        1 | 2 => fail .UnknownShape,
+        2 => .HeightField { field: use_solid(mut w, mut shapes, mut known, r.u32()?, HEIGHT_BYTES)? },
+        1 => .Compound { compound: use_solid(mut w, mut shapes, mut known, r.u32()?, COMPOUND_BYTES)? },
         _ => fail .Broken,
     }
 }
 
-/// Counts one more shape that has a hull or a mesh, and says where the world has it.
+/// Counts one more shape that is made of something in `shapes`, and says where the world has that.
 priv fn use_solid(mut w: World, mut shapes: GeometryTable, mut known: Vec<i32>, id: u32, kind: u8) -> i32 fails { RecordingError } {
     let i = read_solid(mut shapes, id, kind)?
     let there = known[i]
     match shapes.entries[i].solid {
         .Hull { hull } => if there == NONE { known[i] = w.solids.hulls.add(hull) } else { w.solids.hulls.add_use(there) },
         .Mesh { mesh } => if there == NONE { known[i] = w.solids.meshes.add(mesh) } else { w.solids.meshes.add_use(there) },
+        .Field { field } => if there == NONE { known[i] = w.solids.fields.add(field) } else { w.solids.fields.add_use(there) },
+        .Compound { compound } => if there == NONE { known[i] = w.solids.compounds.add(compound) } else { w.solids.compounds.add_use(there) },
         .Unread => fail .Broken,
     }
     known[i]
@@ -210,14 +221,31 @@ priv fn has_known_points(simplex: SimplexCache, points_a: u64, points_b: u64) ->
     true
 }
 
-/// How many points `Geometry.cloud` gives of a convex shape.
-priv fn point_count_of(w: World, g: Geometry) -> u64 {
-    match g {
-        .Sphere { .. } => 1,
-        .Capsule { .. } => 2,
-        .Hull { hull } => w.solids.hulls.items[hull.to_u64()].points.len(),
-        .Mesh { .. } => 0,
-    }
+/// How many of everything a shape has that a contact can name. A surface has none: its triangles are looked at one by one.
+@derive(Copy)
+priv struct PartCounts { points: u64 = 0, faces: u64 = 0, edges: u64 = 0 }
+
+priv fn hull_parts(h: Hull) -> PartCounts { PartCounts { points: h.points.len(), faces: h.planes.len(), edges: h.edges.len() } }
+
+/// The parts of a shape, or of that child of a compound. `.None` if there is no such child.
+priv fn count_parts(w: World, g: Geometry, child: i32) -> Option<PartCounts> {
+    if !(g is .Compound { .. }) && child != 0 { return .None }
+    .Some(match g {
+        .Sphere { .. } => PartCounts { points: 1 },
+        .Capsule { .. } => PartCounts { points: 2 },
+        .Hull { hull } => hull_parts(w.solids.hulls.items[hull.to_u64()]),
+        .Mesh { .. } | .HeightField { .. } => PartCounts {},
+        .Compound { compound } => {
+            let c: Compound = w.solids.compounds.items[compound.to_u64()]
+            if child < 0 || child.to_u64() >= c.child_count() { return .None }
+            match c.child(child.to_u64()).kind {
+                .Sphere { .. } => PartCounts { points: 1 },
+                .Capsule { .. } => PartCounts { points: 2 },
+                .Hull { hull } => hull_parts(c.shared_hulls[hull.to_u64()]),
+                .Mesh { .. } => PartCounts {},
+            }
+        }
+    })
 }
 
 priv fn read_contacts(mut w: World, mut r: ByteReader, data: [u8]) fails { RecordingError } {
@@ -239,20 +267,25 @@ priv fn read_contacts(mut w: World, mut r: ByteReader, data: [u8]) fails { Recor
         let a = w.shapes[sim.shape_a.to_u64()].geometry
         let shape_b = w.shapes[sim.shape_b.to_u64()].geometry
         let is_mesh = sim.flags & SIM_MESH != 0
-        if is_mesh == a.is_convex() || !shape_b.is_convex() || manifolds < 0 || manifolds > (if is_mesh { MAX_MANIFOLDS.to_i32() } else { 1 }) { fail .Broken }
+        let .Some(first) = count_parts(w, a, c.child_index) else { fail .Broken }
+        let second = count_parts(w, shape_b, 0) ?? PartCounts {}
+        if a is .Compound { .. } { sim.flags = sim.flags | SIM_COMPOUND }
+        if is_mesh == (first.points > 0) || second.points == 0 || manifolds < 0 || manifolds > (if is_mesh { MAX_MANIFOLDS.to_i32() } else { 1 }) { fail .Broken }
 
         let surface = read_contact_surface(b)
         surface.manifold_start = w.manifolds.alloc(manifolds)
         surface.manifold_count = manifolds
         for k in 0..manifolds { w.manifolds.all[(surface.manifold_start + k).to_u64()] = read_manifold(r.take(MANIFOLD_SIZE)?)? }
-        if is_mesh { read_patch(mut w, mut r, i.to_i32(), aabb_at(b, 168), a, shape_b, surface)? } else if a is .Hull { hull: ha } && shape_b is .Hull { hull: hb } {
+        if is_mesh { read_patch(mut w, mut r, i.to_i32(), aabb_at(b, 168), triangles_of(w, a, c.child_index), shape_b, surface)? } else if first.faces > 0 && shape_b is .Hull { hull: hb } {
             c.sat_cache = read_sat(b[152..168])?
-            let first = w.solids.hulls.items[ha.to_u64()]
             let even = c.sat_cache.kind != .EdgePair || c.sat_cache.index_a & 1 == 0
-            if !even || !has_known_features(c.sat_cache, first.planes.len(), first.edges.len(), w.solids.hulls.items[hb.to_u64()]) { fail .Broken }
+            if !even || !has_known_features(c.sat_cache, first.faces, first.edges, w.solids.hulls.items[hb.to_u64()]) { fail .Broken }
         } else {
             c.simplex_cache = read_simplex(b[152..168])
-            if !has_known_points(c.simplex_cache, point_count_of(w, a), point_count_of(w, shape_b)) { fail .Broken }
+            // A child that is rounder than the other shape is looked at second.
+            let turned = a is .Compound { .. } && first.points < second.points
+            let (points_a, points_b) = if turned { (second.points, first.points) } else { (first.points, second.points) }
+            if !has_known_points(c.simplex_cache, points_a, points_b) { fail .Broken }
         }
         w.contacts.push(c)
         w.contact_sims.push(sim)
@@ -261,9 +294,8 @@ priv fn read_contacts(mut w: World, mut r: ByteReader, data: [u8]) fails { Recor
     }
 }
 
-/// The triangles near a contact with a mesh, from the least to the greatest.
-priv fn read_patch(mut w: World, mut r: ByteReader, contact: i32, box: AABB, a: Geometry, b: Geometry, surface: ContactSurface) fails { RecordingError } {
-    let known = if a is .Mesh { mesh, .. } { w.solids.meshes.items[mesh.to_u64()].triangle_count() } else { 0 }
+/// The triangles near a contact with a surface that has `known` of them, from the least to the greatest.
+priv fn read_patch(mut w: World, mut r: ByteReader, contact: i32, box: AABB, known: u64, b: Geometry, surface: ContactSurface) fails { RecordingError } {
     for k in 0..surface.manifold_count {
         let m = w.manifolds.all[(surface.manifold_start + k).to_u64()]
         for j in 0..m.point_count.to_u64() { if m.points[j].triangle_index < 0 || m.points[j].triangle_index.to_u64() >= known { fail .Broken } }
@@ -297,7 +329,7 @@ priv fn read_patch(mut w: World, mut r: ByteReader, contact: i32, box: AABB, a: 
                 w.patches.caches.simplex[start + k] = simplex
             }
             // Nothing is searched for a sphere, and what Box3D has there is whatever that memory had before.
-            .Sphere { .. } | .Mesh { .. } => (),
+            .Sphere { .. } | .Mesh { .. } | .HeightField { .. } | .Compound { .. } => (),
         }
     }
 }
@@ -333,7 +365,7 @@ priv fn read_sensors(mut w: World, mut r: ByteReader) fails { RecordingError } {
 
 priv fn read_islands(mut w: World, mut r: ByteReader) fails { RecordingError } {
     for _k in 0..r.count(28)? {
-        let island = Island { set_index: r.i32()?, local_index: r.i32()?, id: r.i32()?, removed: r.i32()?, bodies: read_list(mut r)?, contacts: [], joints: [] }
+        let island = Island { set_index: r.i32()?, local_index: r.i32()?, id: r.i32()?, removed: r.i32()?, bodies: read_numbers(mut r)?, contacts: [], joints: [] }
         for _i in 0..r.count(12)? {
             let b: [u8] = r.take(12)?
             island.contacts.push(ContactLink { contact: i32_at(b, 0), body_a: i32_at(b, 4), body_b: i32_at(b, 8) })
@@ -365,7 +397,6 @@ priv fn read_tree(mut r: ByteReader) -> DynamicTree fails { RecordingError } {
         t.proxies.push(TreeProxy { user_data: u64_at(b, 0), category_bits: u64_at(b, 8), node: i32_at(b, 16), next: i32_at(b, 20) })
     }
     if !is_sound_tree(t, false) { fail .Broken }
-    drop_unused_proxies(mut t)
     t
 }
 
@@ -413,7 +444,7 @@ priv fn read_graph(mut w: World, mut r: ByteReader, mut places: JointPlaces) fai
             for i in 0..words { w.graph.colors[k].bodies.words[i] = r.u64()? }
         }
         w.graph.colors[k].joints = note_joints(mut r, mut places)?
-        w.graph.colors[k].convex = read_list(mut r)?
+        w.graph.colors[k].convex = read_numbers(mut r)?
         for _i in 0..r.count(12)? { w.graph.colors[k].others.push(i32_at(r.take(12)?, 0)) }
     }
 }
@@ -439,9 +470,11 @@ priv fn read_names(mut w: World, mut r: ByteReader, bodies: [u32], shapes: [u32]
 priv fn own_shape_id(w: World, x: u64) -> ShapeId { ShapeId { world: w.world_id, ..ShapeId.from_u64(x) } }
 
 priv fn read_extra(mut w: World, mut r: ByteReader) fails { RecordingError } {
-    // An image of Box3D ends here.
-    if r.left() == 0 { return forget_user_data(mut w) }
     if r.u32()? != EXTRA_MAGIC { fail .Broken }
+    w.step.toi = ToiIterations { distance: r.u32()?, push_back: r.u32()?, root: r.u32()? }
+    w.step.recycled_contacts = r.i32()?
+    w.step.sat_calls = r.i32()?
+    w.step.sat_cache_hits = r.i32()?
     let k = w.end_event_index
     for _i in 0..r.count(24)? {
         let b: [u8] = r.take(24)?

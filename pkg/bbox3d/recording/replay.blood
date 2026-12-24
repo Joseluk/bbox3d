@@ -210,7 +210,7 @@ priv fn play_record<H: StepHooks>(mut p: Replay, mut hooks: H) fails { Recording
     if names_world(op) { let _ = r.u32()? }
     let known = try { play_operation(mut p.world, mut p.bodies, mut p.queries, mut p.hits, mut p.next_key, mut p.has_diverged, mut p.shapes, mut hooks, op, mut r)? } catch {
         // What the recorded world took this one has to take too.
-        WorldError.StaleId | WorldError.InvalidInput | WorldError.TooManyShapes | WorldError.WrongJointType => fail .Broken,
+        WorldError.StaleId | WorldError.InvalidInput | WorldError.TooManyShapes | WorldError.WrongJointType | WorldError.NotStatic => fail .Broken,
         _ => ?
     }
     if known && r.left() != 0 { fail .Broken }

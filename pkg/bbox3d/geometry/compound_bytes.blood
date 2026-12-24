@@ -174,7 +174,7 @@ pub fn Compound.from_bytes(data: [u8]) -> Option<Compound> {
         let at = sphere_at + 20 * i
         c.spheres.push(CompoundSphere { sphere: Sphere { center: read_vec3(data, at), radius: read_f32(data, at + 12) }, material_index: std.bytes.load_u16_le(data, at + 16) })
     }
-    let blobs = SharedPlaces { places: Map.new() }
+    let blobs = SharedPlaces { places: Map.new(), left: data.len }
     for i in 0..hulls {
         let at = hull_at + HULL_PART * i
         let place = read_i32(data, at + 28)
@@ -182,7 +182,7 @@ pub fn Compound.from_bytes(data: [u8]) -> Option<Compound> {
         if index == NULL_INDEX {
             index = c.shared_hulls.len().to_u32()
             // A hull and a mesh say their size at different places.
-            c.shared_hulls.push(Hull.from_bytes(blob_at(data, place, 144)?)?)
+            c.shared_hulls.push(Hull.from_bytes(blob_at(data, mut blobs, place, 144)?)?)
             let _ = blobs.places.insert(place, index)
         }
         c.hulls.push(CompoundHull { hull: index, transform: read_transform(data, at), material_index: std.bytes.load_u16_le(data, at + 32) })
@@ -194,7 +194,7 @@ pub fn Compound.from_bytes(data: [u8]) -> Option<Compound> {
         let index = blobs.places.get_cloned(place) ?? NULL_INDEX
         if index == NULL_INDEX {
             index = c.shared_meshes.len().to_u32()
-            c.shared_meshes.push(Mesh.from_bytes(blob_at(data, place, 16)?)?)
+            c.shared_meshes.push(Mesh.from_bytes(blob_at(data, mut blobs, place, 16)?)?)
             let _ = blobs.places.insert(place, index)
         }
         let count = std.bytes.load_u32_le(data, at + 48)
@@ -215,13 +215,14 @@ pub fn Compound.from_bytes(data: [u8]) -> Option<Compound> {
     .Some(move c)
 }
 
-/// Which hulls or meshes were read, by where they are.
-priv struct SharedPlaces { places: Map<i32, u32> }
+/// Which hulls or meshes were read, by where they are, and how many bytes more can be. If they lie one in another they end soon.
+priv struct SharedPlaces { places: Map<i32, u32>, left: u64 }
 
 /// The bytes of a hull or a mesh, which say how many they are `size_at` bytes after their beginning.
-priv fn blob_at(data: [u8], place: i32, size_at: u64) -> Option<[u8]> from { data } {
+priv fn blob_at(data: [u8], mut blobs: SharedPlaces, place: i32, size_at: u64) -> Option<[u8]> from { data } {
     if place < 0 || place & 7 != 0 || place.to_u64() < COMPOUND_HEADER || place.to_u64() + size_at + 4 > data.len { return .None }
     let size = read_i32(data, place.to_u64() + size_at)
-    if size < 0 || place.to_u64() + size.to_u64() > data.len { return .None }
+    if size < 0 || place.to_u64() + size.to_u64() > data.len || size.to_u64() > blobs.left { return .None }
+    blobs.left -= size.to_u64()
     .Some(data[place.to_u64()..place.to_u64() + size.to_u64()])
 }

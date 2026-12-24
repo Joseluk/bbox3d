@@ -14,7 +14,7 @@ priv fn fuzz(path: str, seed: u64, first: u64, count: u64, says_all: bool) -> st
         if says_all { std.sys.Stdio.eprintln("$i") }
         let r = Random.of(seed, i)
         let bad = spoil(good, mut r)
-        let p = try { bbox3d.Replay.new(move bad)? } catch { bbox3d.RecordingError.NotARecording | bbox3d.RecordingError.OtherVersion | bbox3d.RecordingError.Broken | bbox3d.RecordingError.UnknownShape | bbox3d.RecordingError.OtherId => {
+        let p = try { bbox3d.Replay.new(move bad)? } catch { bbox3d.RecordingError.NotARecording | bbox3d.RecordingError.OtherVersion | bbox3d.RecordingError.Broken | bbox3d.RecordingError.OtherId => {
             refused += 1
             continue
         } }

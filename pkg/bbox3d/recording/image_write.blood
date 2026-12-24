@@ -14,7 +14,7 @@ priv const IMAGE_DOUBLE: u32 = 0x2
 priv const EXTRA_MAGIC: u32 = 0x33584242
 
 /// Appends a world. Its hulls and meshes go to `shapes`, and the image has only their numbers. With `own` it also has what Box3D leaves out: the data of
-/// the user, and what ended since the last step, which the next one has yet to tell.
+/// the user, what ended since the last step, which the next one has yet to tell, and the counters that a step does not always begin again.
 priv fn write_image(w: World, mut shapes: GeometryTable, mut out: std.bytes.Bytes, own: bool) {
     for n in [IMAGE_MAGIC, IMAGE_VERSION, IMAGE_LAYOUT, 0] { out.push_u32_le(n) }
     write_settings(w, mut out)
@@ -62,8 +62,7 @@ priv fn write_settings(w: World, mut out: std.bytes.Bytes) {
     push_f32(mut out, w.inv_h)
     push_f32(mut out, w.inv_dt)
     out.push_u32_le(w.end_event_index.to_u32())
-    // Compounds.
-    push_i32(mut out, 0)
+    push_i32(mut out, compound_shapes(w))
     let c = w.max_capacity
     for n in [c.static_shape_count, c.dynamic_shape_count, c.static_body_count, c.dynamic_body_count, c.contact_count] { push_i32(mut out, n) }
     // The fourth is a setting of Box3D that no step reads.
@@ -73,6 +72,13 @@ priv fn write_settings(w: World, mut out: std.bytes.Bytes) {
     if w.enable_continuous { flags = flags | 0x04 }
     if w.enable_restitution_propagation { flags = flags | 0x10 }
     out.push_byte(flags)
+}
+
+/// How many shapes are compounds.
+priv fn compound_shapes(w: World) -> i32 {
+    let n: i32 = 0
+    for s in w.shapes { if s.id != NONE && s.geometry is .Compound { .. } { n += 1 } }
+    n
 }
 
 @inline
@@ -152,7 +158,7 @@ priv fn write_bodies(w: World, mut out: std.bytes.Bytes, mut names: NameList, ow
 }
 
 priv fn write_shapes(w: World, mut shapes: GeometryTable, mut out: std.bytes.Bytes, mut names: NameList, own: bool) {
-    let known = new_solid_map(w.solids.hulls.items.len(), w.solids.meshes.items.len())
+    let known = new_solid_map(w.solids)
     out.push_u32_le(w.shapes.len().to_u32())
     for i in 0..w.shapes.len() {
         let s = if w.shapes[i].id == NONE { Shape { generation: w.shapes[i].generation } } else { w.shapes[i] }
@@ -193,15 +199,28 @@ priv fn write_shapes(w: World, mut shapes: GeometryTable, mut out: std.bytes.Byt
                 push_i32(mut out, known.meshes[k])
                 push_vec3(mut out, scale)
             }
+            .HeightField { field } => {
+                let k = field.to_u64()
+                if known.fields[k] == NONE { known.fields[k] = intern_field(mut shapes, w.solids.fields.items[k]).to_i32() }
+                push_i32(mut out, known.fields[k])
+            }
+            .Compound { compound } => {
+                let k = compound.to_u64()
+                if known.compounds[k] == NONE { known.compounds[k] = intern_compound(mut shapes, w.solids.compounds.items[k]).to_i32() }
+                push_i32(mut out, known.compounds[k])
+            }
         }
     }
 }
 
 /// Whether what a contact keeps of its last search is of the kind for round things.
-priv fn is_round_contact(w: World, sim: ContactSim) -> bool {
-    let a = w.shapes[sim.shape_a.to_u64()].geometry
-    let b = w.shapes[sim.shape_b.to_u64()].geometry
-    !(b is .Hull { .. }) || !(a is .Hull { .. } | .Mesh { .. })
+priv fn is_round_contact(w: World, sim: ContactSim, child: i32) -> bool {
+    if !(w.shapes[sim.shape_b.to_u64()].geometry is .Hull { .. }) { return true }
+    match w.shapes[sim.shape_a.to_u64()].geometry {
+        .Hull { .. } | .Mesh { .. } | .HeightField { .. } => false,
+        .Compound { compound } => !(w.solids.compounds.items[compound.to_u64()].child(child.to_u64()).kind is .Hull { .. } | .Mesh { .. }),
+        .Sphere { .. } | .Capsule { .. } => true,
+    }
 }
 
 priv fn write_contacts(w: World, mut out: std.bytes.Bytes) {
@@ -218,7 +237,7 @@ priv fn write_contacts(w: World, mut out: std.bytes.Bytes) {
         }
         let is_mesh = sim.flags & SIM_MESH != 0
         let patch = if is_mesh { w.patches.patches[i] } else { Patch {} }
-        let is_round = is_round_contact(w, sim)
+        let is_round = is_round_contact(w, sim, c.child_index)
         write_contact(mut out.slice_mut(at, at + CONTACT_SIZE), c, sim, surface, patch.bounds, is_round)
         push_i32(mut out, surface.manifold_count)
         for m in w.manifolds.run(surface.manifold_start, surface.manifold_count) {
@@ -346,6 +365,9 @@ priv fn write_graph(w: World, mut out: std.bytes.Bytes) {
 
 priv fn write_extra(w: World, mut out: std.bytes.Bytes) {
     out.push_u32_le(EXTRA_MAGIC)
+    let toi = w.step.toi
+    for n in [toi.distance, toi.push_back, toi.root] { out.push_u32_le(n) }
+    for n in [w.step.recycled_contacts, w.step.sat_calls, w.step.sat_cache_hits] { push_i32(mut out, n) }
     let ended: [ContactEndEvent] = w.end_events[w.end_event_index]
     out.push_u32_le(ended.len.to_u32())
     for e in ended {

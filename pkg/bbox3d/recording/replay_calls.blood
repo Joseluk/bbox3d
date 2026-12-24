@@ -51,7 +51,18 @@ priv fn replay_call<H: StepHooks>(mut w: World, mut hooks: H, mut shapes: Geomet
             let scale = next_vec3(mut r)?
             if shapes.entries[i].solid is .Mesh { mesh } { same_id(w.create_mesh(body, def, mesh, scale)?.to_u64(), mut r)? }
         }
-        OP_CREATE_HEIGHT_FIELD_SHAPE | OP_CREATE_COMPOUND_SHAPE => fail .UnknownShape,
+        OP_CREATE_HEIGHT_FIELD_SHAPE => {
+            let body = next_body_id(mut r, world)?
+            let def = next_shape_def(mut r)?
+            let i = read_solid(mut shapes, r.u32()?, HEIGHT_BYTES)?
+            if shapes.entries[i].solid is .Field { field } { same_id(w.create_height_field(body, def, field)?.to_u64(), mut r)? }
+        }
+        OP_CREATE_COMPOUND_SHAPE => {
+            let body = next_body_id(mut r, world)?
+            let def = next_shape_def(mut r)?
+            let i = read_solid(mut shapes, r.u32()?, COMPOUND_BYTES)?
+            if shapes.entries[i].solid is .Compound { compound } { same_id(w.create_compound(body, def, compound)?.to_u64(), mut r)? }
+        }
         OP_SHAPE_SET_HULL => {
             let shape = next_shape_id(mut r, world)?
             let i = read_solid(mut shapes, r.u32()?, HULL_BYTES)?

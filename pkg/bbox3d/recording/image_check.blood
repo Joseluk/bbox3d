@@ -80,6 +80,8 @@ priv fn has_sound_places(w: World) -> bool {
         let s = w.shapes[i]
         if s.id == NONE { continue }
         if !is_live_body(w, s.body) || (s.prev_shape != NONE && !is_live_shape(w, s.prev_shape)) || (s.next_shape != NONE && !is_live_shape(w, s.next_shape)) { return false }
+        if s.geometry.is_only_static() && w.bodies[s.body.to_u64()].body_type != .Static { return false }
+        if s.geometry is .Compound { .. } && s.sensor_index != NONE { return false }
         if s.sensor_index < NONE || s.sensor_index >= count_of(w.sensors) { return false }
     }
     for s in w.sensors { if !is_live_shape(w, s.shape) { return false } }
@@ -96,7 +98,7 @@ priv fn has_sound_contacts(w: World) -> bool {
         let c = w.contacts[i]
         if c.id == NONE { continue }
         let sim = w.contact_sims[i]
-        if !is_live_set(w, c.set_index) || c.color_index < NONE || c.color_index > OVERFLOW_COLOR || c.child_index != 0 || sim.flags & PASSING_FLAGS != 0 { return false }
+        if !is_live_set(w, c.set_index) || c.color_index < NONE || c.color_index > OVERFLOW_COLOR || sim.flags & PASSING_FLAGS != 0 { return false }
         for side in 0..2u64 {
             let edge = c.edges[side]
             if !is_live_body(w, edge.body) || (edge.prev_key != NONE && !is_live_contact(w, edge.prev_key >> 1)) ||

@@ -8,11 +8,9 @@ pub fn World.body_type(w: World, id: BodyId) -> BodyType fails { WorldError } { 
 /// Changes what a body is. Its contacts are destroyed, and the next step finds them again.
 pub fn World.set_body_type(mut w: World, id: BodyId, kind: BodyType) fails { WorldError } {
     let body = w.body_index(id)?
-    w.note(OP_BODY_SET_TYPE, id.to_u64(), { mut out => push_i32(mut out, body_type_index(kind)) })
     let at = body.to_u64()
     let was = w.bodies[at].body_type
-    if was == kind { return }
-    if kind != .Static {
+    if kind != .Static && kind != was {
         let next = w.bodies[at].head_shape
         while next != NONE {
             let shape = w.shapes[next.to_u64()]
@@ -20,6 +18,8 @@ pub fn World.set_body_type(mut w: World, id: BodyId, kind: BodyType) fails { Wor
             next = shape.next_shape
         }
     }
+    w.note(OP_BODY_SET_TYPE, id.to_u64(), { mut out => push_i32(mut out, body_type_index(kind)) })
+    if was == kind { return }
     let flags = if kind == .Dynamic { w.bodies[at].flags | BODY_DYNAMIC } else { w.bodies[at].flags & ~BODY_DYNAMIC }
 
     if w.bodies[at].set_index == DISABLED_SET {

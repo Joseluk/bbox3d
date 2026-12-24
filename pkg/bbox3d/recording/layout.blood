@@ -11,8 +11,6 @@ pub enum RecordingError {
     OtherVersion,
     /// They end too soon, or say something that cannot be.
     Broken,
-    /// They have a shape that bbox3d does not know.
-    UnknownShape,
     /// Something that was made again got another id than it had: this is not the world that was recorded.
     OtherId,
 }

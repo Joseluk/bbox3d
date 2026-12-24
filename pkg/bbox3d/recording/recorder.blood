@@ -73,7 +73,7 @@ pub fn World.stop_recording(mut w: World) -> Option<Vec<u8>> {
     end_record(mut r.out, 4)
 
     let at = r.out.len()
-    write_table(r.shapes, mut r.out)
+    r.shapes.write_bytes(mut r.out)
     r.out.push_u32_le(r.tags.len().to_u32())
     for t in r.tags {
         r.out.push_u64_le(t.key)
@@ -174,3 +174,7 @@ priv fn note_step_end(mut w: World) {
 priv fn number_of_hull(mut w: World, hull: Hull) -> u32 { if w.is_recording() { intern_hull(mut w.recorder[0].shapes, hull) } else { 0 } }
 
 priv fn number_of_mesh(mut w: World, mesh: Mesh) -> u32 { if w.is_recording() { intern_mesh(mut w.recorder[0].shapes, mesh) } else { 0 } }
+
+priv fn number_of_field(mut w: World, field: HeightField) -> u32 { if w.is_recording() { intern_field(mut w.recorder[0].shapes, field) } else { 0 } }
+
+priv fn number_of_compound(mut w: World, compound: Compound) -> u32 { if w.is_recording() { intern_compound(mut w.recorder[0].shapes, compound) } else { 0 } }

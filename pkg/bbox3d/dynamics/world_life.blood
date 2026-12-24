@@ -241,7 +241,15 @@ pub fn World.create_height_field(mut w: World, body: BodyId, def: ShapeDef, fiel
     if w.bodies[w.body_index(body)?.to_u64()].body_type != .Static { fail .NotStatic }
     let id = w.solids.fields.add(field)
     match try { w.create_shape(body, def, .HeightField { field: id })? } {
-        .Ok(shape) => shape,
+        .Ok(shape) => {
+            let number = number_of_field(mut w, field)
+            w.note(OP_CREATE_HEIGHT_FIELD_SHAPE, body.to_u64(), { mut out =>
+                push_shape_def(mut out, def)
+                out.push_u32_le(number)
+                out.push_u64_le(shape.to_u64())
+            })
+            shape
+        }
         .Err(e) => {
             w.solids.fields.remove(id)
             fail e
@@ -256,7 +264,15 @@ pub fn World.create_compound(mut w: World, body: BodyId, def: ShapeDef, compound
     if w.bodies[w.body_index(body)?.to_u64()].body_type != .Static { fail .NotStatic }
     let id = w.solids.compounds.add(compound)
     match try { w.create_shape(body, def, .Compound { compound: id })? } {
-        .Ok(shape) => shape,
+        .Ok(shape) => {
+            let number = number_of_compound(mut w, compound)
+            w.note(OP_CREATE_COMPOUND_SHAPE, body.to_u64(), { mut out =>
+                push_shape_def(mut out, def)
+                out.push_u32_le(number)
+                out.push_u64_le(shape.to_u64())
+            })
+            shape
+        }
         .Err(e) => {
             w.solids.compounds.remove(id)
             fail e
