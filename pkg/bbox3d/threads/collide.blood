@@ -92,7 +92,7 @@ priv fn collide_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: 
         rebuild_trees(mut w)
         return
     }
-    gather_poses(mut w)
+    gather_poses_with_threads(mut w, hooks.len())
     // Nobody asks the trees anything until this is over, so two of the threads begin with making them new.
     let trees: Vec<std.sync.Mutex<DynamicTree>> = Vec.new_linear()
     trees.reserve(2)
@@ -130,6 +130,16 @@ priv fn collide_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: 
     for found in move spare { findings.push(move found) }
     w.step.findings = move findings
     finish_collide(mut w)
+}
+
+/// Does what `gather_poses` does.
+priv fn gather_poses_with_threads(mut w: World, threads: u64) needs { std.tasks.Tasks } {
+    let sims: [BodySim] = w.sets[AWAKE_SET.to_u64()].sims
+    let part = part_len(sims.len, threads, w.step.blocks.sizes.items)
+    let poses = std.mem.take(mut w.step.poses)
+    grow_to(mut poses, sims.len, BodyPose.of(BodySim {}))
+    std.tasks.par_for_chunks_mut(mut poses[0..sims.len], part, { (k: u64, mut own: [BodyPose]) -> () => for i in 0..own.len { own[i] = BodyPose.of(sims[k * part + i]) } })
+    w.step.poses = move poses
 }
 
 /// Takes trees and rebuilds them until none is left, the larger one first.
