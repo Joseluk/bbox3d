@@ -62,3 +62,6 @@ pub fn SharedTable.remove<T: Shareable>(mut table: SharedTable<T>, id: i32) {
 
 /// How many different items there are.
 pub fn SharedTable.len<T>(table: SharedTable<T>) -> i32 { table.ids.count() }
+
+/// Counts one more use of an item that is there.
+pub fn SharedTable.add_use<T>(mut table: SharedTable<T>, id: i32) { table.uses[id.to_u64()] += 1 }

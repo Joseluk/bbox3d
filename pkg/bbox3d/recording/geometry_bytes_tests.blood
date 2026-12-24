@@ -1,0 +1,80 @@
+/// Hulls and meshes that go to bytes and back, and bytes that lie.
+namespace bbox3d
+
+priv fn hull_bytes(h: Hull) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    h.write_bytes(mut out)
+    out
+}
+
+priv fn mesh_bytes(m: Mesh) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    m.write_bytes(mut out)
+    out
+}
+
+/// A hull of each kind.
+priv fn some_hulls() -> Vec<Hull> {
+    let hulls: Vec<Hull> = [Hull.from_box(1.0, 2.0, 0.5), Hull.from_transformed_box(0.5, 0.5, 0.5, Transform { p: Vec3.new(1.0, 0.0, 2.0), q: Quat.from_axis_angle(Vec3.new(0.0, 1.0, 0.0), 0.7) })]
+    for made in [Hull.from_rock(0.5), Hull.from_complex(0.5), Hull.from_cylinder(0.8, 0.4, 0.0, 8), Hull.from_cone(0.8, 0.5, 0.2, 7)] {
+        if made is .Some(h) { hulls.push(h.clone()) }
+    }
+    hulls
+}
+
+priv fn some_meshes() -> Vec<Mesh> {
+    let meshes: Vec<Mesh> = []
+    for made in [Mesh.from_grid(6, 5, 1.0, 3, true), Mesh.from_grid(3, 3, 1.0, 0, false), Mesh.from_torus(8, 6, 2.0, 0.5), Mesh.from_box(Vec3.ZERO, Vec3.new(1.0, 2.0, 3.0), true)] {
+        if made is .Some(m) { meshes.push(m.clone()) }
+    }
+    meshes
+}
+
+/// Whether bytes are a hull or a mesh that a recording can have.
+priv fn is_taken(kind: u8, bytes: [u8]) -> bool {
+    let t = GeometryTable.new()
+    let copy = std.bytes.Bytes.new()
+    copy.push_bytes(bytes)
+    let id = push_entry(mut t, kind, 1, move copy)
+    (try { read_solid(mut t, id, kind)? }).is_ok()
+}
+
+/// Whether it is no longer with any byte changed, or without its end.
+priv fn is_every_byte_needed(kind: u8, move bytes: std.bytes.Bytes) -> bool {
+    for i in 0..bytes.len() {
+        let was = bytes.byte(i)
+        for flip in [1u8, 128u8, 255u8] {
+            bytes.set(i, was ^ flip)
+            if is_taken(kind, bytes.view_of()) { return false }
+        }
+        bytes.set(i, was)
+        if is_taken(kind, bytes.view_of()[0..i]) { return false }
+    }
+    is_taken(kind, bytes.view_of())
+}
+
+test "a table gives back the hulls and meshes that it was given" {
+    let t = GeometryTable.new()
+    let hulls = some_hulls()
+    let meshes = some_meshes()
+    assert(hulls.len() == 6 && meshes.len() == 4)
+    for h in hulls { assert(intern_hull(mut t, h) == intern_hull(mut t, h)) }
+    for m in meshes { assert(intern_mesh(mut t, m) == intern_mesh(mut t, m)) }
+    assert(t.len() == 10)
+    for i in 0..hulls.len() {
+        let at = read_solid(mut t, i.to_u32(), HULL_BYTES)?
+        if t.entries[at].solid is .Hull { hull } { assert(hull.same(hulls[i]) && hull.outer_radius == hulls[i].outer_radius) } else { assert(false) }
+    }
+    for i in 0..meshes.len() {
+        let at = read_solid(mut t, i.to_u32() + 6, MESH_BYTES)?
+        if t.entries[at].solid is .Mesh { mesh } { assert(mesh.same(meshes[i])) } else { assert(false) }
+    }
+    assert((try { read_solid(mut t, 0, MESH_BYTES)? }).is_err() && (try { read_solid(mut t, 10, HULL_BYTES)? }).is_err())
+}
+
+test "a hull with one byte changed is none for a recording" { assert(is_every_byte_needed(HULL_BYTES, hull_bytes(Hull.from_box(1.0, 1.0, 1.0)))) }
+
+test "a mesh with one byte changed is none for a recording" {
+    let .Some(m) = Mesh.from_grid(3, 3, 1.0, 2, true) else { return assert(false) }
+    assert(is_every_byte_needed(MESH_BYTES, mesh_bytes(m)))
+}

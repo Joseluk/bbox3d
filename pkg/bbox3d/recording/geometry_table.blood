@@ -1,0 +1,142 @@
+/// The hulls and meshes that a recording or a snapshot talks about. Each is there once, as bytes, and has a number.
+namespace bbox3d
+
+/// What a number stands for, in the numbers of Box3D.
+priv const HULL_BYTES: u8 = 0
+priv const MESH_BYTES: u8 = 1
+priv const HEIGHT_BYTES: u8 = 2
+priv const COMPOUND_BYTES: u8 = 3
+
+/// What was made of the bytes, so that it is done once.
+priv enum Solid {
+    Unread,
+    Hull { hull: Hull },
+    Mesh { mesh: Mesh },
+}
+
+priv struct TableEntry { kind: u8, bytes: std.bytes.Bytes, solid: Solid, next: i32 }
+
+/// Hulls and meshes by number. Whoever takes many snapshots of a world keeps one of these for all, and so their images do not have the shapes in them.
+pub struct GeometryTable {
+    priv entries: Vec<TableEntry>
+    /// From the hash of what is in the bytes to the last entry that has it. Those with the same follow by `next`.
+    priv by_hash: Map<u64, i32>
+}
+
+pub fn GeometryTable.new() -> GeometryTable { GeometryTable { entries: [], by_hash: Map.new() } }
+
+/// How many hulls and meshes it has.
+pub fn GeometryTable.len(t: GeometryTable) -> u64 { t.entries.len() }
+
+/// The number of some bytes, which are new or have one already.
+priv fn intern(mut t: GeometryTable, kind: u8, hash: u64, move bytes: std.bytes.Bytes) -> u32 {
+    let at = t.by_hash.get_cloned(hash) ?? NONE
+    while at != NONE {
+        let i = at.to_u64()
+        if t.entries[i].kind == kind && t.entries[i].bytes.view_of() == bytes.view_of() { return i.to_u32() }
+        at = t.entries[i].next
+    }
+    push_entry(mut t, kind, hash, move bytes)
+}
+
+/// Gives some bytes the next number, also if there are the same already.
+priv fn push_entry(mut t: GeometryTable, kind: u8, hash: u64, move bytes: std.bytes.Bytes) -> u32 {
+    let id = t.entries.len()
+    let next = t.by_hash.get_cloned(hash) ?? NONE
+    let _ = t.by_hash.insert(hash, id.to_i32())
+    t.entries.push(TableEntry { kind: kind, bytes: move bytes, solid: .Unread, next: next })
+    id.to_u32()
+}
+
+priv fn intern_hull(mut t: GeometryTable, hull: Hull) -> u32 {
+    let bytes = std.bytes.Bytes.with_capacity(2048)
+    hull.write_bytes(mut bytes)
+    intern(mut t, HULL_BYTES, hull.hash, move bytes)
+}
+
+priv fn intern_mesh(mut t: GeometryTable, mesh: Mesh) -> u32 {
+    let bytes = std.bytes.Bytes.new()
+    mesh.write_bytes(mut bytes)
+    intern(mut t, MESH_BYTES, mesh.hash, move bytes)
+}
+
+/// Makes the hull or the mesh that a number stands for, if that was not done yet. It has to be of the kind that is asked for.
+priv fn read_solid(mut t: GeometryTable, id: u32, kind: u8) -> u64 fails { RecordingError } {
+    let i = id.to_u64()
+    if i >= t.entries.len() || t.entries[i].kind != kind { fail .Broken }
+    if !(t.entries[i].solid is .Unread) { return i }
+    if kind == HULL_BYTES {
+        let .Some(hull) = Hull.from_bytes(t.entries[i].bytes.view_of()) else { fail .Broken }
+        if !is_hull_of(hull, t.entries[i].bytes.view_of()) { fail .Broken }
+        t.entries[i].solid = .Hull { hull: move hull }
+    } else {
+        let .Some(mesh) = Mesh.from_bytes(t.entries[i].bytes.view_of()) else { fail .Broken }
+        if !is_mesh_of(mesh, t.entries[i].bytes.view_of()) { fail .Broken }
+        t.entries[i].solid = .Mesh { mesh: move mesh }
+    }
+    i
+}
+
+/// Whether bytes are those that a hull writes, with the right hash, and it is one that could be made here.
+priv fn is_hull_of(hull: Hull, bytes: [u8]) -> bool {
+    if hull.points.len() > MAX_HULL_VERTICES.to_u64() || hull.planes.len() > MAX_HULL_FACES.to_u64() || hull.edges.len() > 2 * MAX_HULL_EDGES.to_u64() { return false }
+    let again = std.bytes.Bytes.with_capacity(bytes.len)
+    hull.write_bytes(mut again)
+    if again.view_of() != bytes { return false }
+    let copy = hull.clone()
+    set_hash(mut copy)
+    copy.hash == hull.hash
+}
+
+/// The same for a mesh. Its leaves have all triangles, one after another, and every triangle has a material that is counted.
+priv fn is_mesh_of(mesh: Mesh, bytes: [u8]) -> bool {
+    let known: u64 = 0
+    for node in mesh.nodes {
+        if !node.is_leaf() { continue }
+        if node.link.to_u64() != known || node.count() == 0 { return false }
+        known += node.count().to_u64()
+    }
+    if known != mesh.triangles.len() || mesh.material_count < 1 || mesh.material_count > 256 { return false }
+    for i in mesh.material_indices { if i.to_i32() >= mesh.material_count { return false } }
+    let again = std.bytes.Bytes.with_capacity(bytes.len)
+    mesh.write_bytes(mut again)
+    if again.view_of() != bytes { return false }
+    let copy = mesh.clone()
+    set_mesh_hash(mut copy)
+    copy.hash == mesh.hash
+}
+
+/// Appends all entries: how many there are, and of each its kind, its length and its bytes.
+priv fn write_table(t: GeometryTable, mut out: std.bytes.Bytes) {
+    out.push_u32_le(t.entries.len().to_u32())
+    for e in t.entries {
+        out.push_byte(e.kind)
+        out.push_u32_le(e.bytes.len().to_u32())
+        out.push_bytes(e.bytes.view_of())
+    }
+}
+
+/// Reads what `write_table` wrote. What is in the bytes is looked at when somebody asks for it.
+priv fn read_table(mut r: ByteReader) -> GeometryTable fails { RecordingError } {
+    let t = GeometryTable.new()
+    for _i in 0..r.count(5)? {
+        let kind = r.u8()?
+        let size = r.u32()?.to_u64()
+        // Every kind has more bytes than this before its lists.
+        if size < 96 { fail .Broken }
+        let bytes = std.bytes.Bytes.new()
+        bytes.push_bytes(r.take(size)?)
+        // A hull and a mesh have the hash there.
+        let hash = bytes_hash(bytes.view_of())
+        let _ = push_entry(mut t, kind, hash, move bytes)
+    }
+    t
+}
+
+@inline
+priv fn bytes_hash(bytes: [u8]) -> u64 { std.bytes.load_u64_le(bytes, 8) }
+
+/// Which hull or mesh of a world each number is, or the other way around, for as long as one image is read or written.
+priv struct SolidMap { hulls: Vec<i32>, meshes: Vec<i32> }
+
+priv fn new_solid_map(hulls: u64, meshes: u64) -> SolidMap { SolidMap { hulls: Vec.filled(hulls, NONE), meshes: Vec.filled(meshes, NONE) } }

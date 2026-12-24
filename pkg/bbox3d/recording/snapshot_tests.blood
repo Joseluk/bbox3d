@@ -1,0 +1,115 @@
+/// Worlds that are saved and taken back.
+namespace bbox3d
+
+/// Numbers that look random, the same each time.
+priv fn next_random(mut seed: u32) -> u32 {
+    seed = seed ^ (seed << 13)
+    seed = seed ^ (seed >> 17)
+    seed = seed ^ (seed << 5)
+    seed
+}
+
+priv fn random_f32(mut seed: u32, low: f32, high: f32) -> f32 { low + (high - low) * ((next_random(mut seed) >> 8).to_f32() / 16777216.0) }
+
+/// A world with something of everything: a floor that is a mesh, and beside it a box, a sensor, chains of joints, and bodies that fall on all of it.
+priv fn busy_world() -> World fails { WorldError } {
+    let w = World.new(WorldDef { world: 3, user_data: 77 })?
+    let floor = w.create_body(BodyDef { name: "floor", position: Pos.new(0.0, -1.0, 0.0), user_data: 5 })?
+    let materials: Vec<SurfaceMaterial> = [SurfaceMaterial { friction: 0.4 }, SurfaceMaterial { friction: 0.9, restitution: 0.3 }, SurfaceMaterial { rolling_resistance: 0.1 }]
+    if Mesh.from_grid(8, 8, 1.5, 3, true) is .Some(mesh) { let _ = w.create_mesh(floor, ShapeDef { materials: move materials, name: "grid" }, mesh, Vec3.ONE)? }
+    let _ = w.create_hull(floor, ShapeDef { name: "slab" }, Hull.from_offset_box(6.0, 0.5, 6.0, Vec3.new(12.0, 0.0, 0.0)))?
+    let _ = w.create_sphere(floor, ShapeDef { is_sensor: true, enable_sensor_events: true }, Sphere { center: Vec3.new(0.0, 2.0, 0.0), radius: 1.5 })?
+
+    let before = floor
+    for i in 0..6 {
+        let link = w.create_body(BodyDef { body_type: .Dynamic, position: Pos.new(14.0 + i.to_f32(), 6.0, 0.0), name: "link" })?
+        let _ = w.create_capsule(link, ShapeDef {}, Capsule { center1: Vec3.new(-0.3, 0.0, 0.0), center2: Vec3.new(0.3, 0.0, 0.0), radius: 0.15 })?
+        let base = JointDef {
+            body_a: before, body_b: link, local_frame_b: Transform { p: Vec3.new(-0.5, 0.0, 0.0), q: Quat.IDENTITY },
+            local_frame_a: Transform { p: if i == 0 { Vec3.new(13.5, 7.0, 0.0) } else { Vec3.new(0.5, 0.0, 0.0) }, q: Quat.IDENTITY },
+        }
+        let _ = match i % 3 {
+            0 => w.create_spherical_joint(SphericalJointDef { base: base, enable_cone_limit: true, cone_angle: 0.6, enable_spring: true, hertz: 2.0, damping_ratio: 0.5 })?,
+            1 => w.create_revolute_joint(RevoluteJointDef { base: base, enable_limit: true, lower_angle: -0.4, upper_angle: 0.5, enable_motor: true, max_motor_torque: 3.0, motor_speed: 1.0 })?,
+            _ => w.create_weld_joint(WeldJointDef { base: base, linear_hertz: 5.0, linear_damping_ratio: 1.0 })?,
+        }
+        before = link
+    }
+    w
+}
+
+/// Does to a world what a game would do in a step, and steps it.
+priv fn go_on(mut w: World, step: u32) fails { WorldError } {
+    let seed = 7919 * (step + 1)
+    if step % 3 == 0 && step < 150 {
+        let x: f32 = if step % 2 == 0 { 0.0 } else { 12.0 }
+        let body = w.create_body(BodyDef {
+            body_type: .Dynamic, position: Pos.new(x + random_f32(mut seed, -2.0, 2.0), random_f32(mut seed, 2.0, 6.0), random_f32(mut seed, -2.0, 2.0)),
+            angular_velocity: Vec3.new(random_f32(mut seed, -4.0, 4.0), 0.0, random_f32(mut seed, -4.0, 4.0)), user_data: step.to_u64(), is_bullet: step % 5 == 0,
+        })?
+        let def = ShapeDef { enable_sensor_events: true, enable_contact_events: true, enable_hit_events: true, material: SurfaceMaterial { restitution: random_f32(mut seed, 0.0, 0.5) } }
+        let _ = match step % 4 {
+            0 => w.create_hull(body, def, Hull.from_box(0.4, 0.3, 0.5))?,
+            1 => w.create_sphere(body, def, Sphere { radius: 0.4 })?,
+            2 => w.create_capsule(body, def, Capsule { center1: Vec3.new(0.0, -0.3, 0.0), center2: Vec3.new(0.0, 0.3, 0.0), radius: 0.25 })?,
+            _ => { if Hull.from_rock(0.5) is .Some(rock) { w.create_hull(body, def, rock)? } else { ShapeId {} } }
+        }
+    }
+    if step % 11 == 10 {
+        // Destroys one body, whichever has that place now.
+        let at = 1 + next_random(mut seed) % (w.bodies.len().to_u32() - 1)
+        if w.bodies[at.to_u64()].id != NONE { w.destroy_body(w.body_id(at.to_i32()))? }
+    }
+    w.step(1.0 / 60.0, 4)?
+}
+
+/// All that a world would be saved as.
+priv fn image_of(w: World, mut shapes: GeometryTable) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    write_image(w, mut shapes, mut out, true)
+    out
+}
+
+/// Whether two worlds tell the same of their last step.
+priv fn same_events(a: World, b: World) -> bool {
+    a.contact_begin_events().len == b.contact_begin_events().len && a.contact_end_events().len == b.contact_end_events().len &&
+        a.contact_hit_events().len == b.contact_hit_events().len && a.sensor_begin_events() == b.sensor_begin_events() &&
+        a.sensor_end_events() == b.sensor_end_events() && a.joint_events() == b.joint_events()
+}
+
+test "a world that is taken back goes on as if it had never stopped" {
+    let w = busy_world()?
+    let shapes = GeometryTable.new()
+    for step in 0u32..240 {
+        go_on(mut w, step)?
+        if step % 17 != 5 { continue }
+        let out = std.bytes.Bytes.new()
+        w.save_state(mut shapes, mut out)
+        // Into an empty world, and into one that has gone on.
+        let other = World.new(WorldDef { world: 3 })?
+        other.load_state(mut shapes, out.view_of())?
+        assert(image_of(other, mut shapes).view_of() == out.view_of())
+        for next in step + 1..step + 25 {
+            go_on(mut w, next)?
+            go_on(mut other, next)?
+            assert(hash_world(w) == hash_world(other) && same_events(w, other))
+            assert(other.find_fault().is_none())
+        }
+        assert(image_of(w, mut shapes).view_of() == image_of(other, mut shapes).view_of())
+        w.load_state(mut shapes, out.view_of())?
+        assert(image_of(w, mut shapes).view_of() == out.view_of())
+    }
+    assert(w.user_data() == 77)
+}
+
+test "a world keeps its names and the data of the user" {
+    let w = busy_world()?
+    let shapes = GeometryTable.new()
+    let out = std.bytes.Bytes.new()
+    w.save_state(mut shapes, mut out)
+    let other = World.new(WorldDef { world: 9 })?
+    other.load_state(mut shapes, out.view_of())?
+    let floor = other.body_id(0)
+    assert(floor.world == 9 && other.body_name(floor)? == "floor" && other.body_user_data(floor)? == 5)
+    assert(other.shape_name(other.shape_id(0))? == "grid" && other.shape_material_count(other.shape_id(0))? == 3)
+}
