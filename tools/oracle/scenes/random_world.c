@@ -228,6 +228,8 @@ static void Act( b3WorldId world, Random* r )
 	if ( s_sensors && s_count > 0 && Chance( r, 1, 4 ) )
 	{
 		ActOnSensors( r );
+		return;
+	}
 	if ( Chance( r, 1, 4 ) )
 	{
 		ActOnJoint( world, r );

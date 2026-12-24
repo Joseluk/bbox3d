@@ -115,7 +115,7 @@ bool RunsAway( b3WorldId world )
 	{
 		b3Vec3 v = b3Body_GetLinearVelocity( events.moveEvents[i].bodyId );
 		b3Vec3 w = b3Body_GetAngularVelocity( events.moveEvents[i].bodyId );
-		if ( b3LengthSquared( v ) > 1.0e6f || b3LengthSquared( w ) > 1.0e6f )
+		if ( b3LengthSquared( v ) > 2.5e5f || b3LengthSquared( w ) > 6.0e4f )
 		{
 			return true;
 		}
