@@ -131,7 +131,10 @@ pub fn WideContact.empty() -> WideContact {
     let zero = splat_x8(0.0)
     let v = Vec3x8.zero()
     let m = SymMatrix3x8.zero()
-    let point = WidePoint { anchor_a: v, anchor_b: v, base_separation: zero, separation: zero, normal_impulse: zero, total_normal_impulse: zero, normal_mass: zero, lever_arm: zero }
+    let point = WidePoint {
+        anchor_a: v, anchor_b: v, base_separation: zero, separation: zero, normal_impulse: zero, total_normal_impulse: zero, normal_mass: zero,
+        lever_arm: zero,
+    }
     WideContact {
         index_a: [0; 8], index_b: [0; 8], inv_mass_a: zero, inv_mass_b: zero, inv_inertia_a: m, inv_inertia_b: m, friction: zero,
         normal: v, tangent1: v, tangent2: v, center_a: v, center_b: v, twist_mass: zero, twist_impulse: zero,

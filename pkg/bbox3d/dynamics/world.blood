@@ -119,7 +119,8 @@ pub fn StepBuffers.new() -> StepBuffers {
     StepBuffers {
         poses: [], grown: BitSet.new(1024), awake: BitSet.new(1024), changed: BitSet.new(1024), hits: BitSet.new(1024), any_hits: false,
         awake_islands: BitSet.new(256),
-        wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], outdated: BitSet.new(1024), overflow: [], overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
+        wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], outdated: BitSet.new(1024), overflow: [],
+        overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
         masses: [], collide: [CollideScratch.new()], shapes: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0,
     }
