@@ -132,3 +132,24 @@ test "a world keeps its names and the data of the user" {
     assert(floor.world == 9 && other.body_name(floor)? == "floor" && other.body_user_data(floor)? == 5)
     assert(other.shape_name(other.shape_id(0))? == "grid" && other.shape_material_count(other.shape_id(0))? == 3)
 }
+
+test "a world that goes back has the names of then" {
+    let w = World.new(WorldDef {})?
+    let ball = w.create_body(BodyDef { body_type: .Dynamic, name: "ball" })?
+    let shape = w.create_sphere(ball, ShapeDef { name: "round" }, Sphere { radius: 0.5 })?
+    let shapes = GeometryTable.new()
+    let then = std.bytes.Bytes.new()
+    w.save_state(mut shapes, mut then)
+    w.set_body_name(ball, "stone")?
+    w.set_shape_name(shape, "")?
+    let other = w.create_body(BodyDef { name: "other" })?
+    w.step(1.0 / 60.0, 4)?
+    let now = std.bytes.Bytes.new()
+    w.save_state(mut shapes, mut now)
+    for _i in 0..2 {
+        w.load_state(mut shapes, then.view_of())?
+        assert(w.body_name(ball)? == "ball" && w.shape_name(shape)? == "round" && !w.is_body_valid(other))
+        w.load_state(mut shapes, now.view_of())?
+        assert(w.body_name(ball)? == "stone" && w.shape_name(shape)? == "" && w.body_name(other)? == "other")
+    }
+}
