@@ -103,6 +103,9 @@ typedef struct PlayResult
 typedef struct Writer Writer;
 PlayResult PlayScene( const Scene* scene, Writer* w, const uint64_t* allocations );
 
+// How many threads make a step of the worlds that PlayScene makes. One, unless it is set.
+extern int g_workerCount;
+
 int CountSteps( const Scene* scene );
 
 // Of the transforms of all the bodies there are, one after another, as Box3D's tests of determinism do it.

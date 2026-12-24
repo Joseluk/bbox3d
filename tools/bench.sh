@@ -9,6 +9,9 @@
 # them, for x86-64-v3: Box3D with full LTO, which its own build leaves out, and ours with thin LTO, which makes it faster than
 # full. They run by turns, RUNS times (5), and of each scene the fastest counts. Needs Clang, LLD, and blood on PATH.
 #
+# With THREADS=8 both make each step with 8 threads, on all processors, and nothing is written to `site`. How often memory was asked for is of the
+# calling thread alone then, and says nothing.
+#
 # With a SCENE or more, only those are played, in the small size that tools/parity.sh uses, and nothing is written to `site`:
 # to see that it all works.
 set -eu
@@ -21,6 +24,9 @@ shift
 cd "$(dirname "$0")/.."
 # What is published has to be of a commit.
 [ $# -gt 0 ] || git diff --quiet HEAD -- pkg tools || { echo "bench.sh: pkg or tools have changes that are not committed" >&2; exit 1; }
+threads=${THREADS:-1}
+case $threads in '' | 0 | *[!0-9]*) echo "bench.sh: THREADS is a number from 1 on, not $threads" >&2; exit 2 ;; esac
+export THREADS=$threads BLOOD_THREADS=$threads
 mkdir -p target/bench
 out=$PWD/target/bench
 exe=
@@ -40,11 +46,11 @@ fi
 for name in "$@"; do "$write" write "$name" 1 "$out/$name.scene"; done
 for name in "$@"; do set -- "$@" "$out/$name.scene"; shift; done
 
-# All on one processor, and before all else that wants it: to be moved from one to another costs more than some differences.
+# All on one processor, unless there are threads, and before all else that wants it: to be moved from one to another costs more than some differences.
 if [ "$windows" ]; then
-    powershell.exe -NoProfile -Command "\$p = Get-Process -Id $(cat /proc/$$/winpid); \$p.ProcessorAffinity = 0x400; \$p.PriorityClass = 'High'"
+    powershell.exe -NoProfile -Command "\$p = Get-Process -Id $(cat /proc/$$/winpid); if ($threads -eq 1) { \$p.ProcessorAffinity = 0x400 }; \$p.PriorityClass = 'High'"
 else
-    taskset -pc 2 $$ > /dev/null
+    [ "$threads" != 1 ] || taskset -pc 2 $$ > /dev/null
     # Only who may do so can go first.
     renice -n -10 -p $$ > /dev/null 2>&1 || echo "bench.sh: without high priority" >&2
 fi
@@ -55,7 +61,7 @@ while [ $n -lt "$runs" ]; do
     # Who goes first changes, so that what the first one leaves behind does not always help the same side.
     if [ $((n % 2)) = 0 ]; then sides="theirs ours"; else sides="ours theirs"; fi
     for side in $sides; do
-        if [ $side = theirs ]; then "$out/oracle-fast" bench "$@"; else "$out/bbox3d-bench" "$@"; fi > "$out/$side.$n.tsv"
+        if [ $side = theirs ]; then "$out/oracle-fast" bench "$@"; else "$out/bbox3d-bench" --threads "$threads" "$@"; fi > "$out/$side.$n.tsv"
     done
 done
 
@@ -90,9 +96,10 @@ theirs=$(git -C "$box3d" rev-parse HEAD)
     printf 'box3d\t%s\n' "$theirs"
     printf 'machine\t%s, %s\n' "$(sed -n 's/^model name.*: *//p' /proc/cpuinfo | head -1 | sed 's/ *$//')" "$(uname -s | sed 's/^\(MINGW\|MSYS\).*/Windows/')"
     printf 'runs\t%s\n' "$runs"
+    [ "$threads" = 1 ] || printf 'threads\t%s\n' "$threads"
     cat "$out/table.tsv"
 } > "$out/results.tsv"
-if [ "$write" = "$out/scenes-large" ]; then
+if [ "$write" = "$out/scenes-large" ] && [ "$threads" = 1 ]; then
     mkdir -p site
     cp "$out/results.tsv" site/results.tsv
 fi

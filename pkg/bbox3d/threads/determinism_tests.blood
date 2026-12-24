@@ -94,3 +94,22 @@ priv fn shake_with(mut w: World, ids: [BodyId], n: i32) needs { std.tasks.Tasks 
     for i in 0..ids.len() { w.set_linear_velocity(ids[i], Vec3.new((i % 3).to_f32() - 1.0, if i % 20 == 0 { 40.0 } else { 6.0 + (i % 5).to_f32() }, (i % 4).to_f32() - 1.5))? }
     for _ in 0..n { w.step_threads(4, DT, 4)? }
 }
+
+/// What a world ends with that a task steps with threads of its own.
+priv fn step_alone(threads: u64) -> u32 needs { std.tasks.Tasks } {
+    try {
+        let w = rolling_mix()?
+        w.set_work_sizes(WorkSizes.LEAST)?
+        for _ in 0..60 { w.step_threads(threads, DT, 4)? }
+        digest(w)
+    } catch { _ => 0 }
+}
+
+test "worlds can step at the same time, each with threads of the same pool" {
+    provide { std.tasks.PoolTasks } {
+        let wanted = step_alone(1)
+        assert wanted != 0
+        let ends = std.tasks.par_map([2u64, 8, 3, 4, 8, 5], { (threads: u64) -> u32 => step_alone(threads) })
+        for end in ends { assert end == wanted }
+    }
+}

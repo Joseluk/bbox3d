@@ -464,10 +464,12 @@ static float OnCast( b3ShapeId shape, b3Pos point, b3Vec3 normal, float fraction
 	return fraction;
 }
 
+int g_workerCount = 1;
+
 PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 {
 	b3WorldDef worldDef = s->world;
-	worldDef.workerCount = 1;
+	worldDef.workerCount = (uint32_t)g_workerCount;
 	b3WorldId world = b3CreateWorld( &worldDef );
 	b3BodyId* bodies = calloc( s->bodyCount + 1, sizeof( b3BodyId ) );
 	b3ShapeId* shapes = calloc( s->shapeCount + 1, sizeof( b3ShapeId ) );

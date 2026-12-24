@@ -2,7 +2,7 @@
 namespace bbox3d
 
 /// Moves the world on by `dt` seconds, in `sub_steps` sub-steps. More of these make contacts stiffer. A good start is 1/60 and 4.
-/// With a `dt` of 0 the contacts are updated and nothing moves.
+/// With a `dt` of 0 the contacts are updated and nothing moves. `World.step_threads` does the same with several threads.
 pub fn World.step(mut w: World, dt: f32, sub_steps: i32) fails { WorldError } {
     let hooks = NoHooks {}
     w.step_with(mut hooks, dt, sub_steps)?

@@ -6,6 +6,7 @@
 //   oracle play SCENE FILE                     plays a scene (scene.h), and writes what comes of each step to FILE
 //   oracle bench SCENE...                     how long each takes to play, in nanoseconds, without its first step, and how often
 //                                             the steps asked for memory
+//                                             With THREADS in the environment, so many make each step.
 //   oracle record SCENE FILE FROM              plays a scene and saves a recording of it, from the end of step FROM on
 //   oracle replay RECORDING FILE               plays a recording, of either side, and writes where everything is after each frame
 //   oracle compare BOX3D BBOX3D                the first difference between two files, or how much is the same
@@ -173,6 +174,11 @@ int main( int argc, char** argv )
 	}
 	if ( strcmp( command, "bench" ) == 0 && argc > 2 )
 	{
+		const char* threads = getenv( "THREADS" );
+		if ( threads != NULL && atoi( threads ) > 0 )
+		{
+			g_workerCount = atoi( threads );
+		}
 		for ( int i = 2; i < argc; ++i )
 		{
 			Bench( argv[i] );
