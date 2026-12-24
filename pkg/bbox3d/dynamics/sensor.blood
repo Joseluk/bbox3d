@@ -61,7 +61,7 @@ pub fn sensor_wants(sensor: Shape, visitor: Shape) -> bool { sensor.flags & visi
 /// Remembers that a shape meets a sensor at `fraction`, when it is known to stop at `end` or before.
 @inline
 pub fn Swept.add(mut s: Swept, sensor: i32, visitor: i32, fraction: f32, end: f32) {
-    // One that is not met has the fraction of the end. It takes a place too, and `report_swept` leaves it out.
+    // With the fraction of the end it is not met, and `report_swept` leaves it out.
     if !(fraction <= end) || s.count == MAX_SWEPT_SENSORS { return }
     s.sensors[s.count] = sensor
     s.visitors[s.count] = visitor
@@ -116,7 +116,7 @@ priv fn is_visitor<H: StepHooks>(
     w: World, mut hooks: H, mut points: Vec<Vec3>, index: i32, sensor: Shape, transform: Transform, other: i32,
 ) -> bool {
     let visitor = w.shapes[other.to_u64()]
-    // Its own body has the sensor itself too.
+    // The sensor is on its own body, so this leaves out itself too.
     if visitor.flags & SHAPE_SENSOR_EVENTS == 0 || visitor.body == sensor.body || !sensor.filter.should_collide(visitor.filter) { return false }
     if (sensor.flags | visitor.flags) & SHAPE_CUSTOM_FILTERING != 0 && !hooks.should_collide(w.shape_id(index), w.shape_id(other)) { return false }
 

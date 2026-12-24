@@ -1,4 +1,4 @@
-/// The tests of Box3D for worlds: `test_world.c`, but for sensors, meshes, compounds, joints and threads.
+/// The tests of Box3D for worlds: `test_world.c`, but for meshes, compounds, joints and threads. Sensors are in `sensor_tests.blood`.
 namespace bbox3d
 
 priv const DT: f32 = 1.0 / 60.0
