@@ -1,0 +1,104 @@
+/// Writes what bbox3d makes of each case, for `tools/oracle` to compare with Box3D.
+///
+/// `bbox3d-parity cases` prints the names of the cases.
+/// `bbox3d-parity run CASE SEED COUNT FILE [FIRST]` gives CASE as many inputs as COUNT, from FIRST on, and writes to FILE
+/// each of them and what comes out.
+/// `bbox3d-parity play SCENE FILE` plays a scene of `tools/oracle/scenes`, and writes what comes of each step.
+///
+/// To add a case: a function in a file of its own, its name here twice, and the same in `tools/oracle/cases`.
+namespace bbox3d_parity
+
+priv const CASES: [str; 19] = [
+    "random", "scalar", "vector", "rotation", "matrix", "box", "segment", "wide", "hull", "shape", "spheres",
+    "capsule-sphere", "capsules", "hull-sphere", "hull-capsule", "hulls", "tree", "impact", "bodies",
+]
+
+/// Draws one input of the case called `name` from `r`, and writes it and what comes of it.
+priv fn run_case(name: str, mut w: Writer, mut r: Random) {
+    match name {
+        "random" => case_random(mut w, mut r)
+        "scalar" => case_scalar(mut w, mut r)
+        "vector" => case_vector(mut w, mut r)
+        "rotation" => case_rotation(mut w, mut r)
+        "matrix" => case_matrix(mut w, mut r)
+        "box" => case_box(mut w, mut r)
+        "segment" => case_segment(mut w, mut r)
+        "wide" => case_wide(mut w, mut r)
+        "hull" => case_hull(mut w, mut r)
+        "shape" => case_shape(mut w, mut r)
+        "spheres" => case_spheres(mut w, mut r)
+        "capsule-sphere" => case_capsule_sphere(mut w, mut r)
+        "capsules" => case_capsules(mut w, mut r)
+        "hull-sphere" => case_hull_sphere(mut w, mut r)
+        "hull-capsule" => case_hull_capsule(mut w, mut r)
+        "hulls" => case_hulls(mut w, mut r)
+        "tree" => case_tree(mut w, mut r)
+        "impact" => case_impact(mut w, mut r)
+        "bodies" => case_bodies(mut w, mut r)
+        _ => w.wrong("no case is called $name")
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "cases" {
+        let names = ""
+        for name in CASES { names.push("$name\n") }
+        return try { std.sys.Stdio.write_out(names)?; 0 } catch { std.sys.IoError { .. } => 2 }
+    }
+    if args.len() == 3 && args[0] == "play" {
+        return try { play(args[1], args[2])? } catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("bbox3d-parity: cannot read ${args[1]}, or cannot write ${args[2]}")
+                2
+            }
+        }
+    }
+    if args.len() < 5 || args.len() > 6 || args[0] != "run" { return usage() }
+    let numbers: [u64; 3] = [0, 0, 0]
+    try {
+        numbers[0] = std.num.parse_u64(args[2])?
+        numbers[1] = std.num.parse_u64(args[3])?
+        if args.len() == 6 { numbers[2] = std.num.parse_u64(args[5])? }
+    } catch { std.Malformed { .. } | std.Overflow { .. } => return usage() }
+    try { run(args[1], numbers[0], numbers[1], numbers[2], args[4])? } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("bbox3d-parity: cannot write ${args[4]}")
+            2
+        }
+    }
+}
+
+priv fn usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: bbox3d-parity cases")
+    std.sys.Stdio.eprintln("       bbox3d-parity run CASE SEED COUNT FILE [FIRST]")
+    std.sys.Stdio.eprintln("       bbox3d-parity play SCENE FILE")
+    2
+}
+
+priv fn run(name: str, seed: u64, count: u64, first: u64, path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Truncate)?
+    defer close(move file)
+    let w = Writer.new()
+    for input in first..first + count {
+        let r = Random.of(seed, input)
+        w.input(input)
+        run_case(name, mut w, mut r)
+        if w.mistake.len() > 0 { break }
+        if w.out.len() > 1 << 20 {
+            std.sys.Fs.write_all(file, w.out.view_of())?
+            w.out.clear()
+        }
+    }
+    w.finish()
+    std.sys.Fs.write_all(file, w.out.view_of())?
+    if w.mistake.len() > 0 {
+        std.sys.Stdio.eprintln("bbox3d-parity: ${w.mistake}")
+        return 2
+    }
+    0
+}
+
+priv fn close(move file: std.os.Fd) needs { std.sys.Fs, std.sys.Stdio } {
+    try { std.sys.Fs.close(move file)? } catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("bbox3d-parity: cannot close the file") }
+}

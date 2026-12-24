@@ -1,0 +1,451 @@
+// Writes down what the code of a scene calls, as ../scene.h says, and calls Box3D. Each function here goes before one of its own.
+#include "record.h"
+
+#include "../scene.h"
+#include "../stream.h"
+
+#include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
+
+static FILE* s_file;
+static b3BodyId* s_bodies;
+static int s_bodyCount;
+static int s_shapeCount;
+// By their own hash.
+static uint64_t* s_hulls;
+static int s_hullCount;
+static b3BodyId s_joined;
+
+void StartRecording( const char* path, const char* name )
+{
+	s_file = fopen( path, "wb" );
+	if ( s_file == NULL )
+	{
+		Fail( "cannot write %s", path );
+	}
+	s_bodyCount = 0;
+	s_shapeCount = 0;
+	s_hullCount = 0;
+	fprintf( s_file, "# %s\n", name );
+}
+
+uint32_t RecordedHash( void )
+{
+	return HashBodies( s_bodies, s_bodyCount );
+}
+
+void StopRecording( b3WorldId world )
+{
+	fprintf( s_file, "end %08" PRIx32 "\n", RecordedHash() );
+	if ( fclose( s_file ) != 0 )
+	{
+		Fail( "cannot write a scene" );
+	}
+	b3DestroyWorld( world );
+}
+
+static void Floats( const float* f, int count )
+{
+	for ( int i = 0; i < count; ++i )
+	{
+		uint32_t bits;
+		memcpy( &bits, f + i, 4 );
+		fprintf( s_file, " %08" PRIx32, bits );
+	}
+}
+
+static void Vec( b3Vec3 v )
+{
+	Floats( &v.x, 3 );
+}
+
+static void Quat( b3Quat q )
+{
+	Vec( q.v );
+	Floats( &q.s, 1 );
+}
+
+static void Line( void )
+{
+	fputc( '\n', s_file );
+}
+
+// A number that goes in the user data, where 0 is nothing.
+static int BodyNumber( b3BodyId id )
+{
+	return (int)(intptr_t)b3Body_GetUserData( id ) - 1;
+}
+
+b3WorldId Record_CreateWorld( const b3WorldDef* def )
+{
+	b3WorldDef defaults = b3DefaultWorldDef();
+	fprintf( s_file, "world" );
+	WriteKeys( s_file, g_worldKeys, def, &defaults );
+	Line();
+	return b3CreateWorld( def );
+}
+
+void Record_Step( b3WorldId world, float timeStep, int subStepCount )
+{
+	fprintf( s_file, "step" );
+	Floats( &timeStep, 1 );
+	fprintf( s_file, " %d\n", subStepCount );
+	b3World_Step( world, timeStep, subStepCount );
+}
+
+void Record_SetGravity( b3WorldId world, b3Vec3 gravity )
+{
+	fprintf( s_file, "gravity" );
+	Vec( gravity );
+	Line();
+	b3World_SetGravity( world, gravity );
+}
+
+void Record_EnableSleeping( b3WorldId world, bool flag )
+{
+	fprintf( s_file, "sleeping %d\n", flag );
+	b3World_EnableSleeping( world, flag );
+}
+
+void Record_SetHitEventThreshold( b3WorldId world, float value )
+{
+	fprintf( s_file, "hit-threshold" );
+	Floats( &value, 1 );
+	Line();
+	b3World_SetHitEventThreshold( world, value );
+}
+
+static void CheckFilter( b3QueryFilter filter )
+{
+	b3QueryFilter defaults = b3DefaultQueryFilter();
+	if ( filter.categoryBits != defaults.categoryBits || filter.maskBits != defaults.maskBits )
+	{
+		Fail( "a scene cannot say a filter for a query" );
+	}
+}
+
+b3RayResult Record_CastRayClosest( b3WorldId world, b3Pos origin, b3Vec3 translation, b3QueryFilter filter )
+{
+	CheckFilter( filter );
+	fprintf( s_file, "ray" );
+	Vec( origin );
+	Vec( translation );
+	Line();
+	return b3World_CastRayClosest( world, origin, translation, filter );
+}
+
+b3TreeStats Record_OverlapAABB( b3WorldId world, b3AABB aabb, b3QueryFilter filter, b3OverlapResultFcn* fcn, void* context )
+{
+	CheckFilter( filter );
+	fprintf( s_file, "overlap" );
+	Vec( aabb.lowerBound );
+	Vec( aabb.upperBound );
+	Line();
+	return b3World_OverlapAABB( world, aabb, filter, fcn, context );
+}
+
+b3TreeStats Record_CastShape( b3WorldId world, b3Pos origin, const b3ShapeProxy* proxy, b3Vec3 translation, b3QueryFilter filter,
+							  b3CastResultFcn* fcn, void* context )
+{
+	CheckFilter( filter );
+	if ( proxy->count != 1 || proxy->points[0].x != 0.0f || proxy->points[0].y != 0.0f || proxy->points[0].z != 0.0f )
+	{
+		Fail( "a scene can cast only a sphere" );
+	}
+	fprintf( s_file, "cast" );
+	Vec( origin );
+	Vec( translation );
+	Floats( &proxy->radius, 1 );
+	Line();
+	return b3World_CastShape( world, origin, proxy, translation, filter, fcn, context );
+}
+
+static int FindHull( const b3HullData* hull )
+{
+	for ( int i = s_hullCount - 1; i >= 0; --i )
+	{
+		if ( s_hulls[i] == hull->hash )
+		{
+			return i;
+		}
+	}
+	return -1;
+}
+
+// Whether this one is new, and goes to the file.
+static bool AddHull( const b3HullData* hull )
+{
+	if ( hull == NULL || FindHull( hull ) >= 0 )
+	{
+		return false;
+	}
+	s_hulls = realloc( s_hulls, ( s_hullCount + 1 ) * sizeof( uint64_t ) );
+	s_hulls[s_hullCount++] = hull->hash;
+	return true;
+}
+
+b3BoxHull Record_MakeTransformedBoxHull( float hx, float hy, float hz, b3Transform transform )
+{
+	b3BoxHull hull = b3MakeTransformedBoxHull( hx, hy, hz, transform );
+	if ( AddHull( &hull.base ) )
+	{
+		fprintf( s_file, "box" );
+		Vec( (b3Vec3){ hx, hy, hz } );
+		Vec( transform.p );
+		Quat( transform.q );
+		Line();
+	}
+	return hull;
+}
+
+b3BoxHull Record_MakeOffsetBoxHull( float hx, float hy, float hz, b3Vec3 offset )
+{
+	return Record_MakeTransformedBoxHull( hx, hy, hz, (b3Transform){ offset, b3Quat_identity } );
+}
+
+b3BoxHull Record_MakeBoxHull( float hx, float hy, float hz )
+{
+	return Record_MakeTransformedBoxHull( hx, hy, hz, b3Transform_identity );
+}
+
+b3HullData* Record_CreateRock( float radius )
+{
+	b3HullData* hull = b3CreateRock( radius );
+	if ( AddHull( hull ) )
+	{
+		fprintf( s_file, "rock" );
+		Floats( &radius, 1 );
+		Line();
+	}
+	return hull;
+}
+
+b3HullData* Record_CreateComplexHull( float radius )
+{
+	b3HullData* hull = b3CreateComplexHull( radius );
+	if ( AddHull( hull ) )
+	{
+		fprintf( s_file, "complex" );
+		Floats( &radius, 1 );
+		Line();
+	}
+	return hull;
+}
+
+b3HullData* Record_CreateCylinder( float height, float radius, float yOffset, int sides )
+{
+	b3HullData* hull = b3CreateCylinder( height, radius, yOffset, sides );
+	if ( AddHull( hull ) )
+	{
+		fprintf( s_file, "cylinder" );
+		Vec( (b3Vec3){ height, radius, yOffset } );
+		fprintf( s_file, " %d\n", sides );
+	}
+	return hull;
+}
+
+b3HullData* Record_CreateHull( const b3Vec3* points, int pointCount, int maxVertexCount )
+{
+	b3HullData* hull = b3CreateHull( points, pointCount, maxVertexCount );
+	if ( AddHull( hull ) )
+	{
+		fprintf( s_file, "points %d %d", maxVertexCount, pointCount );
+		for ( int i = 0; i < pointCount; ++i )
+		{
+			Vec( points[i] );
+		}
+		Line();
+	}
+	return hull;
+}
+
+b3BodyId Record_CreateBody( b3WorldId world, const b3BodyDef* def )
+{
+	b3BodyDef defaults = b3DefaultBodyDef();
+	fprintf( s_file, "body" );
+	WriteKeys( s_file, g_bodyKeys, def, &defaults );
+	Line();
+	b3BodyDef own = *def;
+	own.userData = (void*)(intptr_t)( s_bodyCount + 1 );
+	b3BodyId id = b3CreateBody( world, &own );
+	s_bodies = realloc( s_bodies, ( s_bodyCount + 1 ) * sizeof( b3BodyId ) );
+	s_bodies[s_bodyCount++] = id;
+	return id;
+}
+
+static b3ShapeDef ShapeDef( const b3ShapeDef* def )
+{
+	b3ShapeDef defaults = b3DefaultShapeDef();
+	if ( def->isSensor || def->materialCount > 0 || def->enableCustomFiltering || def->enablePreSolveEvents )
+	{
+		Fail( "a scene cannot say this of a shape" );
+	}
+	WriteKeys( s_file, g_shapeKeys, def, &defaults );
+	Line();
+	b3ShapeDef own = *def;
+	own.userData = (void*)(intptr_t)( ++s_shapeCount );
+	return own;
+}
+
+b3ShapeId Record_CreateSphereShape( b3BodyId body, const b3ShapeDef* def, const b3Sphere* sphere )
+{
+	fprintf( s_file, "sphere %d", BodyNumber( body ) );
+	Vec( sphere->center );
+	Floats( &sphere->radius, 1 );
+	b3ShapeDef own = ShapeDef( def );
+	return b3CreateSphereShape( body, &own, sphere );
+}
+
+b3ShapeId Record_CreateCapsuleShape( b3BodyId body, const b3ShapeDef* def, const b3Capsule* capsule )
+{
+	fprintf( s_file, "capsule %d", BodyNumber( body ) );
+	Vec( capsule->center1 );
+	Vec( capsule->center2 );
+	Floats( &capsule->radius, 1 );
+	b3ShapeDef own = ShapeDef( def );
+	return b3CreateCapsuleShape( body, &own, capsule );
+}
+
+b3ShapeId Record_CreateHullShape( b3BodyId body, const b3ShapeDef* def, const b3HullData* hull )
+{
+	int number = FindHull( hull );
+	if ( number < 0 )
+	{
+		Fail( "a hull that was not made in a way that a scene can say" );
+	}
+	fprintf( s_file, "hull %d %d", BodyNumber( body ), number );
+	b3ShapeDef own = ShapeDef( def );
+	return b3CreateHullShape( body, &own, hull );
+}
+
+void Record_DestroyBody( b3BodyId body )
+{
+	fprintf( s_file, "destroy %d\n", BodyNumber( body ) );
+	b3DestroyBody( body );
+}
+
+void Record_DestroyShape( b3ShapeId shape, bool updateBodyMass )
+{
+	fprintf( s_file, "destroy-shape %d %d\n", (int)(intptr_t)b3Shape_GetUserData( shape ) - 1, updateBodyMass );
+	b3DestroyShape( shape, updateBodyMass );
+}
+
+void Record_SetTransform( b3BodyId body, b3Pos position, b3Quat rotation )
+{
+	fprintf( s_file, "move %d", BodyNumber( body ) );
+	Vec( position );
+	Quat( rotation );
+	Line();
+	b3Body_SetTransform( body, position, rotation );
+}
+
+void Record_SetTargetTransform( b3BodyId body, b3WorldTransform target, float timeStep, bool wake )
+{
+	fprintf( s_file, "target %d", BodyNumber( body ) );
+	Vec( target.p );
+	Quat( target.q );
+	Floats( &timeStep, 1 );
+	fprintf( s_file, " %d\n", wake );
+	b3Body_SetTargetTransform( body, target, timeStep, wake );
+}
+
+void Record_SetLinearVelocity( b3BodyId body, b3Vec3 v )
+{
+	fprintf( s_file, "velocity %d", BodyNumber( body ) );
+	Vec( v );
+	Line();
+	b3Body_SetLinearVelocity( body, v );
+}
+
+void Record_SetAngularVelocity( b3BodyId body, b3Vec3 v )
+{
+	fprintf( s_file, "spin %d", BodyNumber( body ) );
+	Vec( v );
+	Line();
+	b3Body_SetAngularVelocity( body, v );
+}
+
+// The kinds of push: with a point, and without.
+static void Push( const char* name, b3BodyId body, b3Vec3 v, const b3Pos* point, bool wake )
+{
+	fprintf( s_file, "%s %d", name, BodyNumber( body ) );
+	Vec( v );
+	if ( point != NULL )
+	{
+		Vec( *point );
+	}
+	fprintf( s_file, " %d\n", wake );
+}
+
+void Record_ApplyForce( b3BodyId body, b3Vec3 force, b3Pos point, bool wake )
+{
+	Push( "force", body, force, &point, wake );
+	b3Body_ApplyForce( body, force, point, wake );
+}
+
+void Record_ApplyTorque( b3BodyId body, b3Vec3 torque, bool wake )
+{
+	Push( "torque", body, torque, NULL, wake );
+	b3Body_ApplyTorque( body, torque, wake );
+}
+
+void Record_ApplyLinearImpulse( b3BodyId body, b3Vec3 impulse, b3Pos point, bool wake )
+{
+	Push( "impulse", body, impulse, &point, wake );
+	b3Body_ApplyLinearImpulse( body, impulse, point, wake );
+}
+
+void Record_ApplyLinearImpulseToCenter( b3BodyId body, b3Vec3 impulse, bool wake )
+{
+	Push( "center-impulse", body, impulse, NULL, wake );
+	b3Body_ApplyLinearImpulseToCenter( body, impulse, wake );
+}
+
+void Record_ApplyAngularImpulse( b3BodyId body, b3Vec3 impulse, bool wake )
+{
+	Push( "angular-impulse", body, impulse, NULL, wake );
+	b3Body_ApplyAngularImpulse( body, impulse, wake );
+}
+
+void Record_SetAwake( b3BodyId body, bool awake )
+{
+	fprintf( s_file, "awake %d %d\n", BodyNumber( body ), awake );
+	b3Body_SetAwake( body, awake );
+}
+
+void Record_Enable( b3BodyId body )
+{
+	fprintf( s_file, "enable %d 1\n", BodyNumber( body ) );
+	b3Body_Enable( body );
+}
+
+void Record_Disable( b3BodyId body )
+{
+	fprintf( s_file, "enable %d 0\n", BodyNumber( body ) );
+	b3Body_Disable( body );
+}
+
+void Record_SetType( b3BodyId body, b3BodyType type )
+{
+	fprintf( s_file, "type %d %d\n", BodyNumber( body ), type );
+	b3Body_SetType( body, type );
+}
+
+// The scene `sleep` wakes a pile by joining two of its bodies and destroying the joint. bbox3d has no joints yet, and so on both
+// sides a body is woken instead.
+b3JointId Record_CreateFilterJoint( b3WorldId world, const b3FilterJointDef* def )
+{
+	(void)world;
+	s_joined = def->base.bodyIdA;
+	return b3_nullJointId;
+}
+
+void Record_DestroyJoint( b3JointId joint, bool wakeAttached )
+{
+	(void)joint;
+	if ( wakeAttached )
+	{
+		Record_SetAwake( s_joined, true );
+	}
+}

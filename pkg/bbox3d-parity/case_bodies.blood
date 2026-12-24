@@ -1,0 +1,138 @@
+/// A body, and all that can be done to one between steps: the same as `tools/oracle/cases/bodies.c`.
+namespace bbox3d_parity
+
+priv const STEPS: i32 = 6
+
+priv fn add_shape(mut w: bbox3d.World, body: bbox3d.BodyId, density: f32, shape: Shape) -> bbox3d.ShapeId fails { bbox3d.WorldError } {
+    let def = bbox3d.ShapeDef { density: density }
+    match shape {
+        .Sphere(s) => w.create_sphere(body, def, s)?
+        .Capsule(c) => w.create_capsule(body, def, c)?
+        .Hull(h) => w.create_hull(body, def, h)?
+    }
+}
+
+priv fn put_submerged(mut w: Writer, mut r: Random, shape: Shape) {
+    let normal = random_turn(mut r).rotate(bbox3d.Vec3.AXIS_Y)
+    let plane = bbox3d.Plane { normal: normal, offset: r.range(-1.5, 1.5) }
+    let v = match shape {
+        .Sphere(s) => s.submerged(plane)
+        .Capsule(c) => c.submerged(plane)
+        .Hull(h) => h.submerged(plane)
+    }
+    w.begin("submerged")
+    w.vec3("normal", plane.normal)
+    w.f32("offset", plane.offset)
+    w.f32("volume", v.volume)
+    w.vec3("center", v.center)
+    w.end()
+}
+
+priv fn put_pushed_body(mut out: Writer, w: bbox3d.World, id: bbox3d.BodyId, shape: bbox3d.ShapeId, did: u32) fails { bbox3d.WorldError } {
+    out.begin("body")
+    out.u32("did", did)
+    out.u32("type", bbox3d.body_type_index(w.body_type(id)?).to_u32())
+    out.bool("awake", w.is_body_awake(id)?)
+    out.bool("enabled", w.is_body_enabled(id)?)
+    let t = w.body_transform(id)?
+    out.vec3("p", t.p.to_vec3())
+    out.quat("q", t.q)
+    out.vec3("v", w.body_linear_velocity(id)?)
+    out.vec3("omega", w.body_angular_velocity(id)?)
+    let m = w.body_mass_data(id)?
+    out.f32("mass", m.mass)
+    out.vec3("center", m.center)
+    out.matrix3("inertia", m.inertia)
+    out.matrix3("inverse inertia", w.body_world_inverse_inertia(id)?)
+    let extent = w.body_extent(id)?
+    out.f32("min extent", extent.min_extent)
+    out.vec3("max extent", extent.max_extent)
+    out.aabb("aabb", w.body_aabb(id)?)
+    out.vec3("local point velocity", w.local_point_velocity(id, bbox3d.Vec3.AXIS_X)?)
+    out.vec3("world point velocity", w.world_point_velocity(id, bbox3d.Pos.ZERO)?)
+    out.vec3("closest", w.closest_point(shape, bbox3d.Vec3.AXIS_Y)?)
+    out.end()
+}
+
+priv fn act(mut r: Random, mut w: bbox3d.World, body: bbox3d.BodyId, shape: bbox3d.ShapeId, other: Shape) -> u32 fails { bbox3d.WorldError } {
+    let what = r.below(24)
+    let wake = r.below(4) != 0
+    let v = r.vec3_in(-10.0, 10.0)
+    let u = r.vec3_in(-2.0, 2.0)
+    let q = random_turn(mut r)
+    let x = r.unit()
+    let mass = w.body_mass(body)?
+    let at = bbox3d.Pos.from_vec3(u)
+    match what {
+        0 => w.apply_force(body, v.scale(mass), at, wake)?
+        1 => w.apply_force_to_center(body, v.scale(mass), wake)?
+        2 => w.apply_torque(body, v.scale(mass), wake)?
+        3 => w.apply_linear_impulse(body, u.scale(mass), bbox3d.Pos.from_vec3(v), wake)?
+        4 => w.apply_linear_impulse_to_center(body, v.scale(mass), wake)?
+        5 => w.apply_angular_impulse(body, u.scale(mass), wake)?
+        6 | 7 | 8 => w.apply_wind(shape, v.scale(5.0), if what == 6 { 0.0 } else { 2.0 * x }, u.x, wake)?
+        9 | 10 | 11 | 12 => {
+            let water = bbox3d.Water {
+                normal: q.rotate(bbox3d.Vec3.AXIS_Y), position: bbox3d.Pos.new(v.x, 2.0 + u.y, v.z), density: 2000.0 * x, velocity: u,
+                linear_drag: if what == 9 { 0.0 } else { 3.0 * x }, angular_drag: if what == 10 { 0.0 } else { 2.0 },
+            }
+            w.apply_buoyancy(shape, water, wake)?
+        }
+        13 => w.set_target_transform(body, bbox3d.WorldTransform { p: at, q: q }, if x < 0.1 { 0.0 } else { x }, wake)?
+        14 => w.set_transform(body, at, q)?
+        15 => {
+            w.set_linear_velocity(body, v)?
+            w.set_angular_velocity(body, u)?
+        }
+        16 => w.explode(bbox3d.ExplosionDef { position: at, radius: 2.0 * x, falloff: 2.0, impulse_per_area: 100.0 * v.x })?
+        17 => w.set_body_type(body, if x < 0.2 { .Static } else if x < 0.4 { .Kinematic } else { .Dynamic })?
+        18 => w.set_fixed_rotation(body, x < 0.7)?
+        19 => w.set_mass_data(body, bbox3d.MassData { mass: 100.0 * x, center: u, inertia: w.shape_mass_data(shape)?.inertia })?
+        20 => {
+            w.set_linear_damping(body, x)?
+            w.set_angular_damping(body, 2.0 * x)?
+            w.set_gravity_scale(body, u.x)?
+        }
+        21 => if x < 0.3 { w.disable_body(body)? } else if x < 0.6 { w.enable_body(body)? } else { w.set_awake(body, wake)? }
+        22 => {
+            w.set_density(shape, 1000.0 * x, wake)?
+            w.apply_mass_from_shapes(body)?
+        }
+        _ => {
+            match other {
+                .Sphere(s) => w.set_sphere(shape, s)?
+                .Capsule(c) => w.set_capsule(shape, c)?
+                .Hull(h) => w.set_hull(shape, h)?
+            }
+            w.apply_mass_from_shapes(body)?
+        }
+    }
+    what
+}
+
+priv fn bodies(mut out: Writer, mut r: Random) fails { bbox3d.WorldError } {
+    let w = bbox3d.World.new(bbox3d.WorldDef {})?
+    let floor = w.create_body(bbox3d.BodyDef { position: bbox3d.Pos.new(0.0, -3.0, 0.0) })?
+    let _ = w.create_hull(floor, bbox3d.ShapeDef {}, bbox3d.Hull.from_box(10.0, 1.0, 10.0))?
+    let body = w.create_body(bbox3d.BodyDef { body_type: .Dynamic, rotation: random_turn(mut r) })?
+    let first = bbox3d.ShapeId {}
+    for i in 0..1 + r.below(3) {
+        let kind = random_kind(mut r)
+        let shape = random_shape(mut r, kind)
+        put_submerged(mut out, mut r, shape)
+        let id = add_shape(mut w, body, r.range(1.0, 2000.0), shape)?
+        if i == 0 { first = id }
+    }
+    let kind = random_kind(mut r)
+    let other = random_shape(mut r, kind)
+    w.step(1.0 / 60.0, 4)?
+    for _ in 0..STEPS {
+        let did = act(mut r, mut w, body, first, other)?
+        w.step(1.0 / 60.0, 4)?
+        put_pushed_body(mut out, w, body, first, did)?
+    }
+}
+
+priv fn case_bodies(mut out: Writer, mut r: Random) {
+    try { bodies(mut out, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => out.wrong("a call on the world was refused") }
+}

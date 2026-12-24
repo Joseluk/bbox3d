@@ -1,0 +1,380 @@
+/// Reads scenes. `tools/oracle/scene.h` says what they are made of.
+namespace bbox3d_scene
+
+pub struct Scene {
+    pub world: bbox3d.WorldDef = bbox3d.WorldDef {}
+    pub hulls: Vec<HullSource> = []
+    pub bodies: Vec<bbox3d.BodyDef> = []
+    pub shapes: Vec<bbox3d.ShapeDef> = []
+    pub commands: Vec<Command> = []
+    pub steps: u64 = 0
+    /// Of all transforms at the end, where Box3D wrote it.
+    pub hash: u32 = 0
+}
+
+/// How a hull is made.
+pub enum HullSource {
+    Box { half: bbox3d.Vec3, transform: bbox3d.Transform },
+    Rock { radius: f32 },
+    Complex { radius: f32 },
+    Cylinder { height: f32, radius: f32, y: f32, sides: u64 },
+    Points { most: u64, points: Vec<bbox3d.Vec3> },
+}
+
+/// Bodies, shapes and hulls are numbers from 0, in the order in which they are made. `def` is a place in `Scene.shapes`.
+@derive(Copy)
+pub enum Command {
+    Body { def: u64 },
+    Sphere { body: u64, center: bbox3d.Vec3, radius: f32, def: u64 },
+    Capsule { body: u64, center1: bbox3d.Vec3, center2: bbox3d.Vec3, radius: f32, def: u64 },
+    Hull { body: u64, hull: u64, def: u64 },
+    Destroy { body: u64 },
+    DestroyShape { shape: u64, update_mass: bool },
+    Gravity { v: bbox3d.Vec3 },
+    Sleeping { on: bool },
+    HitThreshold { speed: f32 },
+    Move { body: u64, to: bbox3d.WorldTransform },
+    Target { body: u64, to: bbox3d.WorldTransform, dt: f32, wake: bool },
+    Velocity { body: u64, v: bbox3d.Vec3 },
+    Spin { body: u64, v: bbox3d.Vec3 },
+    Force { body: u64, v: bbox3d.Vec3, at: bbox3d.Pos, wake: bool },
+    Torque { body: u64, v: bbox3d.Vec3, wake: bool },
+    Impulse { body: u64, v: bbox3d.Vec3, at: bbox3d.Pos, wake: bool },
+    CenterImpulse { body: u64, v: bbox3d.Vec3, wake: bool },
+    AngularImpulse { body: u64, v: bbox3d.Vec3, wake: bool },
+    Awake { body: u64, on: bool },
+    Enable { body: u64, on: bool },
+    Type { body: u64, to: bbox3d.BodyType },
+    Ray { origin: bbox3d.Pos, translation: bbox3d.Vec3 },
+    Overlap { lower: bbox3d.Vec3, upper: bbox3d.Vec3 },
+    Cast { origin: bbox3d.Pos, translation: bbox3d.Vec3, radius: f32 },
+    Step { dt: f32, sub_steps: i32 },
+}
+
+/// A scene cannot be read.
+pub struct BadScene { pub line: u64, pub why: str }
+
+@derive(Copy) priv struct Words { at: u64 = 0, line: u64 = 0 }
+
+/// The next word of the line, or an empty one at its end.
+priv fn word(text: str, mut w: Words) -> view str {
+    let start = w.at
+    while w.at < text.len() && text.byte(w.at) != ' ' && text.byte(w.at) != '\n' { w.at += 1 }
+    let end = w.at
+    if w.at < text.len() && text.byte(w.at) == ' ' { w.at += 1 }
+    text[start..end]
+}
+
+priv fn hex(text: str, mut w: Words) -> u32 fails { BadScene } {
+    let digits = word(text, mut w)
+    if digits.len() == 0 || digits.len() > 8 { fail BadScene { line: w.line, why: "a float is missing" } }
+    let v: u32 = 0
+    for i in 0..digits.len() {
+        let d = digits.byte(i)
+        let digit = if d >= '0' && d <= '9' { d - '0' } else if d >= 'a' && d <= 'f' { d - 'a' + 10 } else { fail BadScene { line: w.line, why: "not a float" } }
+        v = (v << 4) | digit.to_u32()
+    }
+    v
+}
+
+priv fn float(text: str, mut w: Words) -> f32 fails { BadScene } { std.f32.from_bits(hex(text, mut w)?) }
+
+priv fn whole(text: str, mut w: Words) -> u64 fails { BadScene } {
+    let digits = word(text, mut w)
+    if digits.len() == 0 { fail BadScene { line: w.line, why: "a number is missing" } }
+    let v: u64 = 0
+    for i in 0..digits.len() {
+        let d = digits.byte(i)
+        if d < '0' || d > '9' { fail BadScene { line: w.line, why: "not a number" } }
+        v = v * 10 + (d - '0').to_u64()
+    }
+    v
+}
+
+priv fn signed(text: str, mut w: Words) -> i32 fails { BadScene } {
+    let minus = w.at < text.len() && text.byte(w.at) == '-'
+    if minus { w.at += 1 }
+    let v = whole(text, mut w)?.to_i32()
+    if minus { -v } else { v }
+}
+
+priv fn flag(text: str, mut w: Words) -> bool fails { BadScene } { whole(text, mut w)? != 0 }
+
+priv fn vec3(text: str, mut w: Words) -> bbox3d.Vec3 fails { BadScene } {
+    let x = float(text, mut w)?
+    let y = float(text, mut w)?
+    let z = float(text, mut w)?
+    bbox3d.Vec3 { x, y, z }
+}
+
+priv fn pos(text: str, mut w: Words) -> bbox3d.Pos fails { BadScene } { bbox3d.Pos.from_vec3(vec3(text, mut w)?) }
+
+priv fn quat(text: str, mut w: Words) -> bbox3d.Quat fails { BadScene } {
+    let v = vec3(text, mut w)?
+    let s = float(text, mut w)?
+    bbox3d.Quat { v, s }
+}
+
+priv fn transform(text: str, mut w: Words) -> bbox3d.WorldTransform fails { BadScene } {
+    let p = pos(text, mut w)?
+    let q = quat(text, mut w)?
+    bbox3d.WorldTransform { p, q }
+}
+
+priv fn body_type(text: str, mut w: Words) -> bbox3d.BodyType fails { BadScene } {
+    match whole(text, mut w)? {
+        0 => .Static
+        1 => .Kinematic
+        2 => .Dynamic
+        _ => fail BadScene { line: w.line, why: "no such type of body" }
+    }
+}
+
+priv fn unknown(name: str, line: u64) -> BadScene { BadScene { line, why: "unknown: $name" } }
+
+priv fn world_def(text: str, mut w: Words) -> bbox3d.WorldDef fails { BadScene } {
+    let d = bbox3d.WorldDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "gravity" => d.gravity = vec3(text, mut w)?
+            "restitution-threshold" => d.restitution_threshold = float(text, mut w)?
+            "restitution-iterations" => d.restitution_iterations = whole(text, mut w)?.to_u32()
+            "restitution-propagation" => d.enable_restitution_propagation = flag(text, mut w)?
+            "hit-threshold" => d.hit_event_threshold = float(text, mut w)?
+            "contact-hertz" => d.contact_hertz = float(text, mut w)?
+            "contact-damping" => d.contact_damping_ratio = float(text, mut w)?
+            "contact-speed" => d.contact_speed = float(text, mut w)?
+            "maximum-speed" => d.maximum_linear_speed = float(text, mut w)?
+            "isotropic-tolerance" => d.isotropic_inertia_tolerance = float(text, mut w)?
+            "sleep" => d.enable_sleep = flag(text, mut w)?
+            "continuous" => d.enable_continuous = flag(text, mut w)?
+            "capacity" => {
+                d.capacity.static_shape_count = signed(text, mut w)?
+                d.capacity.dynamic_shape_count = signed(text, mut w)?
+                d.capacity.static_body_count = signed(text, mut w)?
+                d.capacity.dynamic_body_count = signed(text, mut w)?
+                d.capacity.contact_count = signed(text, mut w)?
+            }
+            _ => fail unknown(key, w.line)
+        }
+    }
+}
+
+priv fn body_def(text: str, mut w: Words) -> bbox3d.BodyDef fails { BadScene } {
+    let d = bbox3d.BodyDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "type" => d.body_type = body_type(text, mut w)?
+            "at" => d.position = pos(text, mut w)?
+            "rotation" => d.rotation = quat(text, mut w)?
+            "velocity" => d.linear_velocity = vec3(text, mut w)?
+            "spin" => d.angular_velocity = vec3(text, mut w)?
+            "damping" => d.linear_damping = float(text, mut w)?
+            "spin-damping" => d.angular_damping = float(text, mut w)?
+            "gravity-scale" => d.gravity_scale = float(text, mut w)?
+            "sleep-threshold" => d.sleep_threshold = float(text, mut w)?
+            "safety-factor" => d.safety_factor = float(text, mut w)?
+            "fixed-rotation" => d.fixed_rotation = flag(text, mut w)?
+            "sleep" => d.enable_sleep = flag(text, mut w)?
+            "awake" => d.is_awake = flag(text, mut w)?
+            "bullet" => d.is_bullet = flag(text, mut w)?
+            "enabled" => d.is_enabled = flag(text, mut w)?
+            "fast-rotation" => d.allow_fast_rotation = flag(text, mut w)?
+            "recycling" => d.enable_contact_recycling = flag(text, mut w)?
+            _ => fail unknown(key, w.line)
+        }
+    }
+}
+
+priv fn shape_def(text: str, mut w: Words) -> bbox3d.ShapeDef fails { BadScene } {
+    let d = bbox3d.ShapeDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "friction" => d.material.friction = float(text, mut w)?
+            "restitution" => d.material.restitution = float(text, mut w)?
+            "rolling" => d.material.rolling_resistance = float(text, mut w)?
+            "tangent" => d.material.tangent_velocity = vec3(text, mut w)?
+            "material" => d.material.user_material_id = whole(text, mut w)?
+            "density" => d.density = float(text, mut w)?
+            "category" => d.filter.category_bits = whole(text, mut w)?
+            "mask" => d.filter.mask_bits = whole(text, mut w)?
+            "group" => d.filter.group_index = signed(text, mut w)?
+            "contact-events" => d.enable_contact_events = flag(text, mut w)?
+            "hit-events" => d.enable_hit_events = flag(text, mut w)?
+            "make-contacts" => d.invoke_contact_creation = flag(text, mut w)?
+            "update-mass" => d.update_body_mass = flag(text, mut w)?
+            "speculative" => d.enable_speculative_contact = flag(text, mut w)?
+            _ => fail unknown(key, w.line)
+        }
+    }
+}
+
+/// Reads a whole scene. It fails if it has no end, or if anything in it is not known.
+pub fn Scene.parse(text: str) -> Scene fails { BadScene } {
+    let s = Scene {}
+    let w = Words {}
+    while w.at < text.len() {
+        w.line += 1
+        if text.byte(w.at) == '#' {
+            while w.at < text.len() && text.byte(w.at) != '\n' { w.at += 1 }
+        } else {
+            let name = word(text, mut w)
+            if name.len() > 0 {
+                if name == "end" {
+                    s.hash = hex(text, mut w)?
+                    return s
+                }
+                line(mut s, name, text, mut w)?
+            }
+        }
+        if w.at < text.len() {
+            if text.byte(w.at) != '\n' { fail BadScene { line: w.line, why: "too much on a line" } }
+            w.at += 1
+        }
+    }
+    fail BadScene { line: w.line, why: "it has no end" }
+}
+
+priv fn line(mut s: Scene, name: str, text: str, mut w: Words) fails { BadScene } {
+    match name {
+        "world" => s.world = world_def(text, mut w)?
+        "box" => {
+            let half = vec3(text, mut w)?
+            let p = vec3(text, mut w)?
+            let q = quat(text, mut w)?
+            s.hulls.push(.Box { half, transform: bbox3d.Transform { p, q } })
+        }
+        "rock" => s.hulls.push(.Rock { radius: float(text, mut w)? })
+        "complex" => s.hulls.push(.Complex { radius: float(text, mut w)? })
+        "cylinder" => {
+            let height = float(text, mut w)?
+            let radius = float(text, mut w)?
+            let y = float(text, mut w)?
+            let sides = whole(text, mut w)?
+            s.hulls.push(.Cylinder { height, radius, y, sides })
+        }
+        "points" => {
+            let most = whole(text, mut w)?
+            let count = whole(text, mut w)?
+            let points: Vec<bbox3d.Vec3> = []
+            for _ in 0..count { points.push(vec3(text, mut w)?) }
+            s.hulls.push(.Points { most, points })
+        }
+        "body" => {
+            s.commands.push(.Body { def: s.bodies.len() })
+            s.bodies.push(body_def(text, mut w)?)
+        }
+        "sphere" => {
+            let body = whole(text, mut w)?
+            let center = vec3(text, mut w)?
+            let radius = float(text, mut w)?
+            s.commands.push(.Sphere { body, center, radius, def: s.shapes.len() })
+            s.shapes.push(shape_def(text, mut w)?)
+        }
+        "capsule" => {
+            let body = whole(text, mut w)?
+            let center1 = vec3(text, mut w)?
+            let center2 = vec3(text, mut w)?
+            let radius = float(text, mut w)?
+            s.commands.push(.Capsule { body, center1, center2, radius, def: s.shapes.len() })
+            s.shapes.push(shape_def(text, mut w)?)
+        }
+        "hull" => {
+            let body = whole(text, mut w)?
+            let hull = whole(text, mut w)?
+            s.commands.push(.Hull { body, hull, def: s.shapes.len() })
+            s.shapes.push(shape_def(text, mut w)?)
+        }
+        _ => {
+            let c = command(name, text, mut w)?
+            if c is .Step { .. } { s.steps += 1 }
+            s.commands.push(c)
+        }
+    }
+}
+
+priv fn command(name: str, text: str, mut w: Words) -> Command fails { BadScene } {
+    match name {
+        "gravity" => return .Gravity { v: vec3(text, mut w)? }
+        "sleeping" => return .Sleeping { on: flag(text, mut w)? }
+        "hit-threshold" => return .HitThreshold { speed: float(text, mut w)? }
+        "ray" => {
+            let origin = pos(text, mut w)?
+            let translation = vec3(text, mut w)?
+            return .Ray { origin, translation }
+        }
+        "overlap" => {
+            let lower = vec3(text, mut w)?
+            let upper = vec3(text, mut w)?
+            return .Overlap { lower, upper }
+        }
+        "cast" => {
+            let origin = pos(text, mut w)?
+            let translation = vec3(text, mut w)?
+            let radius = float(text, mut w)?
+            return .Cast { origin, translation, radius }
+        }
+        "step" => {
+            let dt = float(text, mut w)?
+            let sub_steps = signed(text, mut w)?
+            return .Step { dt, sub_steps }
+        }
+        "destroy-shape" => {
+            let shape = whole(text, mut w)?
+            let update_mass = flag(text, mut w)?
+            return .DestroyShape { shape, update_mass }
+        }
+        _ => ()
+    }
+    // The rest begin with a body.
+    let body = whole(text, mut w)?
+    match name {
+        "destroy" => .Destroy { body }
+        "awake" => .Awake { body, on: flag(text, mut w)? }
+        "enable" => .Enable { body, on: flag(text, mut w)? }
+        "type" => .Type { body, to: body_type(text, mut w)? }
+        "move" => .Move { body, to: transform(text, mut w)? }
+        "target" => {
+            let to = transform(text, mut w)?
+            let dt = float(text, mut w)?
+            let wake = flag(text, mut w)?
+            .Target { body, to, dt, wake }
+        }
+        "velocity" => .Velocity { body, v: vec3(text, mut w)? }
+        "spin" => .Spin { body, v: vec3(text, mut w)? }
+        "force" | "impulse" => {
+            let v = vec3(text, mut w)?
+            let at = pos(text, mut w)?
+            let wake = flag(text, mut w)?
+            if name == "force" { .Force { body, v, at, wake } } else { .Impulse { body, v, at, wake } }
+        }
+        "torque" | "center-impulse" | "angular-impulse" => {
+            let v = vec3(text, mut w)?
+            let wake = flag(text, mut w)?
+            if name == "torque" { .Torque { body, v, wake } } else if name == "center-impulse" { .CenterImpulse { body, v, wake } } else { .AngularImpulse { body, v, wake } }
+        }
+        _ => fail unknown(name, w.line)
+    }
+}
+
+test "a scene is read" {
+    let text = "# a box\nworld gravity 00000000 c1200000 00000000 sleep 0\nbox 3f000000 3f000000 3f000000 00000000 00000000 00000000 00000000 00000000 00000000 3f800000\nbody type 2 at 00000000 40400000 00000000\nhull 0 0 friction 3f000000 group -3\nstep 3c888889 4\nend 0000abcd\n"
+    let s = try { Scene.parse(text)? } catch { BadScene { .. } => Scene {} }
+    assert !s.world.enable_sleep && s.world.gravity.y == -10.0
+    assert s.hulls.len() == 1 && s.commands.len() == 3 && s.steps == 1 && s.hash == 0xabcd
+    assert s.bodies[0].body_type == .Dynamic && s.bodies[0].position.y == 3.0
+    assert s.shapes[0].material.friction == 0.5 && s.shapes[0].filter.group_index == -3
+}
+
+test "a scene that is cut short, or that says what is not known, is not read" {
+    for text in ["world\nstep 3c888889 4\n", "world\nfly 1\nend 00000000\n", "world up 1\nend 00000000\n", "step 3c888889\nend 00000000\n"] {
+        let read = try { let _ = Scene.parse(text)?; true } catch { BadScene { .. } => false }
+        assert !read
+    }
+}

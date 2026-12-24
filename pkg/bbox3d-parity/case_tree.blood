@@ -1,0 +1,173 @@
+/// The dynamic tree: the same as `tools/oracle/cases/tree.c`.
+namespace bbox3d_parity
+
+priv const MAX_PROXIES: u64 = 200
+
+@overflow(wrap)
+priv fn mix_word(hash: u64, word: u32) -> u64 { (hash ^ word.to_u64()) * 0x100000001B3 }
+
+priv fn put_tree(mut w: Writer, t: bbox3d.DynamicTree) {
+    let hash: u64 = 0xCBF29CE484222325
+    for i in 0..t.node_end().to_u64() {
+        let n = t.nodes[i]
+        hash = mix_word(hash, n.aabb.lower_bound.x.to_bits())
+        hash = mix_word(hash, n.aabb.lower_bound.y.to_bits())
+        hash = mix_word(hash, n.aabb.lower_bound.z.to_bits())
+        hash = mix_word(hash, n.aabb.upper_bound.x.to_bits())
+        hash = mix_word(hash, n.aabb.upper_bound.y.to_bits())
+        hash = mix_word(hash, n.aabb.upper_bound.z.to_bits())
+        hash = mix_word(hash, n.flag_index)
+        hash = mix_word(hash, n.height.to_u32())
+    }
+    w.begin("tree")
+    w.i32("proxies", t.proxy_count())
+    w.i32("node end", t.node_end())
+    w.i32("height", t.height())
+    w.f32("area ratio", t.area_ratio())
+    w.aabb("root", t.root_bounds())
+    w.bool("needs rebuild", t.needs_rebuild())
+    w.u64("nodes", hash)
+    w.end()
+}
+
+priv fn tree_box(mut r: Random, grid: bool) -> bbox3d.AABB {
+    let p = r.vec3_in(-10.0, 10.0)
+    let h = r.vec3_in(0.05, 1.5)
+    if grid {
+        p = bbox3d.Vec3.new(p.x.to_i32().to_f32(), p.y.to_i32().to_f32(), p.z.to_i32().to_f32())
+        h = bbox3d.Vec3.splat(0.5)
+    }
+    bbox3d.AABB.new(p.sub(h), p.add(h))
+}
+
+@derive(Copy)
+priv struct Found { hash: u64 = 0, count: i32 = 0 }
+
+@overflow(wrap)
+priv fn note(mut f: Found, proxy: i32, data: u64) {
+    f.hash = mix_word(mix_word(f.hash, proxy.to_u32()), (data >> 32).to_u32() + data.to_u32())
+    f.count = f.count + 1
+}
+
+priv fn answer(mut f: Found, limit: i32, proxy: i32, data: u64, max_fraction: f32) -> f32 {
+    note(mut f, proxy, data)
+    f.hash = mix_word(f.hash, max_fraction.to_bits())
+    if f.count == limit { return 0.0 }
+    match (proxy + f.count) % 5 {
+        0 => -1.0
+        1 => 0.8 * max_fraction
+        2 => 0.95 * max_fraction
+        3 => 2.0
+        _ => max_fraction
+    }
+}
+
+priv fn put_found(mut w: Writer, kind: str, f: Found, stats: bbox3d.TreeStats, least: f32) {
+    w.begin(kind)
+    w.i32("count", f.count)
+    w.u64("found", f.hash)
+    w.i32("node visits", stats.node_visits)
+    w.i32("leaf visits", stats.leaf_visits)
+    w.f32("least", least)
+    w.end()
+}
+
+priv fn query_tree(mut w: Writer, mut r: Random, t: bbox3d.DynamicTree, grid: bool) {
+    let mask: u64 = if r.below(2) == 0 { std.u64.MAX } else { 1u64 << r.below(4) }
+    let all = r.below(4) == 0
+    let limit: i32 = if r.below(4) == 0 { 3 } else { 1000000 }
+    let box = tree_box(mut r, grid)
+    let f = Found {}
+    let stats = t.query(box.inflate(2.0), mask, all) { proxy, data =>
+        note(mut f, proxy, data)
+        f.count < limit
+    }
+    put_found(mut w, "query", f, stats, 0.0)
+
+    let origin = r.vec3_in(-15.0, 15.0)
+    let translation = r.vec3_in(-30.0, 30.0)
+    if r.below(4) == 0 {
+        origin = box.center()
+        translation = bbox3d.Vec3.new(0.0, 0.0, translation.z)
+    }
+    f = Found {}
+    stats = t.ray_cast(bbox3d.RayCastInput { origin: origin, translation: translation, max_fraction: 1.0 }, mask, all) { left, proxy, data =>
+        answer(mut f, limit, proxy, data, left.max_fraction)
+    }
+    put_found(mut w, "ray", f, stats, 0.0)
+
+    f = Found {}
+    stats = t.box_cast(bbox3d.BoxCastInput { box: box, translation: translation, max_fraction: 1.0 }, mask, all) { left, proxy, data =>
+        answer(mut f, limit, proxy, data, left.max_fraction)
+    }
+    put_found(mut w, "box cast", f, stats, 0.0)
+
+    f = Found {}
+    let least: f32 = if r.below(2) == 0 { std.f32.MAX } else { 9.0 }
+    stats = t.query_closest(mut least, origin, mask, all) { so_far, proxy, data =>
+        note(mut f, proxy, data)
+        f.hash = mix_word(f.hash, so_far.to_bits())
+        let d = origin.sub(t.aabb(proxy).closest_point(origin))
+        d.dot(d) + 0.5 * (proxy % 3).to_f32()
+    }
+    put_found(mut w, "closest", f, stats, least)
+}
+
+priv fn case_tree(mut w: Writer, mut r: Random) {
+    let t = bbox3d.DynamicTree.new(r.below(40).to_u64())
+    let proxies: Vec<i32> = []
+    let moved: Vec<i32> = []
+    let grid = r.below(2) == 0
+    for _ in 0..20 + r.below(180) {
+        let what = r.below(16)
+        if proxies.len() == 0 || (what < 7 && proxies.len() < MAX_PROXIES) {
+            let box = tree_box(mut r, grid)
+            let bits = r.below(16).to_u64()
+            let data = r.u64()
+            let proxy = t.create_proxy(box, bits, data, r.below(2) == 0)
+            proxies.push(proxy)
+            w.begin("made")
+            w.i32("proxy", proxy)
+            w.end()
+        } else if what < 9 {
+            let i = pick(mut r, proxies)
+            t.destroy_proxy(proxies[i])
+            proxies[i] = proxies[proxies.len() - 1]
+            proxies.truncate(proxies.len() - 1)
+        } else if what < 11 {
+            let i = pick(mut r, proxies)
+            let box = tree_box(mut r, grid)
+            t.move_proxy(proxies[i], box, r.below(2) == 0)
+        } else if what == 11 {
+            let i = pick(mut r, proxies)
+            let box = t.aabb(proxies[i]).union(tree_box(mut r, grid))
+            t.enlarge_proxy(proxies[i], box)
+        } else if what == 12 {
+            for _ in 0..5 {
+                let i = pick(mut r, proxies)
+                t.mark_moved(proxies[i], tree_box(mut r, grid))
+            }
+            t.refit()
+        } else if what == 13 {
+            moved.clear()
+            t.gather_moved(mut moved)
+            let hash: u64 = 0
+            for proxy in moved { hash = mix_word(hash, proxy.to_u32()) }
+            let full = r.below(4) == 0
+            let sorted = t.rebuild(full)
+            w.begin("rebuilt")
+            w.i32("moved", moved.len().to_i32())
+            w.u64("which", hash)
+            w.i32("sorted", sorted)
+            w.end()
+        } else if what == 14 {
+            if r.below(2) == 0 { t.clear_moved() } else { t.touch_proxy(proxies[pick(mut r, proxies)]) }
+        } else {
+            query_tree(mut w, mut r, t, grid)
+        }
+        put_tree(mut w, t)
+    }
+    query_tree(mut w, mut r, t, grid)
+}
+
+priv fn pick(mut r: Random, proxies: Vec<i32>) -> u64 { r.below(proxies.len().to_u32()).to_u64() }

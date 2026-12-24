@@ -1,0 +1,138 @@
+/// Shapes at random, and places for one next to another: the same as those of `tools/oracle/shapes.c`, which says what each is.
+namespace bbox3d_parity
+
+priv enum Shape { Sphere(bbox3d.Sphere), Capsule(bbox3d.Capsule), Hull(bbox3d.Hull) }
+
+@derive(Copy, Eq)
+priv enum ShapeKind { Sphere, Capsule, Hull }
+
+pub fn Random.vec3_in(mut r: Random, lo: f32, hi: f32) -> bbox3d.Vec3 {
+    let v = r.range3(lo, hi)
+    bbox3d.Vec3.new(v[0], v[1], v[2])
+}
+
+pub fn Random.quat(mut r: Random) -> bbox3d.Quat {
+    let q = r.rotation()
+    bbox3d.Quat.new(q[0], q[1], q[2], q[3])
+}
+
+priv fn random_size(mut r: Random) -> f32 { if r.below(8) == 0 { r.range(0.01, 0.05) } else { r.range(0.1, 2.0) } }
+
+priv fn random_box(mut r: Random, transform: bbox3d.Transform) -> bbox3d.Hull {
+    let hx = random_size(mut r)
+    let hy = random_size(mut r)
+    let hz = random_size(mut r)
+    bbox3d.Hull.from_transformed_box(hx, hy, hz, transform)
+}
+
+priv fn random_hull(mut r: Random) -> bbox3d.Hull {
+    let hull: Option<bbox3d.Hull> = match r.below(9) {
+        0 | 1 => .None
+        2 => {
+            let p = r.vec3_in(-1.0, 1.0)
+            let q = r.quat()
+            .Some(random_box(mut r, bbox3d.Transform { p: p, q: q }))
+        }
+        3 => {
+            let height = r.range(0.1, 2.0)
+            let radius = r.range(0.1, 1.0)
+            let offset = r.range(-1.0, 1.0)
+            bbox3d.Hull.from_cylinder(height, radius, offset, 3 + r.below(14).to_u64())
+        }
+        4 => {
+            let height = r.range(0.1, 2.0)
+            let radius1 = r.range(0.1, 1.0)
+            let radius2 = r.range(0.1, 1.0)
+            bbox3d.Hull.from_cone(height, radius1, radius2, 4 + r.below(9).to_u64())
+        }
+        5 => if r.below(4) == 0 { bbox3d.Hull.from_complex(1.0) } else { bbox3d.Hull.from_rock(r.range(0.1, 1.0)) }
+        _ => {
+            let points: Vec<bbox3d.Vec3> = []
+            for _ in 0..4 + r.below(21) { points.push(r.vec3_in(-1.0, 1.0)) }
+            bbox3d.Hull.from_points(points, 4 + r.below(29).to_u64())
+        }
+    }
+    match move hull {
+        .Some(h) => h
+        .None => random_box(mut r, bbox3d.Transform.IDENTITY)
+    }
+}
+
+priv fn random_capsule(mut r: Random) -> bbox3d.Capsule {
+    let c1 = r.vec3_in(-1.0, 1.0)
+    let c2 = r.vec3_in(-1.0, 1.0)
+    match r.below(8) {
+        0 => c2 = c1.mul_add(0.004, c2)
+        1 | 2 => c2 = bbox3d.Vec3.new(c1.x, c2.y, c1.z)
+        _ => ()
+    }
+    bbox3d.Capsule { center1: c1, center2: c2, radius: random_size(mut r) }
+}
+
+priv fn random_sphere(mut r: Random) -> bbox3d.Sphere {
+    let center = if r.below(2) == 0 { bbox3d.Vec3.ZERO } else { r.vec3_in(-1.0, 1.0) }
+    bbox3d.Sphere { center: center, radius: random_size(mut r) }
+}
+
+priv fn random_shape(mut r: Random, kind: ShapeKind) -> Shape {
+    match kind {
+        .Sphere => .Sphere(random_sphere(mut r))
+        .Capsule => .Capsule(random_capsule(mut r))
+        .Hull => .Hull(random_hull(mut r))
+    }
+}
+
+/// The points of a shape, and its radius.
+priv fn shape_cloud(shape: Shape) -> (Vec<bbox3d.Vec3>, f32) {
+    match shape {
+        .Sphere(s) => ([s.center], s.radius)
+        .Capsule(c) => ([c.center1, c.center2], c.radius)
+        .Hull(h) => (h.points.clone(), 0.0)
+    }
+}
+
+priv fn random_turn(mut r: Random) -> bbox3d.Quat {
+    match r.below(6) {
+        0 | 1 => bbox3d.Quat.IDENTITY
+        2 => bbox3d.Quat { v: r.vec3_in(-1.0, 1.0).scale(0.001), s: 1.0 }.normalize()
+        3 => {
+            let quarter = r.below(2) == 0
+            let half: f32 = if quarter { 0.70710677 } else { 0.38268343 }
+            let rest: f32 = if quarter { 0.70710677 } else { 0.9238795 }
+            let axis = r.below(3)
+            bbox3d.Quat.new(if axis == 0 { half } else { 0.0 }, if axis == 1 { half } else { 0.0 }, if axis == 2 { half } else { 0.0 }, rest)
+        }
+        _ => r.quat()
+    }
+}
+
+priv fn reach(points: [bbox3d.Vec3], radius: f32, q: bbox3d.Quat, direction: bbox3d.Vec3) -> f32 {
+    let most = q.rotate(points[0]).dot(direction)
+    for i in 1..points.len() { most = bbox3d.max_f32(most, q.rotate(points[i]).dot(direction)) }
+    most + radius
+}
+
+priv fn random_place(mut r: Random, a: Shape, b: Shape) -> bbox3d.Transform {
+    let q = random_turn(mut r)
+    let d = bbox3d.Vec3.ZERO
+    if r.below(2) == 0 {
+        let axis = r.below(3)
+        let sign: f32 = if r.below(2) == 0 { 1.0 } else { -1.0 }
+        d = bbox3d.Vec3.new(if axis == 0 { sign } else { 0.0 }, if axis == 1 { sign } else { 0.0 }, if axis == 2 { sign } else { 0.0 })
+    } else {
+        d = r.quat().rotate(bbox3d.Vec3.AXIS_X)
+    }
+    let cloud_a = shape_cloud(a)
+    let cloud_b = shape_cloud(b)
+    let touching = reach(cloud_a.0, cloud_a.1, bbox3d.Quat.IDENTITY, d) + reach(cloud_b.0, cloud_b.1, q, d.neg())
+    let distance = match r.below(8) {
+        0 => touching
+        1 => 0.0
+        2 => touching * r.range(0.0, 1.2)
+        3 => touching - r.range(0.0, 0.3)
+        _ => touching + r.range(-0.03, 0.03)
+    }
+    let p = d.scale(distance)
+    if r.below(2) == 0 { p = p.mul_add(0.2, r.vec3_in(-1.0, 1.0)) }
+    bbox3d.Transform { p: p, q: q }
+}

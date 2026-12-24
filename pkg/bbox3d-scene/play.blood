@@ -1,0 +1,125 @@
+/// Plays a scene in a world of bbox3d, as `PlayScene` of `tools/oracle/scene.c` does in one of Box3D.
+namespace bbox3d_scene
+
+/// What a query found. They come in the order in which they were found.
+@derive(Copy)
+pub enum Found {
+    Ray { hit: bbox3d.RayHit },
+    Overlap { shape: bbox3d.ShapeId },
+    Cast { hit: bbox3d.RayHit },
+}
+
+pub struct Player {
+    pub world: bbox3d.World
+    /// Of all the bodies and shapes so far, also of those that were destroyed.
+    pub bodies: Vec<bbox3d.BodyId>
+    pub shapes: Vec<bbox3d.ShapeId>
+    /// By the queries since the step before.
+    pub found: Vec<Found>
+    priv hulls: Vec<bbox3d.Hull>
+    /// The next command.
+    priv next: u64
+}
+
+/// Something in a scene that bbox3d does not take. Box3D did, for it wrote the scene.
+@derive(Copy) pub struct Refused { pub command: u64 }
+
+pub fn Player.new(s: Scene) -> Player fails { Refused } {
+    let hulls: Vec<bbox3d.Hull> = []
+    for h in s.hulls { hulls.push(make_hull(h)?) }
+    let world = try { bbox3d.World.new(s.world)? } catch { _ => fail Refused { command: 0 } }
+    Player {
+        world, bodies: Vec.with_capacity(s.bodies.len()), shapes: Vec.with_capacity(s.shapes.len()), found: [], hulls, next: 0,
+    }
+}
+
+priv fn make_hull(h: HullSource) -> bbox3d.Hull fails { Refused } {
+    let made: Option<bbox3d.Hull> = match h {
+        .Box { half, transform } => .Some(bbox3d.Hull.from_transformed_box(half.x, half.y, half.z, transform))
+        .Rock { radius } => bbox3d.Hull.from_rock(radius)
+        .Complex { radius } => bbox3d.Hull.from_complex(radius)
+        .Cylinder { height, radius, y, sides } => bbox3d.Hull.from_cylinder(height, radius, y, sides)
+        .Points { most, points } => bbox3d.Hull.from_points(points, most)
+    }
+    match move made {
+        .Some(hull) => hull
+        .None => fail Refused { command: 0 }
+    }
+}
+
+/// Goes on to the end of the next step. False if there is no other.
+pub fn Player.step(mut p: Player, s: Scene) -> bool fails { Refused } {
+    p.found.clear()
+    while p.next < s.commands.len() {
+        let c = s.commands[p.next]
+        p.next += 1
+        let stepped = try { run(mut p, s, c)? } catch { _ => fail Refused { command: p.next } }
+        if stepped { return true }
+    }
+    false
+}
+
+/// Does what a command says, and tells whether it was a step.
+priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldError } {
+    match c {
+        .Body { def } => p.bodies.push(p.world.create_body(s.bodies[def])?)
+        .Sphere { body, center, radius, def } => p.shapes.push(p.world.create_sphere(p.bodies[body], s.shapes[def], bbox3d.Sphere { center, radius })?)
+        .Capsule { body, center1, center2, radius, def } => p.shapes.push(p.world.create_capsule(p.bodies[body], s.shapes[def], bbox3d.Capsule { center1, center2, radius })?)
+        .Hull { body, hull, def } => p.shapes.push(p.world.create_hull(p.bodies[body], s.shapes[def], p.hulls[hull])?)
+        .Destroy { body } => p.world.destroy_body(p.bodies[body])?
+        .DestroyShape { shape, update_mass } => p.world.destroy_shape(p.shapes[shape], update_mass)?
+        .Gravity { v } => p.world.set_gravity(v)?
+        .Sleeping { on } => p.world.enable_sleeping(on)
+        .HitThreshold { speed } => p.world.set_hit_event_threshold(speed)?
+        .Move { body, to } => p.world.set_transform(p.bodies[body], to.p, to.q)?
+        .Target { body, to, dt, wake } => p.world.set_target_transform(p.bodies[body], to, dt, wake)?
+        .Velocity { body, v } => p.world.set_linear_velocity(p.bodies[body], v)?
+        .Spin { body, v } => p.world.set_angular_velocity(p.bodies[body], v)?
+        .Force { body, v, at, wake } => p.world.apply_force(p.bodies[body], v, at, wake)?
+        .Torque { body, v, wake } => p.world.apply_torque(p.bodies[body], v, wake)?
+        .Impulse { body, v, at, wake } => p.world.apply_linear_impulse(p.bodies[body], v, at, wake)?
+        .CenterImpulse { body, v, wake } => p.world.apply_linear_impulse_to_center(p.bodies[body], v, wake)?
+        .AngularImpulse { body, v, wake } => p.world.apply_angular_impulse(p.bodies[body], v, wake)?
+        .Awake { body, on } => p.world.set_awake(p.bodies[body], on)?
+        .Enable { body, on } => if on { p.world.enable_body(p.bodies[body])? } else { p.world.disable_body(p.bodies[body])? }
+        .Type { body, to } => p.world.set_body_type(p.bodies[body], to)?
+        .Ray { origin, translation } => {
+            if p.world.cast_ray_closest(origin, translation, bbox3d.QueryFilter {})? is .Some(hit) { p.found.push(.Ray { hit }) }
+        }
+        .Overlap { lower, upper } => {
+            let found: Vec<bbox3d.ShapeId> = []
+            let _ = p.world.overlap_aabb(bbox3d.AABB { lower_bound: lower, upper_bound: upper }, bbox3d.QueryFilter {}, { shape =>
+                found.push(shape)
+                true
+            })?
+            for shape in found { p.found.push(.Overlap { shape }) }
+        }
+        .Cast { origin, translation, radius } => {
+            let found: Vec<bbox3d.RayHit> = []
+            let center = [bbox3d.Vec3.ZERO]
+            let _ = p.world.cast_shape(origin, bbox3d.ShapeProxy { points: center[..], radius }, translation, bbox3d.QueryFilter {}, { hit =>
+                found.push(hit)
+                hit.fraction
+            })?
+            for hit in found { p.found.push(.Cast { hit }) }
+        }
+        .Step { dt, sub_steps } => {
+            p.world.step(dt, sub_steps)?
+            return true
+        }
+    }
+    false
+}
+
+/// Of the transforms of the bodies there are, one after another, as Box3D's tests of determinism do it.
+pub fn Player.hash(p: Player) -> u32 {
+    let hash = bbox3d.HASH_INIT
+    for id in p.bodies {
+        // Destroyed.
+        let t = try { p.world.body_transform(id)? } catch { bbox3d.WorldError.StaleId => continue, bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => return 0 }
+        let bytes = std.bytes.Bytes.with_capacity(28)
+        for x in [t.p.x, t.p.y, t.p.z, t.q.v.x, t.q.v.y, t.q.v.z, t.q.s] { bytes.push_u32_le(x.to_bits()) }
+        hash = bbox3d.hash_bytes(hash, bytes.view_of())
+    }
+    hash
+}

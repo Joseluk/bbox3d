@@ -1,0 +1,188 @@
+/// Plays a scene and writes what comes of each step, as `PutStep` of `tools/oracle/scene.c` does.
+namespace bbox3d_parity
+
+/// `bbox3d-parity play SCENE FILE`
+priv fn play(scene_path: str, path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(scene_path)?
+    let scene = try { bbox3d_scene.Scene.parse(text)? } catch {
+        bbox3d_scene.BadScene { line, why } => {
+            std.sys.Stdio.eprintln("bbox3d-parity: $scene_path, line $line: $why")
+            return 2
+        }
+    }
+    let file = std.sys.Fs.open(path, .Truncate)?
+    defer close(move file)
+    let w = Writer.new()
+    let failed: u8 = 0
+    try {
+        let p = bbox3d_scene.Player.new(scene)?
+        w.input(0)
+        let step: u64 = 0
+        while p.step(scene)? {
+            put_answers(mut w, p)
+            put_step(mut w, p, step == 0)
+            step += 1
+            w.input(step)
+            if w.out.len() > 1 << 20 {
+                std.sys.Fs.write_all(file, w.out.view_of())?
+                w.out.clear()
+            }
+        }
+        put_answers(mut w, p)
+        if p.hash() != scene.hash {
+            std.sys.Stdio.eprintln("bbox3d-parity: $scene_path does not end as in Box3D")
+            failed = 1
+        }
+    } catch {
+        bbox3d_scene.Refused { command } => {
+            std.sys.Stdio.eprintln("bbox3d-parity: $scene_path: command $command was refused")
+            failed = 1
+        }
+        _ => ?
+    }
+    w.finish()
+    std.sys.Fs.write_all(file, w.out.view_of())?
+    if w.mistake.len() > 0 {
+        std.sys.Stdio.eprintln("bbox3d-parity: ${w.mistake}")
+        return 2
+    }
+    failed
+}
+
+priv fn put_shape(mut w: Writer, name: str, generation: str, id: bbox3d.ShapeId) {
+    w.i32(name, id.index1)
+    w.u32(generation, id.generation.to_u32())
+}
+
+/// The shapes of an event, and its contact.
+priv fn put_pair(mut w: Writer, a: bbox3d.ShapeId, b: bbox3d.ShapeId, contact: bbox3d.ContactId) {
+    put_shape(mut w, "shape a", "shape a.generation", a)
+    put_shape(mut w, "shape b", "shape b.generation", b)
+    w.i32("contact", contact.index1)
+    w.u32("contact.generation", contact.generation)
+}
+
+priv fn put_vec3(mut w: Writer, name: str, v: bbox3d.Vec3) { w.xyz(name, v.x, v.y, v.z) }
+
+priv fn put_hit(mut w: Writer, kind: str, hit: bbox3d.RayHit) {
+    w.begin(kind)
+    put_shape(mut w, "shape", "shape.generation", hit.shape)
+    w.xyz("point", hit.point.x, hit.point.y, hit.point.z)
+    put_vec3(mut w, "normal", hit.normal)
+    w.f32("fraction", hit.fraction)
+    w.end()
+}
+
+priv fn put_answers(mut w: Writer, p: bbox3d_scene.Player) {
+    for f in p.found {
+        match f {
+            .Ray { hit } => put_hit(mut w, "ray", hit)
+            .Cast { hit } => put_hit(mut w, "cast", hit)
+            .Overlap { shape } => {
+                w.begin("overlap")
+                put_shape(mut w, "shape", "shape.generation", shape)
+                w.end()
+            }
+        }
+    }
+}
+
+/// All that can be asked of a world after a step.
+priv fn put_step(mut w: Writer, p: bbox3d_scene.Player, first: bool) {
+    let c = p.world.counters()
+    let moves = p.world.body_events()
+    let begins = p.world.contact_begin_events()
+    let ends = p.world.contact_end_events()
+    let hits = p.world.contact_hit_events()
+    w.begin("world")
+    w.u32("hash", p.hash())
+    w.i32("awake bodies", p.world.awake_body_count())
+    w.i32("bodies", c.body_count)
+    w.i32("shapes", c.shape_count)
+    w.i32("contacts", c.contact_count)
+    w.i32("awake contacts", c.awake_contact_count)
+    w.i32("recycled contacts", c.recycled_contact_count)
+    w.i32("islands", c.island_count)
+    w.i32("static tree height", c.static_tree_height)
+    w.i32("tree height", c.tree_height)
+    w.i32("move events", moves.len.to_i32())
+    w.i32("begin events", begins.len.to_i32())
+    w.i32("end events", ends.len.to_i32())
+    w.i32("hit events", hits.len.to_i32())
+    w.end()
+    for i in 0..c.color_counts.len() {
+        if c.color_counts[i] == 0 { continue }
+        w.begin("color")
+        w.i32("number", i.to_i32())
+        w.i32("constraints", c.color_counts[i])
+        w.end()
+    }
+    for i in 0..p.bodies.len() {
+        if p.world.is_body_valid(p.bodies[i]) { try { put_body(mut w, p.world, i, p.bodies[i], first)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => w.wrong("a body that is there cannot be read") } }
+    }
+    for e in moves {
+        w.begin("move event")
+        w.i32("id", e.body.index1)
+        w.u32("id.generation", e.body.generation.to_u32())
+        w.bool("fell asleep", e.fell_asleep)
+        put_transform(mut w, e.transform)
+        w.end()
+    }
+    for e in begins {
+        w.begin("begin event")
+        put_pair(mut w, e.shape_a, e.shape_b, e.contact)
+        w.end()
+    }
+    for e in ends {
+        w.begin("end event")
+        put_pair(mut w, e.shape_a, e.shape_b, e.contact)
+        w.end()
+    }
+    for e in hits {
+        w.begin("hit event")
+        put_pair(mut w, e.shape_a, e.shape_b, e.contact)
+        w.xyz("point", e.point.x, e.point.y, e.point.z)
+        put_vec3(mut w, "normal", e.normal)
+        w.f32("approach speed", e.approach_speed)
+        put_vec3(mut w, "velocity a", e.linear_velocity_a)
+        put_vec3(mut w, "spin a", e.angular_velocity_a)
+        put_vec3(mut w, "velocity b", e.linear_velocity_b)
+        put_vec3(mut w, "spin b", e.angular_velocity_b)
+        w.end()
+    }
+}
+
+priv fn put_transform(mut w: Writer, t: bbox3d.WorldTransform) {
+    w.f32_part("transform", ".p.x", t.p.x)
+    w.f32_part("transform", ".p.y", t.p.y)
+    w.f32_part("transform", ".p.z", t.p.z)
+    w.f32_part("transform", ".q.x", t.q.v.x)
+    w.f32_part("transform", ".q.y", t.q.v.y)
+    w.f32_part("transform", ".q.z", t.q.v.z)
+    w.f32_part("transform", ".q.s", t.q.s)
+}
+
+priv fn put_body(mut w: Writer, world: bbox3d.World, i: u64, id: bbox3d.BodyId, first: bool) fails { bbox3d.WorldError } {
+    if first {
+        w.begin("mass")
+        w.i32("number", i.to_i32())
+        w.f32("mass", world.body_mass(id)?)
+        put_vec3(mut w, "center", world.body_local_center(id)?)
+        let m = world.body_local_inertia(id)?
+        w.xyz("inertia.cx", m.cx.x, m.cx.y, m.cx.z)
+        w.xyz("inertia.cy", m.cy.x, m.cy.y, m.cy.z)
+        w.xyz("inertia.cz", m.cz.x, m.cz.y, m.cz.z)
+        w.end()
+    }
+    let t = world.body_transform(id)?
+    w.begin("body")
+    w.i32("number", i.to_i32())
+    w.i32("id", id.index1)
+    w.u32("id.generation", id.generation.to_u32())
+    w.bool("awake", world.is_body_awake(id)?)
+    w.xyz("position", t.p.x, t.p.y, t.p.z)
+    w.xyzs("rotation", t.q.v.x, t.q.v.y, t.q.v.z, t.q.s)
+    put_vec3(mut w, "velocity", world.body_linear_velocity(id)?)
+    put_vec3(mut w, "spin", world.body_angular_velocity(id)?)
+    w.end()
+}

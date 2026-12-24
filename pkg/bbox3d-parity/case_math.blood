@@ -1,0 +1,394 @@
+/// The mathematics: the same inputs, functions and fields as `tools/oracle/cases/math.c`.
+namespace bbox3d_parity
+
+/// Numbers of one kind: any at all, awkward ones, or like those of a game.
+@derive(Copy)
+priv struct Numbers { how: u32 }
+
+priv fn choose(mut r: Random) -> Numbers { Numbers { how: r.below(4) } }
+
+priv fn number(mut r: Random, n: Numbers) -> f32 {
+    if n.how == 0 { r.any() } else if n.how == 1 { r.finite() } else { r.range(-10.0, 10.0) }
+}
+
+priv fn vector(mut r: Random, n: Numbers) -> bbox3d.Vec3 {
+    let x = number(mut r, n)
+    let y = number(mut r, n)
+    let z = number(mut r, n)
+    bbox3d.Vec3.new(x, y, z)
+}
+
+priv fn rotation(mut r: Random, n: Numbers) -> bbox3d.Quat {
+    if n.how == 0 {
+        let v = vector(mut r, n)
+        return bbox3d.Quat { v: v, s: number(mut r, n) }
+    }
+    let q = r.rotation()
+    bbox3d.Quat.new(q[0], q[1], q[2], q[3])
+}
+
+priv fn frame(mut r: Random, n: Numbers) -> bbox3d.Transform {
+    let p = vector(mut r, n)
+    bbox3d.Transform { p: p, q: rotation(mut r, n) }
+}
+
+priv fn matrix(mut r: Random, n: Numbers) -> bbox3d.Matrix3 {
+    let cx = vector(mut r, n)
+    let cy = vector(mut r, n)
+    let cz = vector(mut r, n)
+    bbox3d.Matrix3 { cx: cx, cy: cy, cz: cz }
+}
+
+priv fn box(mut r: Random, n: Numbers) -> bbox3d.AABB {
+    let a = vector(mut r, n)
+    let b = vector(mut r, n)
+    if r.below(4) != 0 { bbox3d.AABB.new(a.min(b), a.max(b)) } else { bbox3d.AABB.new(a, b) }
+}
+
+priv fn near(mut r: Random, n: Numbers, v: bbox3d.Vec3) -> bbox3d.Vec3 {
+    match r.below(8) {
+        0 => v
+        1 => v.neg()
+        2 => v.mul_add(1.0e-4, vector(mut r, n))
+        _ => vector(mut r, n)
+    }
+}
+
+priv fn case_scalar(mut w: Writer, mut r: Random) {
+    let n = choose(mut r)
+    let a = number(mut r, n)
+    let b = number(mut r, n)
+    let c = number(mut r, n)
+    let d = number(mut r, n)
+    w.begin("scalar")
+    w.f32("a", a)
+    w.f32("b", b)
+    w.f32("c", c)
+    w.f32("min", bbox3d.min_f32(a, b))
+    w.f32("max", bbox3d.max_f32(a, b))
+    w.f32("abs", bbox3d.abs_f32(a))
+    w.f32("clamp", bbox3d.clamp_f32(a, b, c))
+    w.f32("lerp", bbox3d.lerp_f32(a, b, c))
+    w.f32("atan2", bbox3d.atan2(a, b))
+    w.f32("unwind", bbox3d.unwind_angle(a))
+    let cs = bbox3d.cos_sin(a)
+    w.f32("cosine", cs.cosine)
+    w.f32("sine", cs.sine)
+    w.f32("spring", bbox3d.spring_damper(a, b, c, d, 0.25))
+    w.bool("valid", bbox3d.is_valid_f32(a))
+    w.end()
+
+    let u = bbox3d.Vec2.new(a, b)
+    let v = bbox3d.Vec2.new(c, d)
+    let m = bbox3d.Matrix2 { cx: u, cy: v }
+    let x = bbox3d.Vec2.new(number(mut r, n), 0.5)
+    w.begin("plane vectors")
+    w.f32("length", u.length())
+    w.f32("cross", u.cross(v))
+    w.f32("distance", u.distance_squared(v))
+    w.vec2("min", u.min(v))
+    w.vec2("max", u.max(v))
+    w.vec2("mul add", u.mul_add(x.x, v))
+    w.vec2("mul sub", u.mul_sub(x.x, v))
+    w.vec2("solve", m.solve(x))
+    let inverse = m.invert()
+    w.vec2("inverse.cx", inverse.cx)
+    w.vec2("inverse.cy", inverse.cy)
+    let product = m.mul(inverse)
+    w.vec2("product.cx", product.cx)
+    w.vec2("product.cy", product.cy)
+    w.end()
+}
+
+priv fn case_vector(mut w: Writer, mut r: Random) {
+    let n = choose(mut r)
+    let a = vector(mut r, n)
+    let b = near(mut r, n, a)
+    let c = vector(mut r, n)
+    let s = number(mut r, n)
+    let t = number(mut r, n)
+    let alpha = r.unit()
+    w.begin("vector")
+    w.vec3("a", a)
+    w.vec3("b", b)
+    w.vec3("c", c)
+    w.f32("dot", a.dot(b))
+    w.vec3("cross", a.cross(b))
+    w.vec3("modified cross", a.modified_cross(b))
+    w.f32("triple", a.triple(b, c))
+    w.f32("length", a.length())
+    w.f32("distance", a.distance(b))
+    w.f32("distance squared", a.distance_squared(b))
+    let unit = a.normalize()
+    w.vec3("normal", unit)
+    let both = a.length_and_normal()
+    w.vec3("normal too", both.1)
+    w.f32("its length", both.0)
+    w.vec3("perp", unit.perp())
+    w.vec3("arbitrary perp", unit.arbitrary_perp())
+    w.bool("normalized", unit.is_normalized())
+    w.vec3("mul add", a.mul_add(s, b))
+    w.vec3("mul sub", a.mul_sub(s, b))
+    w.vec3("lerp", a.lerp(b, alpha))
+    w.vec3("blend2", bbox3d.blend2(s, a, t, b))
+    w.vec3("blend3", bbox3d.blend3(s, a, t, b, alpha, c))
+    w.vec3("min", a.min(b))
+    w.vec3("max", a.max(b))
+    w.vec3("clamp", a.clamp(b, c))
+    w.vec3("safe scale", a.safe_scale())
+    w.vec3("clamp length", a.clamp_length(t))
+    w.i32("major", a.major_axis().to_i32())
+    w.f32("min element", a.min_element())
+    w.f32("max element", a.max_element())
+    w.bool("valid", a.is_valid())
+    let plane = bbox3d.Plane.from_points(a, b, c)
+    w.vec3("plane.normal", plane.normal)
+    w.f32("plane.offset", plane.offset)
+    w.bool("plane valid", plane.is_valid())
+    let other = bbox3d.Plane { normal: b, offset: s }.normalize()
+    w.vec3("other.normal", other.normal)
+    w.f32("other.offset", other.offset)
+    w.f32("separation", plane.separation(b))
+    w.f32("volume", bbox3d.signed_volume(a, b, c, a.scale(s)))
+    w.end()
+}
+
+priv fn case_rotation(mut w: Writer, mut r: Random) {
+    let n = choose(mut r)
+    let a = frame(mut r, n)
+    let b = frame(mut r, n)
+    let v = vector(mut r, n)
+    let u = vector(mut r, n).normalize()
+    let u2 = near(mut r, n, u).normalize()
+    let angle = number(mut r, n)
+    let alpha = r.unit()
+    w.begin("rotation")
+    w.transform("a", a)
+    w.transform("b", b)
+    w.vec3("v", v)
+    w.vec3("rotate", a.q.rotate(v))
+    w.vec3("inv rotate", a.q.inv_rotate(v))
+    w.quat("mul", a.q.mul(b.q))
+    w.quat("inv mul", a.q.inv_mul(b.q))
+    w.quat("normalize", bbox3d.Quat { v: v, s: angle }.normalize())
+    w.quat("axis angle", bbox3d.Quat.from_axis_angle(u, angle))
+    let axis = a.q.axis_angle()
+    w.vec3("axis", axis.0)
+    w.f32("radians", axis.1)
+    w.f32("angle", a.q.angle())
+    let m = bbox3d.Matrix3.from_quat(a.q)
+    w.matrix3("matrix", m)
+    w.quat("from matrix", bbox3d.Quat.from_matrix(m))
+    w.quat("between", bbox3d.Quat.between_unit_vectors(u, u2))
+    w.f32("twist", a.q.twist_angle())
+    w.f32("swing", a.q.swing_angle())
+    w.quat("nlerp", a.q.nlerp(b.q, alpha))
+    w.quat("exponential", bbox3d.Quat.from_rotation_vector(v.scale(if r.below(2) == 0 { 0.001 } else { 1.0 })))
+    w.quat("integrate", a.q.integrate(v))
+    w.vec3("delta", a.q.delta_rotation(b.q))
+    w.bool("valid", a.q.is_valid())
+    w.bool("valid transform", a.is_valid())
+    w.end()
+
+    let wa = bbox3d.WorldTransform.from_transform(a)
+    let wb = bbox3d.WorldTransform.from_transform(b)
+    let p = bbox3d.Pos.from_vec3(v)
+    w.begin("transform")
+    w.transform("mul", a.mul(b))
+    w.transform("inv mul", a.inv_mul(b))
+    w.transform("invert", a.invert())
+    w.vec3("point", a.point(v))
+    w.vec3("inv point", a.inv_point(v))
+    w.vec3("world point", wa.point(v).to_vec3())
+    w.vec3("inv world point", wa.inv_point(p))
+    w.transform("world mul", wa.mul(b).relative_to(bbox3d.Pos.ZERO))
+    w.transform("world inv mul", wa.inv_mul(wb))
+    w.transform("relative", wa.relative_to(p))
+    w.vec3("lerp", wa.p.lerp(wb.p, alpha).to_vec3())
+    w.vec3("offset", wa.p.offset(v).to_vec3())
+    let plane = bbox3d.Plane { normal: u, offset: angle }.transform(a)
+    w.vec3("plane.normal", plane.normal)
+    w.f32("plane.offset", plane.offset)
+    w.end()
+}
+
+priv fn case_matrix(mut w: Writer, mut r: Random) {
+    let n = choose(mut r)
+    let a = matrix(mut r, n)
+    let b = matrix(mut r, n)
+    if r.below(8) == 0 { a.cz = a.cx.add(a.cy) }
+    let v = vector(mut r, n)
+    let s = number(mut r, n)
+    let t = frame(mut r, n)
+    w.begin("matrix")
+    w.matrix3("a", a)
+    w.vec3("v", v)
+    w.f32("det", a.det())
+    w.vec3("mul vec", a.mul_vec(v))
+    w.matrix3("add", a.add(b))
+    w.matrix3("sub", a.sub(b))
+    w.matrix3("scale", a.scale(s))
+    w.matrix3("mul", a.mul(b))
+    w.matrix3("invert", a.invert())
+    w.vec3("solve", a.solve(v))
+    w.f32("row sum", a.max_abs_row_sum())
+    w.bool("valid", a.is_valid())
+    w.end()
+
+    w.begin("inertia")
+    w.matrix3("steiner", bbox3d.steiner(s, v))
+    w.matrix3("sphere", bbox3d.sphere_inertia(s, v.x))
+    w.matrix3("cylinder", bbox3d.cylinder_inertia(s, v.x, v.y))
+    w.matrix3("box", bbox3d.box_inertia(s, v, a.cx))
+    w.matrix3("rotated", bbox3d.rotate_inertia(t.q, a))
+    w.matrix3("transformed", bbox3d.transform_inertia(t, a, s))
+    w.end()
+}
+
+priv fn case_box(mut w: Writer, mut r: Random) {
+    let n = choose(mut r)
+    let a = box(mut r, n)
+    let b = box(mut r, n)
+    let t = frame(mut r, n)
+    let p = vector(mut r, n)
+    let q = near(mut r, n, p)
+    let s = number(mut r, n)
+    w.begin("box")
+    w.aabb("a", a)
+    w.aabb("b", b)
+    w.bool("contains", a.contains(b))
+    w.bool("overlaps", a.overlaps(b))
+    w.f32("area", a.area())
+    w.f32("perimeter", a.perimeter())
+    w.vec3("center", a.center())
+    w.vec3("extents", a.extents())
+    w.aabb("union", a.union(b))
+    w.aabb("inflate", a.inflate(s))
+    let grown = a
+    w.bool("enlarge", grown.enlarge(b))
+    w.aabb("enlarged", grown)
+    w.aabb("transform", a.transform(t))
+    w.aabb("offset", a.offset(bbox3d.Pos.from_vec3(p)))
+    w.aabb("add point", a.add_point(p))
+    let points: [bbox3d.Vec3; 3] = [p, q, t.p]
+    w.aabb("of points", bbox3d.AABB.from_points(points, s))
+    w.vec3("closest", a.closest_point(p))
+    w.vec3("farthest", a.farthest_point(p))
+    w.bool("valid", a.is_valid())
+    w.bool("bounded", a.is_bounded())
+    w.bool("sane", a.is_sane())
+    let hit = a.ray_cast(p, q)
+    w.bool("ray", hit is .Some(_))
+    let part: (f32, f32) = hit ?? (-1.0, -1.0)
+    w.f32("ray.enter", part.0)
+    w.f32("ray.leave", part.1)
+    w.end()
+}
+
+priv fn put_segments(mut w: Writer, kind: str, d: bbox3d.SegmentDistanceResult) {
+    w.begin(kind)
+    w.vec3("point1", d.point1)
+    w.f32("fraction1", d.fraction1)
+    w.vec3("point2", d.point2)
+    w.f32("fraction2", d.fraction2)
+    w.bool("within", d.is_within_segments())
+    w.end()
+}
+
+priv fn case_segment(mut w: Writer, mut r: Random) {
+    let n = choose(mut r)
+    let p1 = vector(mut r, n)
+    let d1 = vector(mut r, n)
+    let p2 = near(mut r, n, p1)
+    let d2 = near(mut r, n, d1)
+    let shape = r.below(8)
+    d1 = d1.scale(if shape == 0 || shape == 1 { 1.0e-4 } else { 1.0 })
+    d2 = d2.scale(if shape == 0 || shape == 2 { 1.0e-4 } else { 1.0 })
+    w.begin("segments")
+    w.vec3("p1", p1)
+    w.vec3("d1", d1)
+    w.vec3("p2", p2)
+    w.vec3("d2", d2)
+    w.vec3("to segment", bbox3d.point_to_segment_distance(p1, p1.add(d1), p2))
+    let p = vector(mut r, n)
+    let t = bbox3d.closest_point_on_triangle(p1, p1.add(d1), p2, p)
+    w.vec3("on triangle", t.point)
+    w.u32("feature", feature_number(t.feature))
+    w.end()
+    put_segments(mut w, "segment distance", bbox3d.segment_distance(p1, p1.add(d1), p2, p2.add(d2)))
+    put_segments(mut w, "line distance", bbox3d.line_distance(p1, d1, p2, d2))
+}
+
+priv fn feature_number(f: bbox3d.TriangleFeature) -> u32 {
+    match f {
+        .None => 0
+        .TriangleFace => 1
+        .HullFace => 2
+        .Edge1 => 3
+        .Edge2 => 4
+        .Edge3 => 5
+        .Vertex1 => 6
+        .Vertex2 => 7
+        .Vertex3 => 8
+    }
+}
+
+priv fn case_wide(mut w: Writer, mut r: Random) {
+    let n = choose(mut r)
+    let f: [f32; 56] = [0.0; 56]
+    for i in 0..56 { f[i] = number(mut r, n) }
+    let a = bbox3d.Vec3x8.load(f, f[8..], f[16..], 0)
+    let b = bbox3d.Vec3x8.load(f[24..], f[32..], f[40..], 0)
+    let s = std.simd.f32x8.load_slice(f, 48)
+    let v = a.cross(b).mul_add(s, a).mul_sub(s, b).neg()
+    let dot = a.dot(b)
+    let blend = bbox3d.blend_x8(a.y, std.simd.f32x8.sqrt(b.y), a.x < b.x)
+    let least = std.simd.f32x8.min(a.z, b.z)
+    let most = std.simd.f32x8.max(std.simd.f32x8.abs(a.z), b.z)
+    // Four at once too, by turns.
+    let angles: [f32; 8] = [0.0; 8]
+    for half in 0..2 {
+        let at = half * 4
+        let y = std.simd.f32x4.load_slice(f, at)
+        let x = std.simd.f32x4.load_slice(f, 24 + at)
+        std.simd.f32x4.store_slice(bbox3d.atan2_x4(y, x), mut angles, at)
+        let a4 = bbox3d.Vec3x4.load(f[at..], f[8 + at..], f[16 + at..], 0)
+        let b4 = bbox3d.Vec3x4.load(f[24 + at..], f[32 + at..], f[40 + at..], 0)
+        let s4 = std.simd.f32x4.load_slice(f, 48 + at)
+        let v4 = a4.cross(b4).mul_add(s4, a4).mul_sub(s4, b4).neg()
+        for j in 0..4 {
+            let one = v4.lane(j)
+            let other = v.lane(at + j)
+            if !(same_f32(one.x, other.x) && same_f32(one.y, other.y) && same_f32(one.z, other.z)) {
+                w.wrong("four at once are not like eight")
+            }
+        }
+    }
+    for j in 0..8 {
+        w.begin("lane")
+        w.vec3("a", a.lane(j))
+        w.vec3("b", b.lane(j))
+        w.vec3("vector", v.lane(j))
+        w.f32("dot", dot.lane(j))
+        w.f32("blend", blend.lane(j))
+        w.f32("min", least.lane(j))
+        w.f32("max", most.lane(j))
+        w.f32("atan2", angles[j])
+        w.end()
+    }
+
+    let half = a.lane(1).abs()
+    let p0 = bbox3d.Vec3V.from_vec3(a.lane(0))
+    let p1 = bbox3d.Vec3V.from_vec3(a.lane(1))
+    let p2 = bbox3d.Vec3V.from_vec3(a.lane(2))
+    let p3 = bbox3d.Vec3V.from_vec3(a.lane(3))
+    let p4 = bbox3d.Vec3V.from_vec3(a.lane(4))
+    w.begin("bounds")
+    w.bool("overlap", bbox3d.test_bounds_overlap(p0, p1, p2, p3))
+    w.bool("ray", bbox3d.test_bounds_ray_overlap(p0, p1, p2, p3))
+    w.bool("triangle", bbox3d.test_bounds_triangle_overlap(p0, bbox3d.Vec3V.from_vec3(half), p2, p3, p4))
+    w.f32("hit", bbox3d.intersect_ray_triangle(p0, p1, p2, p3, p4))
+    w.end()
+}
+
+priv fn same_f32(a: f32, b: f32) -> bool { a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()) }

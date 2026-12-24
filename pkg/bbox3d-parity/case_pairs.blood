@@ -1,0 +1,278 @@
+/// Two shapes: the same as `tools/oracle/cases/pairs.c`.
+namespace bbox3d_parity
+
+priv fn put_distance(mut w: Writer, d: bbox3d.DistanceOutput, cache: bbox3d.SimplexCache) {
+    w.begin("distance")
+    w.f32("distance", d.distance)
+    w.vec3("on a", d.point_a)
+    w.vec3("on b", d.point_b)
+    w.vec3("normal", d.normal)
+    w.i32("iterations", d.iterations.to_i32())
+    w.f32("metric", cache.metric)
+    w.i32("count", cache.count.to_i32())
+    let a: u32 = 0
+    let b: u32 = 0
+    for i in 0..4 {
+        a = (a << 8) | cache.index_a[i].to_u32()
+        b = (b << 8) | cache.index_b[i].to_u32()
+    }
+    w.u32("cached a", a)
+    w.u32("cached b", b)
+    w.end()
+}
+
+priv fn put_impact(mut w: Writer, t: bbox3d.ToiOutput) {
+    w.begin("impact")
+    w.i32("state", match t.state { .Unknown => 0, .Failed => 1, .Overlapped => 2, .Hit => 3, .Separated => 4 })
+    w.f32("fraction", t.fraction)
+    w.f32("distance", t.distance)
+    w.vec3("point", t.point)
+    w.vec3("normal", t.normal)
+    w.i32("distance iterations", t.distance_iterations.to_i32())
+    w.i32("push backs", t.push_back_iterations.to_i32())
+    w.i32("roots", t.root_iterations.to_i32())
+    w.end()
+}
+
+priv fn put_manifold(mut w: Writer, m: bbox3d.LocalManifold) {
+    w.begin("manifold")
+    w.i32("points", m.point_count)
+    w.vec3("normal", if m.point_count > 0 { m.normal } else { bbox3d.Vec3.ZERO })
+    w.end()
+    for i in 0..m.point_count.to_u64() {
+        w.begin("point")
+        w.vec3("point", m.points[i].point)
+        w.f32("separation", m.points[i].separation)
+        w.u32("feature", m.points[i].pair.id())
+        w.end()
+    }
+}
+
+priv fn put_simplex_cache(mut w: Writer, c: bbox3d.SimplexCache) {
+    w.begin("simplex cache")
+    w.f32("metric", c.metric)
+    w.i32("count", c.count.to_i32())
+    w.i32("a", c.index_a[0].to_i32())
+    w.i32("b", c.index_b[0].to_i32())
+    w.end()
+}
+
+priv fn feature_kind(f: bbox3d.SeparatingFeature) -> i32 {
+    match f {
+        .Invalid => 0
+        .Backside => 1
+        .FaceA => 2
+        .FaceB => 3
+        .EdgePair => 4
+        .ClosestPoints => 5
+        .ManualFaceA => 6
+        .ManualFaceB => 7
+        .ManualEdgePair => 8
+    }
+}
+
+priv fn put_axis_cache(mut w: Writer, c: bbox3d.SatCache) {
+    w.begin("axis cache")
+    w.f32("separation", c.separation)
+    w.i32("type", feature_kind(c.kind))
+    w.i32("a", c.index_a.to_i32())
+    w.i32("b", c.index_b.to_i32())
+    w.i32("hit", if c.hit { 1 } else { 0 })
+    w.end()
+}
+
+priv fn put_axes(mut w: Writer, q: bbox3d.AxisQuery) {
+    for axis in [("face a", q.face_a), ("face b", q.face_b), ("edge", q.edge)] {
+        w.begin(axis.0)
+        w.vec3("normal", axis.1.normal)
+        w.f32("separation", axis.1.separation)
+        w.i32("a", axis.1.index_a)
+        w.i32("b", axis.1.index_b)
+        w.i32("stopped by", feature_kind(q.separated))
+        w.end()
+    }
+}
+
+/// A little further on.
+priv fn move_on(mut r: Random, t: bbox3d.Transform, much: f32) -> bbox3d.Transform {
+    let turn = bbox3d.Quat { v: r.vec3_in(-1.0, 1.0).scale(much), s: 1.0 }
+    let p = t.p.mul_add(much, r.vec3_in(-1.0, 1.0))
+    bbox3d.Transform { p: p, q: turn.normalize().mul(t.q).normalize() }
+}
+
+priv fn case_pair(mut w: Writer, mut r: Random, kind_a: ShapeKind, kind_b: ShapeKind) {
+    let scratch = bbox3d.CollideScratch.new()
+    let a = random_shape(mut r, kind_a)
+    let b = random_shape(mut r, kind_b)
+    let place = random_place(mut r, a, b)
+    let cloud_a = shape_cloud(a)
+    let cloud_b = shape_cloud(b)
+    let proxy_a = bbox3d.ShapeProxy.new(cloud_a.0, cloud_a.1)
+    let proxy_b = bbox3d.ShapeProxy.new(cloud_b.0, cloud_b.1)
+    w.begin("pair")
+    w.i32("points a", cloud_a.0.len().to_i32())
+    w.vec3("first a", cloud_a.0[0])
+    w.f32("radius a", cloud_a.1)
+    w.i32("points b", cloud_b.0.len().to_i32())
+    w.vec3("first b", cloud_b.0[0])
+    w.f32("radius b", cloud_b.1)
+    w.transform("place", place)
+    w.end()
+
+    let use_radii = r.below(2) == 0
+    let distance_cache = bbox3d.SimplexCache {}
+    let d = bbox3d.shape_distance(proxy_a, proxy_b, place, use_radii, mut distance_cache)
+    put_distance(mut w, d, distance_cache)
+    let moved = move_on(mut r, place, 0.05)
+    d = bbox3d.shape_distance(proxy_a, proxy_b, moved, use_radii, mut distance_cache)
+    put_distance(mut w, d, distance_cache)
+
+    let reach = r.range(1.0, 3.0)
+    let away = r.vec3_in(-1.0, 1.0).scale(reach)
+    let close = r.below(3) == 0
+    let from = bbox3d.Transform { p: if close { place.p } else { place.p.add(away) }, q: place.q }
+    let translation = away.scale(r.range(-2.0, 0.5))
+    let max_fraction = if r.below(4) == 0 { r.unit() } else { 1.0 }
+    let encroach = r.below(2) == 0
+    put_cast(mut w, "cast", bbox3d.shape_cast(bbox3d.ShapeCastPairInput {
+        proxy_a: proxy_a
+        proxy_b: proxy_b
+        transform: from
+        translation_b: translation
+        max_fraction: max_fraction
+        can_encroach: encroach
+    }))
+
+    let origin = r.vec3_in(-20.0, 20.0)
+    let center_a = r.vec3_in(-1.0, 1.0).scale(0.2)
+    let a1 = origin.add(center_a)
+    let a2 = a1.mul_add(0.5, r.vec3_in(-1.0, 1.0))
+    let sweep_a = bbox3d.Sweep {
+        local_center: center_a, c1: a1, c2: a2, q1: bbox3d.Quat.IDENTITY, q2: move_on(mut r, bbox3d.Transform.IDENTITY, 0.3).q
+    }
+    let end = move_on(mut r, place, 0.3)
+    let center_b = r.vec3_in(-1.0, 1.0).scale(0.2)
+    let middle = origin.add(end.q.rotate(center_b))
+    let b1 = middle.add(place.p.scale(r.range(1.0, 4.0)))
+    let b2 = middle.add(place.p.scale(r.range(-1.0, 1.1)))
+    let sweep_b = bbox3d.Sweep { local_center: center_b, c1: b1, c2: b2, q1: place.q, q2: end.q }
+    put_impact(mut w, bbox3d.time_of_impact(bbox3d.ToiInput {
+        proxy_a: proxy_a
+        proxy_b: proxy_b
+        sweep_a: sweep_a
+        sweep_b: sweep_b
+        max_fraction: if r.below(4) == 0 { r.unit() } else { 1.0 }
+    }))
+
+    w.begin("overlap")
+    w.bool("overlap", match a {
+        .Sphere(s) => s.overlap(place, proxy_b)
+        .Capsule(c) => c.overlap(place, proxy_b)
+        .Hull(h) => h.overlap(place, proxy_b)
+    })
+    w.end()
+    let input = bbox3d.ShapeCastInput { proxy: proxy_b, translation: r.vec3_in(-4.0, 4.0) }
+    put_cast(mut w, "cast", match a {
+        .Sphere(s) => s.shape_cast(input)
+        .Capsule(c) => c.shape_cast(input)
+        .Hull(h) => h.shape_cast(input)
+    })
+
+    let simplex_cache = bbox3d.SimplexCache {}
+    let axis_cache = bbox3d.SatCache {}
+    let much: f32 = if r.below(2) == 0 { 0.002 } else { 0.02 }
+    for step in 0..4 {
+        let m = bbox3d.LocalManifold {}
+        match a {
+            .Sphere(sa) => if b is .Sphere(sb) { m = bbox3d.collide_spheres(sa, sb, place) }
+            .Capsule(ca) => match b {
+                .Sphere(sb) => m = bbox3d.collide_capsule_and_sphere(ca, sb, place)
+                .Capsule(cb) => m = bbox3d.collide_capsules(ca, cb, place)
+                .Hull(_) => ()
+            }
+            .Hull(ha) => match b {
+                .Sphere(sb) => m = bbox3d.collide_hull_and_sphere(mut simplex_cache, ha, sb, place)
+                .Capsule(cb) => m = bbox3d.collide_hull_and_capsule(mut simplex_cache, ha, cb, place)
+                .Hull(hb) => m = bbox3d.collide_hulls(mut axis_cache, mut scratch, ha, hb, place)
+            }
+        }
+        put_manifold(mut w, m)
+        put_simplex_cache(mut w, simplex_cache)
+        put_axis_cache(mut w, axis_cache)
+        if step == 0 && a is .Hull(ha) && b is .Hull(hb) {
+            put_axes(mut w, bbox3d.separating_axis(mut scratch, ha, hb, place, false))
+            put_axes(mut w, bbox3d.separating_axis(mut scratch, ha, hb, place, true))
+            for kind in [bbox3d.SeparatingFeature.ManualFaceA, .ManualFaceB, .ManualEdgePair] {
+                let cache = bbox3d.SatCache { kind: kind }
+                put_manifold(mut w, bbox3d.collide_hulls(mut cache, mut scratch, ha, hb, place))
+                put_axis_cache(mut w, cache)
+            }
+        }
+        place = move_on(mut r, place, much)
+    }
+}
+
+priv fn random_kind(mut r: Random) -> ShapeKind {
+    match r.below(3) {
+        0 => .Sphere
+        1 => .Capsule
+        _ => .Hull
+    }
+}
+
+/// Impacts that are hard to find: very fast, with a center of mass far away, or spinning past each other. Some of them fail, in both ways there are.
+priv fn case_impact(mut w: Writer, mut r: Random) {
+    let kind_a = random_kind(mut r)
+    let kind_b = random_kind(mut r)
+    let a = random_shape(mut r, kind_a)
+    let b = random_shape(mut r, kind_b)
+    let place = random_place(mut r, a, b)
+    let how = r.below(3)
+    let far = if how == 2 { 1.0 } else { r.range(if how == 0 { 1.0 } else { 50000.0 }, 100000.0) }
+    let direction = place.p.normalize()
+
+    let center = bbox3d.Vec3.ZERO
+    let start = place.p
+    let end = place.p
+    let qa = bbox3d.Quat.IDENTITY
+    let qb = place.q
+    if how == 0 {
+        start = place.p.mul_add(far, direction)
+        end = place.p.mul_add(-far * r.unit(), direction)
+    } else if how == 1 {
+        center = r.vec3_in(-1.0, 1.0).scale(far)
+        start = place.p.mul_add(r.range(0.0, 0.02), direction)
+        end = place.p.mul_add(r.range(-0.5, 0.01), direction)
+    } else {
+        start = place.p.mul_add(r.range(0.0, 1.0), direction)
+        qb = r.quat()
+        qa = r.quat()
+    }
+    let sweep_b = bbox3d.Sweep { c1: start, c2: end, q1: place.q, q2: qb }
+    w.begin("sweep")
+    w.u32("how", how)
+    w.vec3("center", center)
+    w.vec3("c1", sweep_b.c1)
+    w.vec3("c2", sweep_b.c2)
+    w.end()
+    let cloud_a = shape_cloud(a)
+    let cloud_b = shape_cloud(b)
+    put_impact(mut w, bbox3d.time_of_impact(bbox3d.ToiInput {
+        proxy_a: bbox3d.ShapeProxy.new(cloud_a.0, cloud_a.1)
+        proxy_b: bbox3d.ShapeProxy.new(cloud_b.0, cloud_b.1)
+        sweep_a: bbox3d.Sweep { local_center: center, c1: center, c2: center, q2: qa }
+        sweep_b: sweep_b
+    }))
+}
+
+priv fn case_spheres(mut w: Writer, mut r: Random) { case_pair(mut w, mut r, .Sphere, .Sphere) }
+
+priv fn case_capsule_sphere(mut w: Writer, mut r: Random) { case_pair(mut w, mut r, .Capsule, .Sphere) }
+
+priv fn case_capsules(mut w: Writer, mut r: Random) { case_pair(mut w, mut r, .Capsule, .Capsule) }
+
+priv fn case_hull_sphere(mut w: Writer, mut r: Random) { case_pair(mut w, mut r, .Hull, .Sphere) }
+
+priv fn case_hull_capsule(mut w: Writer, mut r: Random) { case_pair(mut w, mut r, .Hull, .Capsule) }
+
+priv fn case_hulls(mut w: Writer, mut r: Random) { case_pair(mut w, mut r, .Hull, .Hull) }

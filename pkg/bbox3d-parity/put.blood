@@ -1,0 +1,42 @@
+/// Writes the types of bbox3d as fields, with the names that `tools/oracle/stream.c` gives to their parts.
+namespace bbox3d_parity
+
+pub fn Writer.vec2(mut w: Writer, name: str, v: bbox3d.Vec2) {
+    w.f32_part(name, ".x", v.x)
+    w.f32_part(name, ".y", v.y)
+}
+
+pub fn Writer.vec3(mut w: Writer, name: str, v: bbox3d.Vec3) { w.xyz(name, v.x, v.y, v.z) }
+
+pub fn Writer.quat(mut w: Writer, name: str, q: bbox3d.Quat) { w.xyzs(name, q.v.x, q.v.y, q.v.z, q.s) }
+
+pub fn Writer.matrix3(mut w: Writer, name: str, m: bbox3d.Matrix3) {
+    w.f32_part(name, ".cx.x", m.cx.x)
+    w.f32_part(name, ".cx.y", m.cx.y)
+    w.f32_part(name, ".cx.z", m.cx.z)
+    w.f32_part(name, ".cy.x", m.cy.x)
+    w.f32_part(name, ".cy.y", m.cy.y)
+    w.f32_part(name, ".cy.z", m.cy.z)
+    w.f32_part(name, ".cz.x", m.cz.x)
+    w.f32_part(name, ".cz.y", m.cz.y)
+    w.f32_part(name, ".cz.z", m.cz.z)
+}
+
+pub fn Writer.transform(mut w: Writer, name: str, t: bbox3d.Transform) {
+    w.f32_part(name, ".p.x", t.p.x)
+    w.f32_part(name, ".p.y", t.p.y)
+    w.f32_part(name, ".p.z", t.p.z)
+    w.f32_part(name, ".q.x", t.q.v.x)
+    w.f32_part(name, ".q.y", t.q.v.y)
+    w.f32_part(name, ".q.z", t.q.v.z)
+    w.f32_part(name, ".q.s", t.q.s)
+}
+
+pub fn Writer.aabb(mut w: Writer, name: str, a: bbox3d.AABB) {
+    w.f32_part(name, ".lower.x", a.lower_bound.x)
+    w.f32_part(name, ".lower.y", a.lower_bound.y)
+    w.f32_part(name, ".lower.z", a.lower_bound.z)
+    w.f32_part(name, ".upper.x", a.upper_bound.x)
+    w.f32_part(name, ".upper.y", a.upper_bound.y)
+    w.f32_part(name, ".upper.z", a.upper_bound.z)
+}

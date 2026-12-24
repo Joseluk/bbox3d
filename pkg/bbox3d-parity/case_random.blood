@@ -1,0 +1,32 @@
+/// The random numbers themselves, and the arithmetic that everything rests on. If this differs, nothing else means anything.
+namespace bbox3d_parity
+
+priv fn case_random(mut w: Writer, mut r: Random) {
+    w.begin("numbers")
+    w.u64("u64", r.u64())
+    w.u32("u32", r.u32())
+    w.u32("below", r.below(1000))
+    w.f32("unit", r.unit())
+    w.f32("range", r.range(-10.0, 30.0))
+    let v = r.range3(-1.0, 1.0)
+    w.xyz("vec3", v[0], v[1], v[2])
+    let q = r.rotation()
+    w.xyzs("rotation", q[0], q[1], q[2], q[3])
+    let f = r.finite3()
+    w.xyz("finite", f[0], f[1], f[2])
+    w.end()
+
+    let a = r.any()
+    let b = r.any()
+    w.begin("arithmetic")
+    w.f32("a", a)
+    w.f32("b", b)
+    w.f32("sum", a + b)
+    w.f32("difference", a - b)
+    w.f32("product", a * b)
+    w.f32("quotient", a / b)
+    w.f32("root", a.sqrt())
+    w.bool("less", a < b)
+    w.bool("equal", a == b)
+    w.end()
+}

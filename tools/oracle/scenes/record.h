@@ -1,0 +1,12 @@
+#pragma once
+
+#include "box3d/box3d.h"
+
+// From here on, what the code of a scene calls goes to a file.
+void StartRecording( const char* path, const char* name );
+
+// Ends it, and destroys the world.
+void StopRecording( b3WorldId world );
+
+// Of the bodies there are, in the order in which they were made.
+uint32_t RecordedHash( void );

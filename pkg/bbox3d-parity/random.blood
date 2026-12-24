@@ -1,0 +1,91 @@
+/// The random numbers that inputs are made of: the same as those of `tools/oracle/random.c`, which says what each is for.
+namespace bbox3d_parity
+
+/// SplitMix64.
+@derive(Copy) pub struct Random { state: u64 }
+
+/// Each input has numbers of its own, so that one can be made again without those before it.
+@overflow(wrap) pub fn Random.of(seed: u64, input: u64) -> Random {
+    let r = Random { state: seed * 0xD134_2543_DE82_EF95 + input }
+    r.state = r.u64()
+    r
+}
+
+@overflow(wrap) pub fn Random.u64(mut r: Random) -> u64 {
+    r.state += 0x9E37_79B9_7F4A_7C15
+    let z = r.state
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+pub fn Random.u32(mut r: Random) -> u32 { (r.u64() >> 32).to_u32() }
+
+/// In [0, n).
+pub fn Random.below(mut r: Random, n: u32) -> u32 { r.u32() % n }
+
+/// In [0, 1), with 24 bits.
+pub fn Random.unit(mut r: Random) -> f32 { (r.u32() >> 8).to_f32() * UNIT }
+
+priv const UNIT: f32 = 0.000000059604644775390625
+priv const TWO_UNITS: f32 = 0.00000011920928955078125
+
+pub fn Random.range(mut r: Random, lo: f32, hi: f32) -> f32 {
+    let span = hi - lo
+    let part = span * r.unit()
+    lo + part
+}
+
+/// Three numbers of `range`.
+pub fn Random.range3(mut r: Random, lo: f32, hi: f32) -> [f32; 3] {
+    let x = r.range(lo, hi)
+    let y = r.range(lo, hi)
+    let z = r.range(lo, hi)
+    [x, y, z]
+}
+
+/// A rotation: x, y, z and s.
+pub fn Random.rotation(mut r: Random) -> [f32; 4] {
+    let x = r.range(-1.0, 1.0)
+    let y = r.range(-1.0, 1.0)
+    let z = r.range(-1.0, 1.0)
+    let s = r.range(-1.0, 1.0)
+    let length = (((x * x + y * y) + z * z) + s * s).sqrt()
+    if length < 0.01 { return [0.0, 0.0, 0.0, 1.0] }
+    [x / length, y / length, z / length, s / length]
+}
+
+priv const SPECIAL: [u32; 16] = [
+    0x0000_0000, 0x8000_0000, 0x3F80_0000, 0xBF80_0000, 0x0000_0001, 0x8000_0001, 0x007F_FFFF, 0x0080_0000,
+    0x7F7F_FFFF, 0xFF7F_FFFF, 0x3400_0000, 0x3F7F_FFFF, 0x3F80_0001, 0x3F00_0000, 0x4049_0FDB, 0x3FC9_0FDB,
+]
+
+/// Awkward ones, but never infinite nor NaN.
+pub fn Random.finite(mut r: Random) -> f32 {
+    let how = r.below(8)
+    let bits = r.u32()
+    match how {
+        0 => std.f32.from_bits(SPECIAL[(bits & 15).to_u64()])
+        1 => std.f32.from_bits(if bits & 0x7F80_0000 == 0x7F80_0000 { bits & 0xBFFF_FFFF } else { bits })
+        2 => (bits % 33).to_f32() - 16.0
+        3 | 4 => ((bits >> 8).to_f32() * TWO_UNITS - 1.0) * 1000.0
+        _ => (bits >> 8).to_f32() * TWO_UNITS - 1.0
+    }
+}
+
+pub fn Random.finite3(mut r: Random) -> [f32; 3] {
+    let x = r.finite()
+    let y = r.finite()
+    let z = r.finite()
+    [x, y, z]
+}
+
+priv const NOT_FINITE: [u32; 4] = [0x7F80_0000, 0xFF80_0000, 0x7FC0_0000, 0xFFC0_0000]
+
+/// Awkward ones, and also infinities, NaN, and any bits at all.
+pub fn Random.any(mut r: Random) -> f32 {
+    let how = r.below(16)
+    if how == 0 { return std.f32.from_bits(NOT_FINITE[r.below(4).to_u64()]) }
+    if how == 1 { return std.f32.from_bits(r.u32()) }
+    r.finite()
+}

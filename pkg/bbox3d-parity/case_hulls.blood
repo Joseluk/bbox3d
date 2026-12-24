@@ -1,0 +1,178 @@
+/// Hulls, and what is asked of one shape alone: the same as `tools/oracle/cases/hulls.c`.
+namespace bbox3d_parity
+
+priv fn put_hull(mut w: Writer, kind: str, hull: Option<bbox3d.Hull>) {
+    let none = bbox3d.Hull {}
+    let h: view bbox3d.Hull = if hull is .Some(some) { some } else { none }
+    w.begin(kind)
+    w.bool("made", hull is .Some(_))
+    w.i32("vertices", h.vertex_count().to_i32())
+    w.i32("half edges", h.edge_count().to_i32())
+    w.i32("faces", h.face_count().to_i32())
+    w.aabb("aabb", h.aabb)
+    w.f32("area", h.surface_area)
+    w.f32("volume", h.volume)
+    w.f32("inner radius", h.inner_radius)
+    w.vec3("center", h.center)
+    w.matrix3("inertia", h.central_inertia)
+    w.u64("hash", h.hash)
+    w.end()
+}
+
+priv fn random_cloud(mut r: Random) -> Vec<bbox3d.Vec3> {
+    let count = 4 + r.below(61)
+    let how = r.below(8)
+    let scale = if r.below(2) == 0 { 1.0 } else { r.range(0.01, 100.0) }
+    let points: Vec<bbox3d.Vec3> = []
+    for _ in 0..count {
+        let p = r.vec3_in(-1.0, 1.0)
+        match how {
+            0 => p = p.normalize()
+            1 | 2 => {
+                p = bbox3d.Vec3.new((2.5 * p.x).to_i32().to_f32(), (2.5 * p.y).to_i32().to_f32(), (2.5 * p.z).to_i32().to_f32())
+                if how == 2 { p = p.mul_add(1.0e-6, r.vec3_in(-1.0, 1.0)) }
+            }
+            3 => p.y = p.y * 0.004
+            4 => p.x = p.x + 1000.0
+            5 => {
+                p.y = if p.y < 0.0 { -1.0 } else { 1.0 }
+                p = bbox3d.Vec3.new(p.x, 0.0, p.z).normalize().add(bbox3d.Vec3.new(0.0, p.y, 0.0))
+            }
+            _ => ()
+        }
+        points.push(p.scale(scale))
+    }
+    points
+}
+
+priv fn case_hull(mut w: Writer, mut r: Random) {
+    let points = random_cloud(mut r)
+    let limit = 4 + r.below(61)
+    let hull = bbox3d.Hull.from_points(points, limit.to_u64())
+    w.begin("cloud")
+    w.i32("count", points.len().to_i32())
+    w.i32("limit", limit.to_i32())
+    w.vec3("first", points[0])
+    w.vec3("last", points[points.len() - 1])
+    w.end()
+    put_hull(mut w, "hull", hull)
+
+    let p = r.vec3_in(-10.0, 10.0)
+    let t = bbox3d.Transform { p: p, q: random_turn(mut r) }
+    let scale = r.vec3_in(-2.0, 2.0)
+    let d = if r.below(2) == 0 { r.vec3_in(-1.0, 1.0) } else { bbox3d.Vec3.AXIS_X }
+    if hull is .Some(h) {
+        put_hull(mut w, "transformed", h.transformed(t, scale))
+        w.begin("support")
+        w.i32("vertex", h.support_vertex(d).to_i32())
+        w.i32("face", h.support_face(d).to_i32())
+        w.f32("shown", h.projected_area(d))
+        let extent = h.extent(d)
+        w.f32("min extent", extent.min_extent)
+        w.vec3("max extent", extent.max_extent)
+        w.end()
+    }
+
+    let half = r.vec3_in(0.0, 1.0)
+    put_hull(mut w, "box", .Some(bbox3d.Hull.from_transformed_box(half.x, half.y, half.z, t)))
+    put_hull(mut w, "scaled box", .Some(bbox3d.Hull.from_scaled_box(half, t, scale)))
+}
+
+priv fn put_mass(mut w: Writer, m: bbox3d.MassData) {
+    w.begin("mass")
+    w.f32("mass", m.mass)
+    w.vec3("center", m.center)
+    w.matrix3("inertia", m.inertia)
+    w.end()
+}
+
+priv fn put_cast(mut w: Writer, kind: str, c: bbox3d.CastOutput) {
+    w.begin(kind)
+    w.bool("hit", c.hit)
+    w.vec3("normal", c.normal)
+    w.vec3("point", c.point)
+    w.f32("fraction", c.fraction)
+    w.i32("iterations", c.iterations.to_i32())
+    w.i32("triangle", c.triangle_index)
+    w.end()
+}
+
+priv fn put_mover(mut w: Writer, plane: Option<bbox3d.PlaneResult>) {
+    let p = plane ?? bbox3d.PlaneResult {}
+    w.begin("mover")
+    w.i32("planes", if plane is .Some(_) { 1 } else { 0 })
+    w.vec3("normal", p.plane.normal)
+    w.f32("offset", p.plane.offset)
+    w.vec3("point", p.point)
+    w.end()
+}
+
+priv fn random_ray(mut r: Random, shape: Shape) -> bbox3d.RayCastInput {
+    let points = shape_cloud(shape).0
+    let near = points[r.below(points.len().to_u32()).to_u64()]
+    let target = near.mul_add(0.5, r.vec3_in(-1.0, 1.0))
+    let origin = r.vec3_in(-3.0, 3.0)
+    let translation = match r.below(8) {
+        0 => bbox3d.Vec3.ZERO
+        1 => bbox3d.Vec3.new(0.0, r.range(-5.0, 5.0), 0.0)
+        2 => points[points.len() - 1].sub(points[0]).scale(2.0)
+        _ => target.sub(origin).scale(r.range(0.5, 3.0))
+    }
+    bbox3d.RayCastInput {
+        origin: origin
+        translation: translation
+        max_fraction: if r.below(4) == 0 { r.unit() } else { 1.0 }
+    }
+}
+
+priv fn case_shape(mut w: Writer, mut r: Random) {
+    let p1 = r.vec3_in(-10.0, 10.0)
+    let xf1 = bbox3d.Transform { p: p1, q: random_turn(mut r) }
+    let p2 = r.vec3_in(-10.0, 10.0)
+    let xf2 = bbox3d.Transform { p: p2, q: random_turn(mut r) }
+    let density = r.range(0.1, 10.0)
+    let mover = random_capsule(mut r)
+    for kind in [ShapeKind.Sphere, .Capsule, .Hull] {
+        let shape = random_shape(mut r, kind)
+        let ray = random_ray(mut r, shape)
+        let box = bbox3d.AABB {}
+        let swept = bbox3d.AABB {}
+        let cast = bbox3d.CastOutput {}
+        let plane: Option<bbox3d.PlaneResult> = .None
+        match shape {
+            .Sphere(s) => {
+                put_mass(mut w, s.mass(density))
+                box = s.aabb(xf1)
+                swept = s.swept_aabb(xf1, xf2)
+                cast = s.ray_cast(ray)
+                plane = s.collide_mover(mover)
+                put_cast(mut w, "hollow", s.ray_cast_hollow(ray))
+            }
+            .Capsule(c) => {
+                put_mass(mut w, c.mass(density))
+                box = c.aabb(xf1)
+                swept = c.swept_aabb(xf1, xf2)
+                cast = c.ray_cast(ray)
+                plane = c.collide_mover(mover)
+            }
+            .Hull(h) => {
+                put_mass(mut w, h.mass(density))
+                box = h.world_aabb(xf1)
+                swept = h.swept_aabb(xf1, xf2)
+                cast = h.ray_cast(ray)
+                plane = h.collide_mover(mover)
+            }
+        }
+        w.begin("bounds")
+        w.aabb("box", box)
+        w.aabb("swept", swept)
+        w.end()
+        w.begin("ray")
+        w.vec3("origin", ray.origin)
+        w.vec3("translation", ray.translation)
+        w.f32("max fraction", ray.max_fraction)
+        w.end()
+        put_cast(mut w, "cast", cast)
+        put_mover(mut w, plane)
+    }
+}

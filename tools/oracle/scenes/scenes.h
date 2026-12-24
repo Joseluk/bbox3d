@@ -1,0 +1,41 @@
+// The scenes, by name. Where one of Box3D's `shared` has a size for debugging, that is the size here, unless SCENES_LARGE is set.
+#pragma once
+
+#include "../random.h"
+
+#include "box3d/box3d.h"
+
+typedef struct SceneCode
+{
+	const char* name;
+	// How many different ones there are, by the seed.
+	int seeds;
+	int steps;
+	void ( *capacity )( b3Capacity* capacity );
+	void ( *create )( b3WorldId world, Random* r );
+	// What is done before each step, if anything. The first is number 0.
+	void ( *before )( b3WorldId world, Random* r, int step );
+	// Whether it is over before its last step, if it can be.
+	bool ( *after )( b3WorldId world );
+	// The hash with which it has to end, or 0 for any.
+	uint32_t hash;
+} SceneCode;
+
+// own.c
+void CreateFallingBox( b3WorldId world, Random* r );
+void CreateStacks( b3WorldId world, Random* r );
+void CreateSmallPyramids( b3WorldId world, Random* r );
+void CreatePile( b3WorldId world, Random* r );
+void CreateBounces( b3WorldId world, Random* r );
+void CreateFast( b3WorldId world, Random* r );
+void StepShower( b3WorldId world, Random* r, int step );
+void CreateShower( b3WorldId world, Random* r );
+
+// random_world.c
+void CreateRandomWorld( b3WorldId world, Random* r );
+void StepRandomWorld( b3WorldId world, Random* r, int step );
+
+// own.c, for the others too.
+b3BodyId AddGround( b3WorldId world, float halfWidth );
+// A body of any of the shapes there are, about as large as `size`.
+void AddAnyShape( b3BodyId body, Random* r, const b3ShapeDef* def, float size );

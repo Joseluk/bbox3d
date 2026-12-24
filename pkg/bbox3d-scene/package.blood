@@ -1,0 +1,7 @@
+/// `bbox3d-scene`: reads the scenes that `tools/oracle` writes, and plays them. For bbox3d-parity and bbox3d-bench.
+Package {
+    name: "bbox3d-scene"
+    src: "."
+    deps: [Dep { name: "bbox3d" }]
+    caps: []
+}

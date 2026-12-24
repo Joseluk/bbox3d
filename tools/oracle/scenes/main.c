@@ -1,0 +1,146 @@
+// Writes scenes, for both sides to play.
+//
+//   scenes list                      their names, and how many of each there are
+//   scenes write NAME SEED FILE      one of them
+#include "record.h"
+#include "scenes.h"
+
+#include "../stream.h"
+
+#include "benchmarks.h"
+#include "determinism.h"
+#include "overflow_color.h"
+#include "utils.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+// Those of Box3D take no random numbers of ours.
+#define PLAIN( NAME )                                                                                                                \
+	static void NAME##_( b3WorldId world, Random* r )                                                                                \
+	{                                                                                                                                \
+		(void)r;                                                                                                                     \
+		NAME( world );                                                                                                               \
+	}
+#define PLAIN_STEP( NAME )                                                                                                           \
+	static void NAME##_( b3WorldId world, Random* r, int step )                                                                      \
+	{                                                                                                                                \
+		(void)r;                                                                                                                     \
+		NAME( world, step );                                                                                                         \
+	}
+PLAIN( CreateLargePyramid )
+PLAIN( CreateWidePyramid )
+PLAIN( CreateManyPyramids )
+PLAIN( CreateConvexPile )
+PLAIN( CreateJunkyard )
+PLAIN( CreateWasher )
+PLAIN( CreateSleep )
+PLAIN( CreateLargeWorld )
+PLAIN( CreateOverflowColorPile )
+PLAIN_STEP( StepJunkyard )
+PLAIN_STEP( StepSleep )
+PLAIN_STEP( StepLargeWorld )
+
+static QuerySpawnData s_querySpawn;
+
+static void CreateQuerySpawn_( b3WorldId world, Random* r )
+{
+	(void)r;
+	s_querySpawn = CreateQuerySpawn( world );
+}
+
+static bool AfterQuerySpawn( b3WorldId world )
+{
+	return UpdateQuerySpawn( world, &s_querySpawn );
+}
+
+#ifdef SCENES_LARGE
+#define STEPS( SMALL, LARGE ) LARGE
+#else
+#define STEPS( SMALL, LARGE ) SMALL
+#endif
+
+static const SceneCode s_scenes[] = {
+#ifndef SCENES_LARGE
+	{ "falling-box", 5, 200, NULL, CreateFallingBox },
+	{ "stacks", 3, 300, NULL, CreateStacks },
+	{ "pyramids", 1, 200, NULL, CreateSmallPyramids },
+	{ "pile", 5, 300, NULL, CreatePile },
+	{ "bounces", 3, 300, NULL, CreateBounces },
+	{ "fast", 5, 120, NULL, CreateFast },
+	{ "random-world", 40, 300, NULL, CreateRandomWorld, StepRandomWorld },
+	{ "overflow", 1, 200, NULL, CreateOverflowColorPile_ },
+	// The number that Box3D's own test of determinism expects.
+	{ "query-spawn", 1, 1000, NULL, CreateQuerySpawn_, NULL, AfterQuerySpawn, 0xF3AD9BA6 },
+	{ "wide-pyramid", 1, 300, NULL, CreateWidePyramid_ },
+#endif
+	{ "large-pyramid", 1, STEPS( 200, 200 ), NULL, CreateLargePyramid_ },
+	{ "many-pyramids", 1, STEPS( 100, 100 ), NULL, CreateManyPyramids_ },
+	{ "convex-pile", 1, STEPS( 150, 500 ), GetConvexPileCapacity, CreateConvexPile_ },
+	{ "sleep", 1, STEPS( 300, 300 ), GetSleepCapacity, CreateSleep_, StepSleep_ },
+	{ "junkyard", 1, STEPS( 200, 500 ), GetJunkyardCapacity, CreateJunkyard_, StepJunkyard_ },
+	{ "washer", 1, STEPS( 200, 1000 ), GetWasherCapacity, CreateWasher_ },
+	{ "shower", 1, STEPS( 300, 400 ), NULL, CreateShower, StepShower },
+#ifndef SCENES_LARGE
+	// A million bodies when it is large: a text is not the way to say that.
+	{ "large-world", 1, 300, GetLargeWorldCapacity, CreateLargeWorld_, StepLargeWorld_ },
+#endif
+};
+
+static void Write( const char* name, int seed, const char* path )
+{
+	for ( size_t i = 0; i < sizeof( s_scenes ) / sizeof( s_scenes[0] ); ++i )
+	{
+		const SceneCode* scene = s_scenes + i;
+		if ( strcmp( scene->name, name ) != 0 )
+		{
+			continue;
+		}
+		Random r = RandomFor( (uint64_t)seed, i );
+		StartRecording( path, name );
+		b3WorldDef def = b3DefaultWorldDef();
+		if ( scene->capacity != NULL )
+		{
+			scene->capacity( &def.capacity );
+		}
+		b3WorldId world = b3CreateWorld( &def );
+		scene->create( world, &r );
+		bool over = false;
+		for ( int step = 0; step < scene->steps && over == false; ++step )
+		{
+			if ( scene->before != NULL )
+			{
+				scene->before( world, &r, step );
+			}
+			b3World_Step( world, 1.0f / 60.0f, 4 );
+			over = scene->after != NULL && scene->after( world );
+		}
+		uint32_t hash = RecordedHash();
+		if ( scene->hash != 0 && ( over == false || hash != scene->hash ) )
+		{
+			Fail( "%s ends with %08x, and Box3D says that it is %08x", name, hash, scene->hash );
+		}
+		StopRecording( world );
+		return;
+	}
+	Fail( "no scene is called %s", name );
+}
+
+int main( int argc, char** argv )
+{
+	if ( argc == 2 && strcmp( argv[1], "list" ) == 0 )
+	{
+		for ( size_t i = 0; i < sizeof( s_scenes ) / sizeof( s_scenes[0] ); ++i )
+		{
+			printf( "%s %d\n", s_scenes[i].name, s_scenes[i].seeds );
+		}
+		return 0;
+	}
+	if ( argc == 5 && strcmp( argv[1], "write" ) == 0 )
+	{
+		Write( argv[2], atoi( argv[3] ), argv[4] );
+		return 0;
+	}
+	fprintf( stderr, "usage: scenes list\n       scenes write NAME SEED FILE\n" );
+	return 2;
+}

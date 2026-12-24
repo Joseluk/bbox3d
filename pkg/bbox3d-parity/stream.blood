@@ -1,0 +1,174 @@
+/// What both sides write: records with named fields. `tools/oracle/stream.h` says how a file is made.
+namespace bbox3d_parity
+
+pub struct Kind { name: str, types: Vec<u8> = [], fields: Vec<str> = [] }
+
+pub struct Writer {
+    out: std.bytes.Bytes
+    kinds: Vec<Kind> = []
+    /// The record being written: its kind, its next field, where it starts, and whether it is the first of its kind.
+    kind: u64 = 0
+    field: u64 = 0
+    start: u64 = 0
+    fresh: bool = false
+    open: bool = false
+    records: u64 = 0
+    /// The first thing that was done wrong with it, if any.
+    mistake: str = ""
+}
+
+priv const INPUT: u32 = 0xFFFF_FFFE
+priv const END: u32 = 0xFFFF_FFFF
+
+pub fn Writer.new() -> Writer {
+    let w = Writer { out: std.bytes.Bytes.with_capacity(1 << 21) }
+    w.out.push_str("b3io")
+    w.out.push_u32_le(1)
+    w
+}
+
+@cold pub fn Writer.wrong(mut w: Writer, what: str) { if w.mistake.len() == 0 { w.mistake = what.clone() } }
+
+/// What follows is about this input, or this step of a world.
+pub fn Writer.input(mut w: Writer, input: u64) {
+    w.out.push_u32_le(INPUT)
+    w.out.push_u64_le(input)
+}
+
+pub fn Writer.finish(mut w: Writer) {
+    w.out.push_u32_le(END)
+    w.out.push_u64_le(w.records)
+}
+
+/// Starts a record. Its fields follow, the same ones and in the same order in every record of a kind, and then `end`.
+/// What there may be more or fewer of goes in records of its own.
+pub fn Writer.begin(mut w: Writer, kind: str) {
+    if w.open { w.wrong("$kind begins inside another record") }
+    let count = w.kinds.len()
+    let found = count
+    // Most often it is the same as the last one, or the one after it.
+    for i in 0..count {
+        let k = (w.kind + i) % count
+        if w.kinds[k].name == kind {
+            found = k
+            break
+        }
+    }
+    w.fresh = found == count
+    if w.fresh { w.kinds.push(Kind { name: kind.clone() }) }
+    w.kind = found
+    w.field = 0
+    w.open = true
+    w.start = w.out.len()
+    w.out.push_u32_le(found.to_u32() + 1)
+}
+
+pub fn Writer.end(mut w: Writer) {
+    if w.fresh {
+        // What it is made of is known only now, and goes before it.
+        let record = w.out.view_range(w.start, w.out.len()).to_vec()
+        w.out.truncate(w.start)
+        w.out.push_u32_le(0)
+        push_name(mut w.out, w.kinds[w.kind].name)
+        w.out.push_byte(w.field.to_u8())
+        for i in 0..w.field {
+            w.out.push_byte(w.kinds[w.kind].types[i])
+            push_name(mut w.out, w.kinds[w.kind].fields[i])
+        }
+        w.out.push_bytes(record)
+    } else if w.field != w.kinds[w.kind].fields.len() {
+        let name = w.kinds[w.kind].name.clone()
+        w.wrong("a record $name with fewer fields than the first")
+    }
+    w.open = false
+    w.records += 1
+}
+
+priv fn push_name(mut out: std.bytes.Bytes, name: str) {
+    out.push_byte(name.len().to_u8())
+    out.push_str(name)
+}
+
+/// Checks that a field called `name` and then `part` goes here.
+priv fn expect(mut w: Writer, kind: u8, name: str, part: str) {
+    let at = w.field
+    w.field += 1
+    if w.fresh {
+        w.kinds[w.kind].types.push(kind)
+        w.kinds[w.kind].fields.push("$name$part")
+        return
+    }
+    if w.open && at < w.kinds[w.kind].fields.len() && w.kinds[w.kind].types[at] == kind && is_name(w.kinds[w.kind].fields[at], name, part) { return }
+    w.wrong("field $name$part is not the one that the first record of its kind had there")
+}
+
+priv fn is_name(whole: str, name: str, part: str) -> bool {
+    let n = name.len()
+    if whole.len() != n + part.len() { return false }
+    let start: view str = whole[0..n]
+    let rest: view str = whole[n..]
+    start == name && rest == part
+}
+
+pub fn Writer.u32(mut w: Writer, name: str, v: u32) {
+    expect(mut w, 'u', name, "")
+    w.out.push_u32_le(v)
+}
+
+pub fn Writer.i32(mut w: Writer, name: str, v: i32) {
+    expect(mut w, 'i', name, "")
+    w.out.push_u32_le(v.to_u32())
+}
+
+pub fn Writer.u64(mut w: Writer, name: str, v: u64) {
+    expect(mut w, 'U', name, "")
+    w.out.push_u64_le(v)
+}
+
+pub fn Writer.bool(mut w: Writer, name: str, v: bool) { w.u32(name, if v { 1 } else { 0 }) }
+
+pub fn Writer.f32(mut w: Writer, name: str, v: f32) { w.f32_part(name, "", v) }
+
+/// One number of something that has several: `part` is what goes after its name, as in `.x`.
+pub fn Writer.f32_part(mut w: Writer, name: str, part: str, v: f32) {
+    expect(mut w, 'f', name, part)
+    w.out.push_u32_le(v.to_bits())
+}
+
+/// A vector.
+pub fn Writer.xyz(mut w: Writer, name: str, x: f32, y: f32, z: f32) {
+    w.f32_part(name, ".x", x)
+    w.f32_part(name, ".y", y)
+    w.f32_part(name, ".z", z)
+}
+
+/// A quaternion.
+pub fn Writer.xyzs(mut w: Writer, name: str, x: f32, y: f32, z: f32, s: f32) {
+    w.xyz(name, x, y, z)
+    w.f32_part(name, ".s", s)
+}
+
+test "a kind is defined once, and before its first record" {
+    let w = Writer.new()
+    for v in [7u32, 8] {
+        w.begin("k")
+        w.u32("a", v)
+        w.end()
+    }
+    w.finish()
+    assert w.mistake == ""
+    // The start, the definition, two records and the end.
+    assert w.out.len() == 8 + (4 + 2 + 1 + 1 + 2) + 2 * 8 + 12
+}
+
+test "a record with other fields than the first of its kind is a mistake" {
+    let w = Writer.new()
+    w.begin("k")
+    w.xyz("a", 1.0, 2.0, 3.0)
+    w.end()
+    w.begin("k")
+    w.f32("a.x", 1.0)
+    w.f32("b", 1.0)
+    w.end()
+    assert w.mistake.len() > 0
+}

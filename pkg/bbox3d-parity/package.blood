@@ -1,0 +1,8 @@
+/// `bbox3d-parity`: writes what bbox3d makes of each case, for `tools/oracle` to compare with Box3D.
+Package {
+    name: "bbox3d-parity"
+    src: "."
+    entry: "bbox3d_parity.main"
+    deps: [Dep { name: "bbox3d" }, Dep { name: "bbox3d-scene" }]
+    caps: [.Env, .Fs, .Stdio]
+}
