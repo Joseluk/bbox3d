@@ -48,7 +48,7 @@ priv fn alloc_run(mut pool: PatchPool, count: i32) -> (i32, i32) {
         room = 2 * room
         size += 1
     }
-    while count_of(pool.free) <= size { pool.free.push([]) }
+    while count_of(pool.free) <= size { pool.free.push(Vec.with_capacity<i32>(32)) }
     if pool.free[size.to_u64()].try_pop() is .Some(start) { return (start, size) }
     let start = pool.used
     let end = start + room.to_u64()

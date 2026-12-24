@@ -48,7 +48,12 @@ pub struct ManifoldPool {
     priv free: [Vec<i32>; 8]
 }
 
-pub fn ManifoldPool.new() -> ManifoldPool { ManifoldPool { all: [], free: [[], [], [], [], [], [], [], []] } }
+pub fn ManifoldPool.new() -> ManifoldPool {
+    let pool = ManifoldPool { all: [], free: [[], [], [], [], [], [], [], []] }
+    // Runs come and go in every step, so there are soon some that wait.
+    for i in 0..8u64 { pool.free[i].reserve(32) }
+    move pool
+}
 
 /// A run of `count` manifolds, all zero, and where it starts. `NONE` if the count is 0.
 pub fn ManifoldPool.alloc(mut pool: ManifoldPool, count: i32) -> i32 {
