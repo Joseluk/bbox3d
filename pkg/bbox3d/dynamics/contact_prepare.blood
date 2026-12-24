@@ -69,6 +69,14 @@ priv fn solver_body(bodies: [SolverBody], static_sims: [BodySim], code: i32) -> 
     if code >= 0 { bodies[code.to_u64()] } else { SolverBody.fixed(static_sims[static_index_of_code(code)]) }
 }
 
+/// See `WideContact.index_a`.
+@inline(always)
+priv fn solver_index(code: i32, body: SolverBody) -> u32 {
+    if code < 0 { return 0 }
+    let index = (code + 1).to_u32()
+    if body.mass.lane(7).to_bits() & BODY_DYNAMIC != 0 { index } else { index | INDEX_READ_ONLY }
+}
+
 /// Eight bodies, from their `SolverBody.mass`.
 @derive(Copy)
 priv struct WideMass { inv_inertia: SymMatrix3x8, inv_mass: simd<f32, 8>, flags: simd<u32, 8> }
@@ -204,11 +212,13 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     let poses_a: [simd<f32, 8>; 8] = [zero; 8]
     let poses_b: [simd<f32, 8>; 8] = [zero; 8]
     for lane in 0..8u64 {
-        c.index_a[lane] = (awake_index_of_code(rest.code_a[lane]) + 1).to_u32()
-        c.index_b[lane] = (awake_index_of_code(rest.code_b[lane]) + 1).to_u32()
+        c.index_a[lane] = 0
+        c.index_b[lane] = 0
         if rest.contacts[lane] == NONE { continue }
         let body_a = solver_body(bodies, static_sims, rest.code_a[lane])
         let body_b = solver_body(bodies, static_sims, rest.code_b[lane])
+        c.index_a[lane] = solver_index(rest.code_a[lane], body_a)
+        c.index_b[lane] = solver_index(rest.code_b[lane], body_b)
         masses_a[lane] = body_a.mass
         masses_b[lane] = body_b.mass
         poses_a[lane] = body_a.pose
@@ -250,6 +260,9 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     let dc = turn_b.center.sub(turn_a.center)
     let recycled = lanes_of(rest.recycled_lanes)
 
+    // No body has moved yet.
+    let still = Deltax8 { dp: none, dq: Quatx8 { v: none, s: one } }
+    let drift = Driftx8.new(normal, still, still)
     let center_a = Vec3x8.zero()
     let center_b = Vec3x8.zero()
     let total_weight = zero
@@ -280,11 +293,13 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
             anchor_a: r_a,
             anchor_b: r_b,
             base_separation: lifted - r_b.sub(r_a).dot(normal),
+            separation: zero,
             normal_impulse: warm * normal_impulse,
             total_normal_impulse: zero,
             normal_mass: keep_x8(one / k_normal, (k_normal > zero) & present),
             lever_arm: zero,
         }
+        c.points[j].separation = drift.separation(c.points[j])
         rest.relative_velocity[j] = zero
         rest.restitution_impulse[j] = zero
     }
@@ -323,8 +338,8 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     // The velocity before the step is only read if somebody needs it.
     let have_restitution = (rest.restitution > zero).any()
     if rest.hit_lanes != 0 || have_restitution {
-        let body_a = gather_bodies(states, c.index_a)
-        let body_b = gather_bodies(states, c.index_b)
+        let body_a = gather_velocities(states, c.index_a)
+        let body_b = gather_velocities(states, c.index_b)
         for j in 0..c.point_count.to_u64() {
             let vr_a = body_a.v.add(body_a.w.cross(c.points[j].anchor_a))
             let vr_b = body_b.v.add(body_b.w.cross(c.points[j].anchor_b))

@@ -12,15 +12,28 @@ pub struct SymMatrix3x8 {
 @derive(Copy)
 pub struct SymMatrix2x8 { pub cxx: simd<f32, 8>, pub cxy: simd<f32, 8>, pub cyy: simd<f32, 8> }
 
-/// The velocities and the deltas of eight bodies.
+/// The velocities of eight bodies.
 @derive(Copy)
-pub struct BodyStatex8 {
-    pub v: Vec3x8,
-    pub w: Vec3x8,
-    pub dp: Vec3x8,
-    /// How far it turned: the vector and the scalar part of a quaternion.
-    pub dq_v: Vec3x8,
-    pub dq_s: simd<f32, 8>,
+pub struct Velocityx8 { pub v: Vec3x8, pub w: Vec3x8 }
+
+/// How far eight bodies moved and turned in this step.
+@derive(Copy)
+pub struct Deltax8 { pub dp: Vec3x8, pub dq: Quatx8 }
+
+/// How far the bodies of eight contacts moved from each other along the normals, and the normals as the turned bodies see them. Turning
+/// the normal back costs less than turning every anchor.
+@derive(Copy)
+pub struct Driftx8 { along_normal: simd<f32, 8>, normal_a: Vec3x8, normal_b: Vec3x8 }
+
+@inline(always)
+pub fn Driftx8.new(normal: Vec3x8, a: Deltax8, b: Deltax8) -> Driftx8 {
+    Driftx8 { along_normal: normal.dot(b.dp.sub(a.dp)), normal_a: inv_rotate_x8(a.dq.v, a.dq.s, normal), normal_b: inv_rotate_x8(b.dq.v, b.dq.s, normal) }
+}
+
+/// How far apart a point is now.
+@inline(always)
+pub fn Driftx8.separation(d: Driftx8, p: WidePoint) -> simd<f32, 8> {
+    d.along_normal + (d.normal_b.dot(p.anchor_b) - d.normal_a.dot(p.anchor_a)) + p.base_separation
 }
 
 @derive(Copy)
@@ -28,6 +41,8 @@ pub struct WidePoint {
     pub anchor_a: Vec3x8,
     pub anchor_b: Vec3x8,
     pub base_separation: simd<f32, 8>,
+    /// Where the bodies are now. They only move before `solve_wide`, which leaves it for `push_wide` of the next sub-step.
+    pub separation: simd<f32, 8>,
     pub normal_impulse: simd<f32, 8>,
     pub total_normal_impulse: simd<f32, 8>,
     pub normal_mass: simd<f32, 8>,
@@ -39,7 +54,8 @@ pub struct WidePoint {
 /// needs of every contact is apart, in `WideRest`.
 @derive(Copy)
 pub struct WideContact {
-    /// One more than the place of each body in the awake set. 0 for a static body, and for a lane without a contact.
+    /// One more than the place of each body in the awake set, with `INDEX_READ_ONLY` if it is not dynamic. 0 for a static body, and for a
+    /// lane without a contact.
     pub index_a: [u32; 8],
     pub index_b: [u32; 8],
     pub inv_mass_a: simd<f32, 8>,
@@ -115,7 +131,7 @@ pub fn WideContact.empty() -> WideContact {
     let zero = splat_x8(0.0)
     let v = Vec3x8.zero()
     let m = SymMatrix3x8.zero()
-    let point = WidePoint { anchor_a: v, anchor_b: v, base_separation: zero, normal_impulse: zero, total_normal_impulse: zero, normal_mass: zero, lever_arm: zero }
+    let point = WidePoint { anchor_a: v, anchor_b: v, base_separation: zero, separation: zero, normal_impulse: zero, total_normal_impulse: zero, normal_mass: zero, lever_arm: zero }
     WideContact {
         index_a: [0; 8], index_b: [0; 8], inv_mass_a: zero, inv_mass_b: zero, inv_inertia_a: m, inv_inertia_b: m, friction: zero,
         normal: v, tangent1: v, tangent2: v, center_a: v, center_b: v, twist_mass: zero, twist_impulse: zero,
@@ -220,38 +236,41 @@ pub fn is_still_x8(index_a: [u32; 8], index_b: [u32; 8]) -> simd<bool, 8> {
     (std.simd.u32x8.from_array(index_a) == zero) | (std.simd.u32x8.from_array(index_b) == zero)
 }
 
-/// The bodies of eight lanes. Index 0 gives one that does not move.
+/// Set in the index of a body that the solver must not write to. Two contacts of a color can share it, unlike a dynamic one.
+pub const INDEX_READ_ONLY: u32 = 0x80000000
+
+/// The velocities of the bodies in eight lanes. Index 0 gives one that does not move.
 @inline(always)
-pub fn gather_bodies(states: [BodyState], index: [u32; 8]) -> BodyStatex8 {
-    let velocities: [simd<f32, 8>; 8] = [splat_x8(0.0); 8]
-    let still = BodyState.identity(0).delta
-    let deltas: [simd<f32, 8>; 8] = [still; 8]
+pub fn gather_velocities(states: [BodyState], index: [u32; 8]) -> Velocityx8 {
+    let rows: [simd<f32, 8>; 8] = [splat_x8(0.0); 8]
     for i in 0..8u64 {
         // For index 0 this is beyond the end.
-        let at = index[i].to_u64().wrapping_sub(1)
-        if at < states.len {
-            velocities[i] = states[at].velocity
-            deltas[i] = states[at].delta
-        }
+        let at = (index[i] & ~INDEX_READ_ONLY).to_u64().wrapping_sub(1)
+        if at < states.len { rows[i] = states[at].velocity }
     }
-    let a = transpose_x8(velocities)
-    let b = transpose_x8(deltas)
-    BodyStatex8 {
-        v: Vec3x8 { x: a[0], y: a[1], z: a[2] },
-        w: Vec3x8 { x: a[4], y: a[5], z: a[6] },
-        dp: Vec3x8 { x: b[0], y: b[1], z: b[2] },
-        dq_v: Vec3x8 { x: b[4], y: b[5], z: b[6] },
-        dq_s: b[7],
-    }
+    let a = transpose_x8(rows)
+    Velocityx8 { v: Vec3x8 { x: a[0], y: a[1], z: a[2] }, w: Vec3x8 { x: a[4], y: a[5], z: a[6] } }
 }
 
-/// Writes the velocities back, only to dynamic bodies. Two contacts of a color can share any other body.
+/// How the bodies in eight lanes moved. Index 0 gives one that did not.
 @inline(always)
-pub fn scatter_bodies(mut states: [BodyState], index: [u32; 8], v: Vec3x8, w: Vec3x8) {
+pub fn gather_deltas(states: [BodyState], index: [u32; 8]) -> Deltax8 {
+    let rows: [simd<f32, 8>; 8] = [BodyState.identity(0).delta; 8]
+    for i in 0..8u64 {
+        let at = (index[i] & ~INDEX_READ_ONLY).to_u64().wrapping_sub(1)
+        if at < states.len { rows[i] = states[at].delta }
+    }
+    let b = transpose_x8(rows)
+    Deltax8 { dp: Vec3x8 { x: b[0], y: b[1], z: b[2] }, dq: Quatx8 { v: Vec3x8 { x: b[4], y: b[5], z: b[6] }, s: b[7] } }
+}
+
+/// Writes the velocities back, but not where the index is 0 or read only.
+@inline(always)
+pub fn scatter_velocities(mut states: [BodyState], index: [u32; 8], v: Vec3x8, w: Vec3x8) {
     let zero = splat_x8(0.0)
     let rows = transpose_x8([v.x, v.y, v.z, zero, w.x, w.y, w.z, zero])
     for i in 0..8u64 {
         let at = index[i].to_u64().wrapping_sub(1)
-        if at < states.len && states[at].flags() & BODY_DYNAMIC != 0 { states[at].velocity = rows[i] }
+        if at < states.len { states[at].velocity = rows[i] }
     }
 }

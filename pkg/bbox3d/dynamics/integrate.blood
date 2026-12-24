@@ -107,8 +107,8 @@ pub fn integrate_velocities(mut states: [BodyState], motions: [BodyMotion], gyro
 /// by Newton's method, in the frame of the body.
 @inline
 priv fn turn_gyroscopes(mut states: [BodyState], g: WideGyroscope, h: simd<f32, 8>) {
-    let body = gather_bodies(states, g.index)
-    let q = Quatx8 { v: body.dq_v, s: body.dq_s }.mul(g.rotation)
+    let body = gather_velocities(states, g.index)
+    let q = gather_deltas(states, g.index).dq.mul(g.rotation)
     let omega1 = q.inv_rotate(body.w)
     let omega2 = omega1
     let i00 = g.inertia.cxx
@@ -140,13 +140,7 @@ priv fn turn_gyroscopes(mut states: [BodyState], g: WideGyroscope, h: simd<f32, 
     }
 
     let w = q.rotate(omega2)
-    let zero = splat_x8(0.0)
-    let rows = transpose_x8([body.v.x, body.v.y, body.v.z, zero, w.x, w.y, w.z, zero])
-    for lane in 0..8u64 {
-        // For index 0 this is beyond the end.
-        let at = g.index[lane].to_u64().wrapping_sub(1)
-        if at < states.len { states[at].velocity = rows[lane] }
-    }
+    scatter_velocities(mut states, g.index, body.v, w)
 }
 
 /// As `Matrix3.solve`, for the matrix with these columns.

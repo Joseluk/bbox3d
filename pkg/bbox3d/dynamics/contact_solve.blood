@@ -46,12 +46,12 @@ pub fn warm_start_wide(mut states: [BodyState], warm: [WarmStart]) {
     }
 }
 
-/// Only to dynamic bodies, as `scatter_bodies`.
+/// To the bodies that `scatter_velocities` writes to.
 @inline(always)
 priv fn add_velocities(mut states: [BodyState], index: [u32; 8], add: [simd<f32, 8>; 8]) {
     for i in 0..8u64 {
         let at = index[i].to_u64().wrapping_sub(1)
-        if at < states.len && states[at].flags() & BODY_DYNAMIC != 0 { states[at].velocity = states[at].velocity + add[i] }
+        if at < states.len { states[at].velocity = states[at].velocity + add[i] }
     }
 }
 
@@ -129,8 +129,8 @@ pub fn prepare_warm_start(mut warm: WarmStart, c: WideContact, rest: WideRest) {
 priv fn push_one(mut states: [BodyState], mut c: WideContact, k: PushStep) {
     let zero = splat_x8(0.0)
     let one = splat_x8(1.0)
-    let a = gather_bodies(states, c.index_a)
-    let b = gather_bodies(states, c.index_b)
+    let a = gather_velocities(states, c.index_a)
+    let b = gather_velocities(states, c.index_b)
     let v_a = a.v
     let w_a = a.w
     let v_b = b.v
@@ -141,21 +141,16 @@ priv fn push_one(mut states: [BodyState], mut c: WideContact, k: PushStep) {
     let mass_scale = blend_x8(k.dynamic_mass, k.static_mass, still)
     let impulse_scale = blend_x8(k.dynamic_impulse, k.static_impulse, still)
 
-    let dp = b.dp.sub(a.dp)
     let inv_mass = c.inv_mass_a + c.inv_mass_b
     let normal = c.normal
 
-    // Turning the normal back costs less than turning every anchor.
-    let normal_separation = normal.dot(dp)
-    let normal_a = inv_rotate_x8(a.dq_v, a.dq_s, normal)
-    let normal_b = inv_rotate_x8(b.dq_v, b.dq_s, normal)
     let normal_velocity = normal.dot(v_b.sub(v_a))
     let manifold_impulse = zero
 
     for j in 0..c.point_count.to_u64() {
         let r_a = c.points[j].anchor_a
         let r_b = c.points[j].anchor_b
-        let s = normal_separation + (normal_b.dot(r_b) - normal_a.dot(r_a)) + c.points[j].base_separation
+        let s = c.points[j].separation
         let separated = s > zero
         let bias = blend_x8(std.simd.f32x8.max(bias_rate * s, k.contact_speed), s * k.inv_h, separated)
         let point_mass_scale = blend_x8(mass_scale, one, separated)
@@ -181,8 +176,8 @@ priv fn push_one(mut states: [BodyState], mut c: WideContact, k: PushStep) {
     let p = normal.scale(manifold_impulse)
     v_a = v_a.mul_sub(c.inv_mass_a, p)
     v_b = v_b.mul_add(c.inv_mass_b, p)
-    scatter_bodies(mut states, c.index_a, v_a, w_a)
-    scatter_bodies(mut states, c.index_b, v_b, w_b)
+    scatter_velocities(mut states, c.index_a, v_a, w_a)
+    scatter_velocities(mut states, c.index_b, v_b, w_b)
 }
 
 @inline
@@ -190,19 +185,16 @@ priv fn solve_one(mut states: [BodyState], mut c: WideContact, mut rest: WideRes
     let zero = splat_x8(0.0)
     let one = splat_x8(1.0)
     let epsilon = splat_x8(std.f32.EPSILON)
-    let a = gather_bodies(states, c.index_a)
-    let b = gather_bodies(states, c.index_b)
+    let a = gather_velocities(states, c.index_a)
+    let b = gather_velocities(states, c.index_b)
     let v_a = a.v
     let w_a = a.w
     let v_b = b.v
     let w_b = b.w
 
-    let dp = b.dp.sub(a.dp)
     let inv_mass = c.inv_mass_a + c.inv_mass_b
     let normal = c.normal
-    let normal_separation = normal.dot(dp)
-    let normal_a = inv_rotate_x8(a.dq_v, a.dq_s, normal)
-    let normal_b = inv_rotate_x8(b.dq_v, b.dq_s, normal)
+    let drift = Driftx8.new(normal, gather_deltas(states, c.index_a), gather_deltas(states, c.index_b))
 
     let dv = v_b.sub(v_a)
     let normal_velocity = normal.dot(dv)
@@ -215,7 +207,8 @@ priv fn solve_one(mut states: [BodyState], mut c: WideContact, mut rest: WideRes
     for j in 0..c.point_count.to_u64() {
         let r_a = c.points[j].anchor_a
         let r_b = c.points[j].anchor_b
-        let s = normal_separation + (normal_b.dot(r_b) - normal_a.dot(r_a)) + c.points[j].base_separation
+        let s = drift.separation(c.points[j])
+        c.points[j].separation = s
         let bias = std.simd.f32x8.max(zero, s * inv_h)
 
         let u_a = r_a.cross(normal)
@@ -293,31 +286,28 @@ priv fn solve_one(mut states: [BodyState], mut c: WideContact, mut rest: WideRes
     let all = p.mul_add(manifold_impulse, normal)
     v_a = v_a.mul_sub(c.inv_mass_a, all)
     v_b = v_b.mul_add(c.inv_mass_b, all)
-    scatter_bodies(mut states, c.index_a, v_a, w_a)
-    scatter_bodies(mut states, c.index_b, v_b, w_b)
+    scatter_velocities(mut states, c.index_a, v_a, w_a)
+    scatter_velocities(mut states, c.index_b, v_b, w_b)
 }
 
 @inline
 priv fn restitution_one(mut states: [BodyState], mut c: WideContact, mut rest: WideRest, inv_h: simd<f32, 8>, threshold: simd<f32, 8>, propagate: bool) {
     let zero = splat_x8(0.0)
-    let a = gather_bodies(states, c.index_a)
-    let b = gather_bodies(states, c.index_b)
+    let a = gather_velocities(states, c.index_a)
+    let b = gather_velocities(states, c.index_b)
     let v_a = a.v
     let w_a = a.w
     let v_b = b.v
     let w_b = b.w
 
     let bounces = rest.restitution > zero
-    let dp = b.dp.sub(a.dp)
     let normal = c.normal
-    let normal_separation = normal.dot(dp)
-    let normal_a = inv_rotate_x8(a.dq_v, a.dq_s, normal)
-    let normal_b = inv_rotate_x8(b.dq_v, b.dq_s, normal)
+    let drift = Driftx8.new(normal, gather_deltas(states, c.index_a), gather_deltas(states, c.index_b))
 
     for j in 0..c.point_count.to_u64() {
         let r_a = c.points[j].anchor_a
         let r_b = c.points[j].anchor_b
-        let s = normal_separation + (normal_b.dot(r_b) - normal_a.dot(r_a)) + c.points[j].base_separation
+        let s = drift.separation(c.points[j])
         let normal_mass = if propagate { c.points[j].normal_mass } else { keep_x8(c.points[j].normal_mass, bounces) }
 
         let compression = c.points[j].total_normal_impulse - rest.restitution_impulse[j]
@@ -347,8 +337,8 @@ priv fn restitution_one(mut states: [BodyState], mut c: WideContact, mut rest: W
         w_b = w_b.add(c.inv_inertia_b.mul_vec(r_b.cross(p)))
         v_b = v_b.mul_add(c.inv_mass_b, p)
     }
-    scatter_bodies(mut states, c.index_a, v_a, w_a)
-    scatter_bodies(mut states, c.index_b, v_b, w_b)
+    scatter_velocities(mut states, c.index_a, v_a, w_a)
+    scatter_velocities(mut states, c.index_b, v_b, w_b)
 }
 
 /// Writes the impulses and the separations to the manifolds, for the user, and marks in `hits` the contacts that met fast enough
