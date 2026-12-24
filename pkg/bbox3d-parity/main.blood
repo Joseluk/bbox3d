@@ -8,12 +8,12 @@
 /// To add a case: a function in a file of its own, its name here twice, and the same in `tools/oracle/cases`.
 namespace bbox3d_parity
 
-priv const CASES: [str; 37] = [
+priv const CASES: [str; 38] = [
     "random", "scalar", "vector", "rotation", "matrix", "box", "segment", "wide", "hull", "shape", "spheres",
-    "capsule-sphere", "capsules", "hull-sphere", "hull-capsule", "hulls", "tree", "impact", "bodies",
-    "sensors", "planes", "body-query", "mover", "draw",
-    "joint-filter", "joint-parallel", "joint-distance", "joint-motor", "joint-prismatic", "joint-revolute",
-    "joint-spherical", "joint-weld", "joint-wheel", "joint-mover", "joint-pogo", "joint-motion-lock", "joint-tire",
+    "capsule-sphere", "capsules", "hull-sphere", "hull-capsule", "hulls", "tree", "impact", "bodies", "sensors",
+    "planes", "body-query", "mover", "draw", "joint-filter", "joint-parallel", "joint-distance", "joint-motor",
+    "joint-prismatic", "joint-revolute", "joint-spherical", "joint-weld", "joint-wheel", "joint-mover",
+    "joint-pogo", "joint-motion-lock", "joint-tire", "mesh",
 ]
 
 /// Draws one input of the case called `name` from `r`, and writes it and what comes of it.
@@ -56,6 +56,7 @@ priv fn run_case(name: str, mut w: Writer, mut r: Random) {
         "joint-pogo" => case_joint(mut w, mut r, .Pogo)
         "joint-motion-lock" => case_joint(mut w, mut r, .MotionLock)
         "joint-tire" => case_joint(mut w, mut r, .Tire)
+        "mesh" => case_mesh(mut w, mut r)
         _ => w.wrong("no case is called $name")
     }
 }

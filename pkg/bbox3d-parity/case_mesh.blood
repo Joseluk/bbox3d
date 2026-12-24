@@ -1,0 +1,156 @@
+/// A mesh: the same as `tools/oracle/cases/mesh.c`.
+namespace bbox3d_parity
+
+priv fn put_mesh(mut w: Writer, m: bbox3d.Mesh) {
+    let bytes = std.bytes.Bytes.new()
+    m.write_bytes(mut bytes)
+    w.begin("mesh")
+    w.u64("hash", m.hash)
+    w.i32("bytes", bytes.len().to_i32())
+    w.aabb("bounds", m.aabb)
+    w.f32("area", m.surface_area)
+    w.i32("tree height", m.tree_height)
+    w.i32("height", m.height())
+    w.i32("degenerate", m.degenerate_count)
+    w.i32("nodes", m.nodes.len().to_i32())
+    w.i32("vertices", m.vertices.len().to_i32())
+    w.i32("triangles", m.triangles.len().to_i32())
+    w.i32("materials", m.material_count)
+    w.end()
+    for n in m.nodes {
+        w.begin("node")
+        w.vec3("lower", n.lower_bound)
+        w.vec3("upper", n.upper_bound)
+        w.u32("axis", n.data & 3)
+        w.u32("count", n.count())
+        w.u32("first", if n.is_leaf() { n.link } else { 0 })
+        w.end()
+    }
+    for v in m.vertices {
+        w.begin("vertex")
+        w.vec3("vertex", v)
+        w.end()
+    }
+    let has_edges = !m.edge_angles.is_empty()
+    for i in 0..m.triangles.len() {
+        let c = m.triangles[i].corners
+        w.begin("triangle")
+        w.i32("a", c[0].to_i32())
+        w.i32("b", c[1].to_i32())
+        w.i32("c", c[2].to_i32())
+        w.i32("material", m.material_indices[i].to_i32())
+        w.i32("flags", m.flags[i].to_i32())
+        w.i32("angle 1", if has_edges { m.edge_angles[3 * i].to_i32() } else { 0 })
+        w.i32("angle 2", if has_edges { m.edge_angles[3 * i + 1].to_i32() } else { 0 })
+        w.i32("angle 3", if has_edges { m.edge_angles[3 * i + 2].to_i32() } else { 0 })
+        w.end()
+    }
+}
+
+priv fn put_mesh_cast(mut w: Writer, kind: str, c: bbox3d.CastOutput) {
+    w.begin(kind)
+    w.bool("hit", c.hit)
+    w.vec3("normal", c.normal)
+    w.vec3("point", c.point)
+    w.f32("fraction", c.fraction)
+    w.i32("iterations", c.iterations.to_i32())
+    w.i32("triangle", c.triangle_index)
+    w.i32("material", c.material_index)
+    w.end()
+}
+
+priv fn case_mesh(mut w: Writer, mut r: Random) {
+    let made = random_mesh(mut r)
+    w.begin("made")
+    w.bool("made", made is .Some(_))
+    w.end()
+    let .Some(m) = move made else { return }
+    if !m.is_valid() { w.wrong("a mesh is not valid") }
+    put_mesh(mut w, m)
+    let scale = random_scale(mut r)
+    let p = r.vec3_in(-2.0, 2.0)
+    let place = bbox3d.Transform { p: p, q: random_turn(mut r) }
+    let bounds = m.world_aabb(scale, bbox3d.Transform.IDENTITY)
+    w.begin("bounds")
+    w.vec3("scale", scale)
+    w.aabb("bounds", m.world_aabb(scale, place))
+    w.end()
+
+    for _ in 0..6 {
+        let triangle = r.below(m.triangles.len().to_u32()).to_u64()
+        let corner = r.below(3).to_u64()
+        let t = m.corners(scale, triangle)
+        let up = bbox3d.normal_from_points(t[0], t[1], t[2])
+        let tilt = r.range(0.0, 1.5)
+        let normal = up.mul_add(tilt, r.vec3_in(-1.0, 1.0)).normalize()
+        let neighbor = bbox3d.Vec3.ZERO
+        w.begin("corner")
+        w.i32("triangle", triangle.to_i32())
+        w.i32("corner", corner.to_i32())
+        w.vec3("vertex", t[corner])
+        w.bool("has neighbor", m.neighbor_normal(scale, triangle, corner, mut neighbor))
+        w.vec3("neighbor", neighbor)
+        w.i32("flag", m.vertex_flag(scale, triangle, corner).to_i32())
+        w.vec3("normal", normal)
+        w.bool("in ring", m.is_in_vertex_ring(scale, triangle, corner, normal, 0.0175))
+        w.end()
+    }
+
+    let center = bounds.center()
+    let extents = bounds.extents()
+    let size = 0.5 + extents.length()
+    for _ in 0..4 {
+        let from = center.mul_add(1.5 * size, r.vec3_in(-1.0, 1.0))
+        let to = center.add(extents.mul(r.vec3_in(-1.0, 1.0)))
+        let input = bbox3d.RayCastInput { origin: from, translation: to.sub(from).scale(r.range(0.5, 3.0)) }
+        if r.below(4) == 0 { input.max_fraction = r.unit() }
+        if r.below(6) == 0 { input.translation = bbox3d.Vec3.new(0.0, input.translation.y, 0.0) }
+        put_mesh_cast(mut w, "ray", m.ray_cast(scale, input))
+    }
+    for kind in [ShapeKind.Sphere, .Capsule, .Hull] {
+        let shape = random_shape(mut r, kind)
+        let cloud = shape_cloud(shape)
+        let from = center.mul_add(1.5 * size, r.vec3_in(-1.0, 1.0))
+        let to = center.add(extents.mul(r.vec3_in(-1.0, 1.0)))
+        let points = [v.add(from) for v in cloud.0]
+        let translation = to.sub(from).scale(r.range(0.5, 2.0))
+        let input = bbox3d.ShapeCastInput { proxy: bbox3d.ShapeProxy.new(points, cloud.1), translation: translation, can_encroach: r.below(2) == 0 }
+        put_mesh_cast(mut w, "cast", m.shape_cast(scale, input))
+        let off = r.unit()
+        let near = to.mul_add(off, r.vec3_in(-0.5, 0.5))
+        let placed = [place.point(v.add(near)) for v in cloud.0]
+        w.begin("overlap")
+        w.bool("overlap", m.overlap(scale, place, bbox3d.ShapeProxy.new(placed, cloud.1)))
+        w.end()
+    }
+
+    let at = center.add(extents.mul(r.vec3_in(-1.0, 1.0)))
+    let c = random_capsule(mut r)
+    let mover = bbox3d.Capsule { center1: c.center1.add(at), center2: c.center2.add(at), radius: c.radius }
+    let planes: Vec<bbox3d.PlaneResult> = []
+    m.collide_mover(scale, mover, mut planes, 8)
+    for plane in planes {
+        w.begin("plane")
+        w.vec3("normal", plane.plane.normal)
+        w.f32("offset", plane.plane.offset)
+        w.vec3("point", plane.point)
+        w.i32("triangle", plane.triangle_index)
+        w.i32("material", plane.material_index)
+        w.end()
+    }
+    let lower = at.sub(r.vec3_in(0.0, 0.7))
+    let box = bbox3d.AABB { lower_bound: lower, upper_bound: at.add(r.vec3_in(0.0, 0.7)) }
+    let found: Vec<(bbox3d.Vec3, bbox3d.Vec3, bbox3d.Vec3, i32)> = []
+    m.query(scale, box, { a, b, c, triangle =>
+        found.push((a, b, c, triangle))
+        true
+    })
+    for f in found {
+        w.begin("found")
+        w.i32("triangle", f.3)
+        w.vec3("a", f.0)
+        w.vec3("b", f.1)
+        w.vec3("c", f.2)
+        w.end()
+    }
+}

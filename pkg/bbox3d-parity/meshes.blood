@@ -1,0 +1,155 @@
+/// Meshes at random: the same as those of `tools/oracle/meshes.c`, which says what each is.
+namespace bbox3d_parity
+
+/// What a mesh is made of.
+priv struct MeshSource { vertices: Vec<bbox3d.Vec3> = [], indices: Vec<u32> = [], options: bbox3d.MeshOptions = bbox3d.MeshOptions {} }
+
+priv fn add_triangle(mut s: MeshSource, a: u64, b: u64, c: u64) { for i in [a, b, c] { s.indices.push(i.to_u32()) } }
+
+priv fn make_ground(mut s: MeshSource, mut r: Random) {
+    let nx = 1 + r.below(7).to_u64()
+    let nz = 1 + r.below(7).to_u64()
+    let cell = r.range(0.2, 1.0)
+    let height = if r.below(4) == 0 { 0.0 } else { r.range(0.0, 0.6) }
+    let missing: u32 = if r.below(3) == 0 { 10 } else { 0 }
+    let turned: u32 = if r.below(4) == 0 { 10 } else { 0 }
+    let apart = r.below(4) == 0
+    for i in 0..=nx {
+        for j in 0..=nz {
+            let y = r.range(-height, height)
+            s.vertices.push(bbox3d.Vec3.new(cell * (i.to_f32() - 0.5 * nx.to_f32()), y, cell * (j.to_f32() - 0.5 * nz.to_f32())))
+        }
+    }
+    for i in 0..nx {
+        for j in 0..nz {
+            let a = i * (nz + 1) + j
+            let b = a + 1
+            let c = b + nz + 1
+            let d = a + nz + 1
+            let corners: [u64; 6] = if r.below(2) == 0 { [a, b, d, b, c, d] } else { [a, b, c, c, d, a] }
+            for k in 0..2u64 {
+                if r.below(100) < missing { continue }
+                let t: [u64; 3] = [corners[3 * k], corners[3 * k + 1], corners[3 * k + 2]]
+                if r.below(100) < turned { t = [t[0], t[2], t[1]] }
+                if apart {
+                    for m in 0..3u64 {
+                        let near = s.vertices[t[m]].mul_add(0.001, r.vec3_in(-1.0, 1.0))
+                        t[m] = s.vertices.len()
+                        s.vertices.push(near)
+                    }
+                }
+                add_triangle(mut s, t[0], t[1], t[2])
+            }
+        }
+    }
+    if apart {
+        let weld = r.below(4) != 0
+        let tolerance = r.range(0.0005, 0.01)
+        if weld { s.options.weld_tolerance = tolerance }
+    }
+}
+
+priv fn make_fold(mut s: MeshSource, mut r: Random) {
+    let strips = 1 + r.below(6).to_u64()
+    let angle = if r.below(6) == 0 { 0.0 } else { r.range(-3.0, 3.0) }
+    let width = r.range(0.05, 2.0)
+    let length = r.range(0.2, 3.0)
+    let cs = bbox3d.cos_sin(angle)
+    for i in 0..=strips {
+        let z = length * (i.to_f32() / strips.to_f32() - 0.5)
+        s.vertices.push(bbox3d.Vec3.new(-width, 0.0, z))
+        s.vertices.push(bbox3d.Vec3.new(0.0, 0.0, z))
+        s.vertices.push(bbox3d.Vec3.new(width * cs.cosine, width * cs.sine, z))
+    }
+    for i in 0..strips {
+        for j in 0..2u64 {
+            let a = 3 * i + j
+            add_triangle(mut s, a, a + 3, a + 1)
+            add_triangle(mut s, a + 1, a + 3, a + 4)
+        }
+    }
+}
+
+priv fn make_fan(mut s: MeshSource, mut r: Random) {
+    let count = 2 + r.below(20).to_u64()
+    let width = r.range(0.001, 0.1)
+    s.vertices.push(r.vec3_in(-0.2, 0.2))
+    for i in 0..=count {
+        let x = r.range(1.0, 3.0)
+        let y = r.range(-0.05, 0.05)
+        s.vertices.push(bbox3d.Vec3.new(x, y, -width * i.to_f32()))
+    }
+    for i in 1..=count { add_triangle(mut s, 0, i, i + 1) }
+}
+
+priv fn make_soup(mut s: MeshSource, mut r: Random) {
+    let vertices = 3 + r.below(20)
+    let triangles = 1 + r.below(40)
+    for _ in 0..vertices { s.vertices.push(r.vec3_in(-1.5, 1.5)) }
+    for _ in 0..triangles {
+        let a = r.below(vertices).to_u64()
+        let b = r.below(vertices).to_u64()
+        let c = r.below(vertices).to_u64()
+        add_triangle(mut s, a, b, c)
+    }
+    let weld = r.below(2) == 0
+    let tolerance = r.range(0.0, 0.4)
+    if weld { s.options.weld_tolerance = tolerance }
+}
+
+priv fn random_mesh(mut r: Random) -> Option<bbox3d.Mesh> {
+    let kind = r.below(12)
+    let identify = r.below(8) != 0
+    let center = if r.below(2) == 0 { bbox3d.Vec3.ZERO } else { r.vec3_in(-1.0, 1.0) }
+    let extent = r.vec3_in(0.05, 2.0)
+    match kind {
+        0 => {
+            let nx = 1 + r.below(9)
+            let nz = 1 + r.below(9)
+            let cell = r.range(0.1, 1.5)
+            return bbox3d.Mesh.from_grid(nx, nz, cell, r.below(4), identify)
+        }
+        1 => {
+            let nx = 1 + r.below(9)
+            let nz = 1 + r.below(9)
+            let cell = r.range(0.1, 1.0)
+            let amplitude = r.range(0.0, 1.0)
+            let rows = r.range(0.0, 0.6)
+            return bbox3d.Mesh.from_wave(nx, nz, cell, amplitude, rows, r.range(0.0, 0.6))
+        }
+        2 => {
+            let radial = 3 + r.below(8)
+            let tubular = 3 + r.below(8)
+            let radius = r.range(0.5, 2.0)
+            return bbox3d.Mesh.from_torus(radial, tubular, radius, r.range(0.05, 0.6))
+        }
+        3 => return bbox3d.Mesh.from_box(center, extent, identify)
+        4 => return bbox3d.Mesh.from_hollow_box(center, extent)
+        5 => return bbox3d.Mesh.from_platform(center, extent.x, extent.y, extent.z)
+        _ => ()
+    }
+
+    let s = MeshSource {}
+    if kind < 9 { make_ground(mut s, mut r) } else if kind == 9 { make_fold(mut s, mut r) } else if kind == 10 { make_fan(mut s, mut r) } else {
+        make_soup(mut s, mut r)
+    }
+    s.options.identify_edges = identify
+    s.options.use_median_split = r.below(2) == 0
+    s.options.is_clockwise = r.below(6) == 0
+    let materials = r.below(5)
+    if materials > 0 { for _ in 0..s.indices.len() / 3 { s.options.material_indices.push(r.below(materials).to_u8()) } }
+    bbox3d.Mesh.from_triangles(s.vertices, s.indices, s.options)
+}
+
+priv fn random_scale(mut r: Random) -> bbox3d.Vec3 {
+    let scale = bbox3d.Vec3.ONE
+    let how = r.below(8)
+    if how >= 3 && how < 5 { scale = bbox3d.Vec3.splat(r.range(0.2, 3.0)) } else if how >= 5 { scale = r.vec3_in(0.2, 3.0) }
+    if r.below(3) == 0 {
+        let mirrored = r.below(8)
+        if mirrored & 1 != 0 { scale.x = -scale.x }
+        if mirrored & 2 != 0 { scale.y = -scale.y }
+        if mirrored & 4 != 0 { scale.z = -scale.z }
+    }
+    scale.safe_scale()
+}
