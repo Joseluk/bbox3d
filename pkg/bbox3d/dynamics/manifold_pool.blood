@@ -67,6 +67,19 @@ pub fn ManifoldPool.alloc(mut pool: ManifoldPool, count: i32) -> i32 {
     start
 }
 
+/// A run of `count` manifolds that the caller will write, and where it starts.
+pub fn ManifoldPool.take(mut pool: ManifoldPool, count: i32) -> i32 {
+    if pool.free[(count - 1).to_u64()].try_pop() is .Some(start) { return start }
+    pool.alloc(count)
+}
+
+/// Makes `run` all that there is, from the start on.
+pub fn ManifoldPool.load(mut pool: ManifoldPool, run: [Manifold]) {
+    pool.all.clear()
+    for m in run { pool.all.push(m) }
+    for i in 0..8u64 { pool.free[i].clear() }
+}
+
 @inline
 pub fn ManifoldPool.release(mut pool: ManifoldPool, start: i32, count: i32) {
     if count > 0 { pool.free[(count - 1).to_u64()].push(start) }

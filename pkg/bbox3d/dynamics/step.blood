@@ -93,9 +93,8 @@ priv fn note_capacity(mut w: World) {
     }
 }
 
-/// Updates every awake contact, and then does what follows from those that began or stopped touching.
-priv fn collide<H: StepHooks>(mut w: World, mut hooks: H, will_solve: bool) {
-    // In the order of their places, which is how memory is read fastest. No contact depends on another here.
+/// Lists the contacts that are awake and says whether there are any. Then nothing of the last step is counted any more.
+priv fn list_awake_contacts(mut w: World) -> bool {
     let ids = w.contact_ids.capacity().to_u64()
     w.step.awake.reset(ids)
     for color in w.graph.colors {
@@ -104,12 +103,19 @@ priv fn collide<H: StepHooks>(mut w: World, mut hooks: H, will_solve: bool) {
     }
     for id in w.sets[AWAKE_SET.to_u64()].contacts { w.step.awake.set(id) }
     // The counters keep what they last counted.
-    if w.step.awake.count() == 0 { return }
+    if w.step.awake.count() == 0 { return false }
 
     w.step.changed.reset(ids)
     w.step.recycled_contacts = 0
     w.step.sat_calls = 0
     w.step.sat_cache_hits = 0
+    true
+}
+
+/// Updates every awake contact, and then does what follows from those that began or stopped touching.
+priv fn collide<H: StepHooks>(mut w: World, mut hooks: H, will_solve: bool) {
+    // In the order of their places, which is how memory is read fastest. No contact depends on another here.
+    if !list_awake_contacts(mut w) { return }
     gather_poses(mut w)
     let ids: [i32; 8] = [NONE; 8]
     let count: u64 = 0

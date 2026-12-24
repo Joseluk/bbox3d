@@ -58,14 +58,19 @@ pub fn update_awake_contacts<H: StepHooks>(mut w: World, mut hooks: H, ids: [i32
 /// Does what `renew_contact` does for two hulls that did not touch and that the face of the last step still parts.
 @inline(always)
 priv fn keep_apart(mut w: World, id: i32, found: SortedOut, lane: u64) {
-    let at = id.to_u64()
-    let q: [f32; 8] = std.simd.f32x8.to_array(found.turns[lane])
-    w.contact_sims[at].flags = (w.contact_sims[at].flags & ~SIM_RECYCLE_HINT) | SIM_RELATIVE_TRANSFORM_VALID | SIM_BOXES_OVERLAP
-    w.contact_sims[at].cached_rotation_a = Quat.new(q[0], q[1], q[2], q[3])
-    w.contact_sims[at].cached_rotation_b = Quat.new(q[4], q[5], q[6], q[7])
-    w.contact_sims[at].cached_position = found.position.lane(lane)
+    w.contact_sims[id.to_u64()] = still_apart(w.contact_sims[id.to_u64()], found, lane)
     w.step.sat_calls += 1
     w.step.sat_cache_hits += 1
+}
+
+/// The contact in a lane, whose hulls are still apart.
+@inline(always)
+pub fn still_apart(sim: ContactSim, found: SortedOut, lane: u64) -> ContactSim {
+    let q: [f32; 8] = std.simd.f32x8.to_array(found.turns[lane])
+    ContactSim {
+        flags: (sim.flags & ~SIM_RECYCLE_HINT) | SIM_RELATIVE_TRANSFORM_VALID | SIM_BOXES_OVERLAP,
+        cached_rotation_a: Quat.new(q[0], q[1], q[2], q[3]), cached_rotation_b: Quat.new(q[4], q[5], q[6], q[7]), cached_position: found.position.lane(lane), ..sim
+    }
 }
 
 /// Keeps a contact as it was.

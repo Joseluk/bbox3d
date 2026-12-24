@@ -1,0 +1,359 @@
+/// The narrow phase with several threads. All read the same world while none changes it, and each keeps what it finds. Then what is new is written to
+/// the world, one list after another, and each thread writes to a part of it.
+///
+/// Where a contact keeps its points is given out by one thread in between, in the order of the contacts. So a world is the same as with one
+/// thread also in what no user sees.
+namespace bbox3d
+
+/// What was found for a contact that could not be used again.
+@derive(Copy)
+priv struct Renewal {
+    sim: ContactSim
+    surface: ContactSurface
+    gap: ContactGap
+    sat_cache: SatCache
+    simplex_cache: SimplexCache
+    /// Which of `NarrowFindings.manifolds` are its own. How many is in `surface`.
+    first_manifold: u32
+    /// The run that it had in the pool, and how long the one is that it takes, if it takes one.
+    old_start: i32
+    old_count: i32
+    taken: i32
+    /// Whether the old run and the new one are given back.
+    gives_old: bool
+    gives_new: bool
+    /// Which of `NarrowFindings.patches` is its own, or `NONE`.
+    patch: i32
+}
+
+/// The triangles near a contact with a surface, after it was updated.
+@derive(Copy)
+priv struct FoundPatch {
+    bounds: AABB
+    /// Its run in the pool, or `NONE` until it gets one.
+    start: i32
+    /// Its run in `NarrowFindings.caches`.
+    first: u64
+    count: u64
+}
+
+/// What one thread found. The lists of ids go up.
+pub struct NarrowFindings {
+    /// One, or none before its first step.
+    scratch: Vec<NarrowScratch> = []
+    /// Contacts of which only the flags change.
+    marked: Vec<i32> = []
+    flags: Vec<u32> = []
+    /// Contacts of hulls that are known to be still apart.
+    apart: Vec<i32> = []
+    apart_sims: Vec<ContactSim> = []
+    renewed: Vec<i32> = []
+    renewals: Vec<Renewal> = []
+    /// The points of the renewed contacts, and their places in the pool.
+    manifolds: Vec<Manifold> = []
+    places: Vec<i32> = []
+    patches: Vec<FoundPatch> = []
+    caches: TriangleCaches = TriangleCaches {}
+    /// Contacts whose state changed.
+    changed: Vec<i32> = []
+    recycled: i32 = 0
+    /// The pools for the contact that is being updated.
+    own_manifolds: Vec<ManifoldPool> = []
+    own_patches: PatchPool = PatchPool {}
+}
+
+priv fn NarrowFindings.clear(mut f: NarrowFindings) {
+    if f.scratch.is_empty() {
+        f.scratch.push(NarrowScratch.new())
+        f.own_manifolds.push(ManifoldPool.new())
+    }
+    f.marked.clear()
+    f.flags.clear()
+    f.apart.clear()
+    f.apart_sims.clear()
+    f.renewed.clear()
+    f.renewals.clear()
+    f.manifolds.clear()
+    f.places.clear()
+    f.patches.clear()
+    f.caches.triangles.clear()
+    f.caches.sat.clear()
+    f.caches.simplex.clear()
+    f.changed.clear()
+    f.recycled = 0
+}
+
+/// A thread and what is only its own.
+priv struct NarrowWorker<H> { hooks: H, found: NarrowFindings }
+
+/// Does what `collide` does.
+priv fn collide_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>) needs { std.tasks.Tasks } {
+    if !list_awake_contacts(mut w) { return }
+    gather_poses(mut w)
+    let workers: Vec<NarrowWorker<H>> = Vec.with_capacity(hooks.len())
+    let spare = std.mem.take(mut w.step.findings)
+    for hook in move std.mem.take(mut hooks) {
+        let found = spare.try_pop() ?? NarrowFindings {}
+        found.clear()
+        workers.push(NarrowWorker { hooks: move hook, found: move found })
+    }
+    let ticket = std.sync.Atomic.new<u64>(0)
+    let words = std.num.max(w.step.awake.word_len() / (32 * workers.len()), 1)
+    std.tasks.par_for_chunks_mut(mut workers[..], 1, { (_k: u64, mut own: [NarrowWorker<H>]) -> () => collide_share(w, mut own[0].hooks, mut own[0].found, ticket, words) })
+    let findings: Vec<NarrowFindings> = Vec.with_capacity(hooks.len())
+    for worker in move workers {
+        let NarrowWorker { hooks: hook, found } = move worker
+        hooks.push(move hook)
+        findings.push(move found)
+    }
+    let threads = hooks.len()
+    give_places(mut w, mut findings)
+    write_findings(mut w, findings, threads)
+    // Those of threads that this step did not have.
+    for found in move spare { findings.push(move found) }
+    w.step.findings = move findings
+    finish_collide(mut w)
+}
+
+/// Takes some words of the set of awake contacts at a time and updates the contacts in them, until none are left.
+priv fn collide_share<H: StepHooks>(w: World, mut hooks: H, mut found: NarrowFindings, ticket: std.sync.Atomic<u64>, words: u64) {
+    let count = w.step.awake.word_len()
+    loop {
+        let start = ticket.fetch_add(1, .Relaxed) * words
+        if start >= count { return }
+        let ids: [i32; 8] = [NONE; 8]
+        let n: u64 = 0
+        for word in start..std.num.min(start + words, count) {
+            let bits = w.step.awake.word(word)
+            while bits != 0 {
+                ids[n] = (64 * word + bits.trailing_zeros()).to_i32()
+                bits = bits.clear_lowest()
+                n += 1
+                if n == 8 {
+                    look_at_contacts(w, mut hooks, mut found, ids, 8)
+                    n = 0
+                }
+            }
+        }
+        look_at_contacts(w, mut hooks, mut found, ids, n)
+    }
+}
+
+/// As `update_awake_contacts`.
+priv fn look_at_contacts<H: StepHooks>(w: World, mut hooks: H, mut found: NarrowFindings, ids: [i32; 8], count: u64) {
+    let sorted = sort_out(w, ids, count)
+    let bits = sorted.again
+    while bits != 0 {
+        let id = ids[bits.trailing_zeros().to_u64()]
+        bits = bits & (bits - 1)
+        let flags = w.contact_sims[id.to_u64()].flags | SIM_BOXES_OVERLAP | SIM_RECYCLE_HINT
+        found.marked.push(id)
+        found.flags.push(if flags & SIM_TOUCHING != 0 { flags | SIM_RECYCLED } else { flags })
+        found.recycled += 1
+    }
+    bits = sorted.apart
+    while bits != 0 {
+        let lane = bits.trailing_zeros().to_u64()
+        bits = bits & (bits - 1)
+        found.apart.push(ids[lane])
+        found.apart_sims.push(still_apart(w.contact_sims[ids[lane].to_u64()], sorted, lane))
+        found.scratch[0].sat_calls += 1
+        found.scratch[0].sat_cache_hits += 1
+    }
+    bits = ~(sorted.again | sorted.apart) & ((1u32 << count.to_u32()) - 1)
+    while bits != 0 {
+        look_again(w, mut hooks, mut found, ids[bits.trailing_zeros().to_u64()])
+        bits = bits & (bits - 1)
+    }
+}
+
+/// As `renew_contact`, with a copy of the contact and of what it has in the pools.
+priv fn look_again<H: StepHooks>(w: World, mut hooks: H, mut found: NarrowFindings, id: i32) {
+    let at = id.to_u64()
+    let sim = w.contact_sims[at]
+    if boxes_parted(w, sim) {
+        // It has no place in the lists that go up by itself, since the others are looked at in groups. Writing looks for each id.
+        found.marked.push(id)
+        found.flags.push(part_flags(sim.flags))
+        found.changed.push(id)
+        return
+    }
+    let surface = w.contact_surfaces[at]
+    let gap = w.contact_gaps[at]
+    let contact = w.contacts[at]
+    let old_start = surface.manifold_start
+    let old_count = surface.manifold_count
+    found.own_manifolds[0].load(w.manifolds.run(old_start, old_count))
+    if old_count > 0 { surface.manifold_start = 0 }
+    let has_patch = sim.flags & SIM_MESH != 0
+    if has_patch { found.own_patches.load(w.patches, id) }
+
+    let views = ShapeViews { shapes: w.shapes[..], solids: w.solids, materials: w.shape_materials[..], world_id: w.world_id }
+    let pose_a = pose_of(w, sim.sim_code_a, at, 0)
+    let pose_b = pose_of(w, sim.sim_code_b, at, 1)
+    let changed = collide_again(views, mut hooks, mut contact, mut sim, mut surface, mut gap, mut found.own_manifolds[0], mut found.own_patches, 0,
+        mut found.scratch[0], pose_a, pose_b)
+    if changed { found.changed.push(id) }
+
+    let taken = count_of(found.own_manifolds[0].all) - old_count
+    let count = surface.manifold_count
+    // The old run is at the start, and is still in use if the contact is there.
+    let keeps_old = old_count > 0 && count > 0 && surface.manifold_start == 0
+    let first = found.manifolds.len()
+    for i in 0..count {
+        found.manifolds.push(found.own_manifolds[0].all[(surface.manifold_start + i).to_u64()])
+        found.places.push(if keeps_old { old_start + i } else { NONE })
+    }
+    surface.manifold_start = if keeps_old { old_start } else { NONE }
+    let patch = NONE
+    if has_patch {
+        patch = count_of(found.patches)
+        keep_patch(mut found, w.patches.patches[at])
+    }
+    found.renewed.push(id)
+    found.renewals.push(Renewal {
+        sim: sim, surface: surface, gap: gap, sat_cache: contact.sat_cache, simplex_cache: contact.simplex_cache, first_manifold: first.to_u32(),
+        old_start: old_start, old_count: old_count, taken: taken, gives_old: old_count > 0 && !keeps_old, gives_new: taken > 0 && count == 0, patch: patch,
+    })
+}
+
+/// Puts the patch of the contact that was updated with those that were found. `before` is what the world has.
+priv fn keep_patch(mut found: NarrowFindings, before: Patch) {
+    let own = found.own_patches.patches[0]
+    let first = found.caches.triangles.len()
+    for i in own.start.to_u64()..(own.start + own.count).to_u64() {
+        found.caches.triangles.push(found.own_patches.caches.triangles[i])
+        found.caches.sat.push(found.own_patches.caches.sat[i])
+        found.caches.simplex.push(found.own_patches.caches.simplex[i])
+    }
+    // A patch that was looked for again is in another run.
+    found.patches.push(FoundPatch { bounds: own.bounds, start: if found.own_patches.has_replaced { NONE } else { before.start }, first: first, count: own.count.to_u64() })
+}
+
+/// Takes and gives back runs of the pools as `renew_contact` would, one contact after another, and adds up what was counted.
+priv fn give_places(mut w: World, mut findings: Vec<NarrowFindings>) {
+    // For each thread, the next contact that it has.
+    let next: [u64; 32] = [0; 32]
+    loop {
+        let who: u64 = 0
+        let least = std.i32.MAX
+        for k in 0..findings.len() {
+            while next[k] < findings[k].renewals.len() && !needs_place(findings[k].renewals[next[k]], findings[k].patches) { next[k] += 1 }
+            if next[k] < findings[k].renewals.len() && findings[k].renewed[next[k]] < least {
+                least = findings[k].renewed[next[k]]
+                who = k
+            }
+        }
+        if least == std.i32.MAX { break }
+        give_place(mut w.manifolds, mut w.patches, mut findings[who], next[who], least)
+        next[who] += 1
+    }
+    for found in mut findings {
+        for id in found.changed { w.step.changed.set(id) }
+        for id in found.renewed { w.step.outdated.set_grow(id) }
+        w.step.recycled_contacts += found.recycled
+        w.step.sat_calls += found.scratch[0].sat_calls
+        w.step.sat_cache_hits += found.scratch[0].sat_cache_hits
+        found.scratch[0].sat_calls = 0
+        found.scratch[0].sat_cache_hits = 0
+    }
+}
+
+@inline
+priv fn needs_place(r: Renewal, patches: [FoundPatch]) -> bool {
+    r.taken > 0 || r.gives_old || (r.patch != NONE && patches[r.patch.to_u64()].start == NONE)
+}
+
+priv fn give_place(mut manifolds: ManifoldPool, mut patches: PatchPool, mut found: NarrowFindings, at: u64, id: i32) {
+    let r = found.renewals[at]
+    if r.patch != NONE && found.patches[r.patch.to_u64()].start == NONE {
+        let patch = found.patches[r.patch.to_u64()]
+        found.patches[r.patch.to_u64()].start = patches.exchange(id, patch.bounds, patch.count)
+    }
+    if r.taken > 0 {
+        let start = manifolds.take(r.taken)
+        if r.gives_new { manifolds.release(start, r.taken) } else {
+            found.renewals[at].surface.manifold_start = start
+            for i in 0..r.taken { found.places[r.first_manifold.to_u64() + i.to_u64()] = start + i }
+        }
+    }
+    if r.gives_old { manifolds.release(r.old_start, r.old_count) }
+}
+
+/// The least index from which on the ids are not below `id`.
+priv fn lower_bound(ids: [i32], id: i32) -> u64 {
+    let start: u64 = 0
+    let end = ids.len
+    while start < end {
+        let middle = (start + end) / 2
+        if ids[middle] < id { start = middle + 1 } else { end = middle }
+    }
+    start
+}
+
+/// Writes what was found to the world. Each thread has a part of one list at a time, and picks what belongs there.
+priv fn write_findings(mut w: World, findings: Vec<NarrowFindings>, threads: u64) needs { std.tasks.Tasks } {
+    let count = w.contact_sims.len()
+    // Whole words of the set of awake contacts, so that parts do not share lines of memory either.
+    let part = (part_len(count, threads, 1024) + 63) & ~63
+    std.tasks.par_for_chunks_mut(mut w.contact_sims[..], part, { (k: u64, mut own: [ContactSim]) -> () => for f in findings { write_sims(mut own, k * part, f) } })
+    std.tasks.par_for_chunks_mut(mut w.contacts[..], part, { (k: u64, mut own: [Contact]) -> () =>
+        for f in findings {
+            for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) {
+                let at = f.renewed[i].to_u64() - k * part
+                own[at].sat_cache = f.renewals[i].sat_cache
+                own[at].simplex_cache = f.renewals[i].simplex_cache
+            }
+        }
+    })
+    std.tasks.par_for_chunks_mut(mut w.contact_surfaces[..], part, { (k: u64, mut own: [ContactSurface]) -> () =>
+        for f in findings {
+            for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) { own[f.renewed[i].to_u64() - k * part] = f.renewals[i].surface }
+        }
+    })
+    std.tasks.par_for_chunks_mut(mut w.contact_gaps[..], part, { (k: u64, mut own: [ContactGap]) -> () =>
+        for f in findings {
+            for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) { own[f.renewed[i].to_u64() - k * part] = f.renewals[i].gap }
+        }
+    })
+    let run = part_len(w.manifolds.all.len(), threads, 256)
+    std.tasks.par_for_chunks_mut(mut w.manifolds.all[..], run, { (k: u64, mut own: [Manifold]) -> () =>
+        for f in findings {
+            for i in 0..f.places.len() {
+                let at = f.places[i].to_u64().wrapping_sub(k * run)
+                if at < own.len { own[at] = f.manifolds[i] }
+            }
+        }
+    })
+    let any_patches = false
+    for f in findings { any_patches = any_patches || !f.patches.is_empty() }
+    if any_patches { write_patches(mut w.patches.caches, findings, threads) }
+}
+
+priv fn write_sims(mut own: [ContactSim], first: u64, f: NarrowFindings) {
+    let end = first + own.len
+    // These are not all in order. See `look_again`.
+    for i in 0..f.marked.len() {
+        let at = f.marked[i].to_u64().wrapping_sub(first)
+        if at < own.len { own[at].flags = f.flags[i] }
+    }
+    for i in lower_bound(f.apart, first.to_i32())..lower_bound(f.apart, end.to_i32()) { own[f.apart[i].to_u64() - first] = f.apart_sims[i] }
+    for i in lower_bound(f.renewed, first.to_i32())..lower_bound(f.renewed, end.to_i32()) { own[f.renewed[i].to_u64() - first] = f.renewals[i].sim }
+}
+
+/// Runs do not end where the parts do, so each thread writes only what of a run is in its part.
+priv fn write_patches(mut pool: TriangleCaches, findings: Vec<NarrowFindings>, threads: u64) needs { std.tasks.Tasks } {
+    let part = part_len(pool.sat.len(), threads, 1024)
+    std.tasks.par_for_chunks_mut(mut pool.triangles[..], part, { (k: u64, mut own: [i32]) -> () => for f in findings { write_runs(mut own, k * part, f.patches, f.caches.triangles) } })
+    std.tasks.par_for_chunks_mut(mut pool.sat[..], part, { (k: u64, mut own: [SatCache]) -> () => for f in findings { write_runs(mut own, k * part, f.patches, f.caches.sat) } })
+    std.tasks.par_for_chunks_mut(mut pool.simplex[..], part, { (k: u64, mut own: [SimplexCache]) -> () => for f in findings { write_runs(mut own, k * part, f.patches, f.caches.simplex) } })
+}
+
+priv fn write_runs<T: std.Copy>(mut own: [T], first: u64, patches: [FoundPatch], from: [T]) {
+    for p in patches {
+        for i in 0..p.count {
+            let at = (p.start.to_u64() + i).wrapping_sub(first)
+            if at < own.len { own[at] = from[p.first + i].clone() }
+        }
+    }
+}

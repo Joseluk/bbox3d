@@ -121,6 +121,8 @@ pub struct StepBuffers {
     pub masses: Vec<MassData>
     /// What the narrow phase needs of one thread. A list of one, since it is large, and here a world stays small to move.
     pub narrow: Vec<NarrowScratch>
+    /// The same for each of several threads, and what they find.
+    pub findings: Vec<NarrowFindings>
     pub shapes: Vec<i32>
     /// The points of a shape that may be in a sensor, in the frame of the sensor.
     pub visitor_points: Vec<Vec3>
@@ -145,7 +147,7 @@ pub fn StepBuffers.new() -> StepBuffers {
         awake_islands: BitSet.new(256),
         wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], runs: RunBuffers {}, run_ranges: [], outdated: BitSet.new(1024), joints: JointBuffers.new(), blocks: SolverBlocks {}, overflow: [],
         overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
-        masses: [], narrow: [NarrowScratch.new()], shapes: [], visitor_points: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
+        masses: [], narrow: [NarrowScratch.new()], findings: [], shapes: [], visitor_points: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0, toi: ToiIterations {},
     }
 }

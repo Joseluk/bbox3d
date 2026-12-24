@@ -12,7 +12,7 @@ pub fn World.step_threads(mut w: World, threads: u64, dt: f32, sub_steps: i32) n
 
 /// Does what `World.step_with` does, with as many threads as there are `hooks`, one for each thread. Which of them is asked about which shapes is
 /// left open, so all have to answer the same. Only the first one hears of the parts of the step.
-pub fn World.step_threads_with<H: StepHooks + std.Portable>(mut w: World, mut hooks: Vec<H>, dt: f32, sub_steps: i32) needs { std.tasks.Tasks } fails { WorldError } {
+pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>, dt: f32, sub_steps: i32) needs { std.tasks.Tasks } fails { WorldError } {
     if hooks.is_empty() || hooks.len() > MAX_WORKERS.to_u64() { fail .InvalidInput }
     let threads = std.num.min(hooks.len(), std.tasks.Tasks.width())
     if threads < 2 {
@@ -25,7 +25,7 @@ pub fn World.step_threads_with<H: StepHooks + std.Portable>(mut w: World, mut ho
 
     let will_solve = dt > 0.0 && !w.sets[AWAKE_SET.to_u64()].sims.is_empty()
     hooks[0].phase(.Collide)
-    collide(mut w, mut hooks[0], will_solve)
+    if will_solve { collide_with_threads(mut w, mut hooks) } else { collide(mut w, mut hooks[0], false) }
 
     if dt > 0.0 {
         w.step_index += 1

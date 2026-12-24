@@ -22,6 +22,38 @@ pub struct PatchPool {
     /// How much of the lists is in runs, free or not. They can be longer.
     priv used: u64 = 0,
     priv free: Vec<Vec<i32>> = [],
+    /// Whether any patch got other triangles since `load`.
+    pub has_replaced: bool = false,
+}
+
+/// Makes the patch of a contact of another pool all that there is, as that of contact 0.
+pub fn PatchPool.load(mut pool: PatchPool, from: PatchPool, contact: i32) {
+    let patch = from.patches[contact.to_u64()]
+    // A run is given back to the list of its size, so there has to be one.
+    while count_of(pool.free) <= patch.size { pool.free.push(Vec.with_capacity<i32>(4)) }
+    for runs in mut pool.free { runs.clear() }
+    pool.has_replaced = false
+    pool.used = if patch.size == NONE { 0 } else { patch_room(patch.size) }
+    grow_to(mut pool.patches, 1, Patch {})
+    grow_to(mut pool.caches.triangles, pool.used, 0)
+    grow_to(mut pool.caches.sat, pool.used, SatCache {})
+    grow_to(mut pool.caches.simplex, pool.used, SimplexCache {})
+    pool.patches[0] = Patch { start: 0, ..patch }
+    for i in 0..patch.count.to_u64() {
+        let at = patch.start.to_u64() + i
+        pool.caches.triangles[i] = from.caches.triangles[at]
+        pool.caches.sat[i] = from.caches.sat[at]
+        pool.caches.simplex[i] = from.caches.simplex[at]
+    }
+}
+
+/// Gives a contact another run, for `count` triangles in a box, which the caller will write. Says where it starts.
+pub fn PatchPool.exchange(mut pool: PatchPool, contact: i32, bounds: AABB, count: u64) -> i32 {
+    let old = pool.patches[contact.to_u64()]
+    let (start, size) = alloc_run(mut pool, count.to_i32())
+    if old.size != NONE { pool.free[old.size.to_u64()].push(old.start) }
+    pool.patches[contact.to_u64()] = Patch { bounds: bounds, start: start, count: count.to_i32(), size: size }
+    start
 }
 
 /// Gives a new contact a patch, still empty.
@@ -63,6 +95,7 @@ priv fn alloc_run(mut pool: PatchPool, count: i32) -> (i32, i32) {
 /// greatest.
 pub fn PatchPool.replace(mut pool: PatchPool, contact: i32, found: [i32]) {
     let old = pool.patches[contact.to_u64()]
+    pool.has_replaced = true
     // Into another run, since the old one is read meanwhile.
     let (start, size) = alloc_run(mut pool, found.len.to_i32())
     let from = old.start.to_u64()
