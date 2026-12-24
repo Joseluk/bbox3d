@@ -63,19 +63,29 @@ priv fn note_capacity(mut w: World) {
 
 /// Updates every awake contact, and then does what follows from those that began or stopped touching.
 priv fn collide<H: StepHooks>(mut w: World, mut hooks: H, will_solve: bool) {
-    w.step.contacts.clear()
+    // In the order of their places, which is how memory is read fastest. No contact depends on another here.
+    let ids = w.contact_ids.capacity().to_u64()
+    w.step.awake.reset(ids)
     for color in w.graph.colors {
-        for id in color.convex { w.step.contacts.push(id) }
-        for id in color.others { w.step.contacts.push(id) }
+        for id in color.convex { w.step.awake.set(id) }
+        for id in color.others { w.step.awake.set(id) }
     }
-    for id in w.sets[AWAKE_SET.to_u64()].contacts { w.step.contacts.push(id) }
-    if w.step.contacts.is_empty() { return }
+    for id in w.sets[AWAKE_SET.to_u64()].contacts { w.step.awake.set(id) }
+    // The counters keep what they last counted.
+    if w.step.awake.count() == 0 { return }
 
-    w.step.changed.reset(w.contact_ids.capacity().to_u64())
+    w.step.changed.reset(ids)
     w.step.recycled_contacts = 0
     w.step.sat_calls = 0
     w.step.sat_cache_hits = 0
-    for i in 0..w.step.contacts.len() { update_awake_contact(mut w, mut hooks, w.step.contacts[i], will_solve) }
+    for word in 0..w.step.awake.word_len() {
+        let bits = w.step.awake.word(word)
+        while bits != 0 {
+            let id = (64 * word + bits.trailing_zeros()).to_i32()
+            bits = bits.clear_lowest()
+            update_awake_contact(mut w, mut hooks, id, will_solve)
+        }
+    }
 
     for word in 0..w.step.changed.word_len() {
         let bits = w.step.changed.word(word)

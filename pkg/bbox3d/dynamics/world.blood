@@ -60,7 +60,7 @@ pub struct World {
 /// The lists that a step fills and nobody keeps. They grow to what a step needs and stay.
 pub struct StepBuffers {
     /// Ids of all contacts that are awake.
-    pub contacts: Vec<i32>
+    pub awake: BitSet
     /// The contacts whose state changed, by id.
     pub changed: BitSet
     /// The contacts that met fast, by id, and whether there are any.
@@ -98,7 +98,7 @@ pub struct ColorRange { pub color: i32 = NONE, pub start: u64 = 0, pub end: u64 
 
 pub fn StepBuffers.new() -> StepBuffers {
     StepBuffers {
-        contacts: [], changed: BitSet.new(1024), hits: BitSet.new(1024), any_hits: false, awake_islands: BitSet.new(256),
+        awake: BitSet.new(1024), changed: BitSet.new(1024), hits: BitSet.new(1024), any_hits: false, awake_islands: BitSet.new(256),
         wide: [], colors: [], overflow: [], overflow_manifolds: [], bullets: [], velocities: [], pairs: PairBuffers {},
         masses: [], collide: [CollideScratch.new()], shapes: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0,
