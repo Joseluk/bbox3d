@@ -85,7 +85,9 @@ priv fn remember_gap(mut w: World, contact: u64) -> u32 {
 
 /// Gives a contact the points of `StepBuffers.local`, keeping the impulses of those that were there. `center_a` and `center_b` go from
 /// the origins of the bodies to their centers of mass. Says whether the shapes touch.
-priv fn update_convex_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, xf_a: WorldTransform, xf_b: WorldTransform, center_a: Vec3, center_b: Vec3) -> bool {
+priv fn update_convex_contact<H: StepHooks>(
+    mut w: World, mut hooks: H, id: i32, xf_a: WorldTransform, xf_b: WorldTransform, center_a: Vec3, center_b: Vec3,
+) -> bool {
     let at = id.to_u64()
     // One that did not touch has no points to give back.
     let had_points = w.contact_sims[at].flags & SIM_TOUCHING != 0

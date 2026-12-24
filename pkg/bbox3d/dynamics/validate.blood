@@ -149,6 +149,7 @@ priv fn check_contacts(mut fault: str, w: World) {
         if c.set_index == AWAKE_SET { expect(mut fault, touching == (c.color_index != NONE), "a contact is in the wrong place for what it is") }
         if c.set_index >= FIRST_SLEEPING_SET { expect(mut fault, touching, "a contact that does not touch sleeps with an island") }
         if c.set_index < AWAKE_SET { expect(mut fault, c.set_index == DISABLED_SET && !touching, "a contact that touches waits in the disabled set") }
+        expect(mut fault, !touching || contact_sim.flags & (SIM_GAP_A | SIM_GAP_B) == 0, "a contact that touches has a gap")
         if contact_sim.flags & SIM_BOXES_OVERLAP != 0 && !w.step.grown.get(contact_sim.shape_a) && !w.step.grown.get(contact_sim.shape_b) {
             let overlap = w.fat_aabbs[contact_sim.shape_a.to_u64()].overlaps(w.fat_aabbs[contact_sim.shape_b.to_u64()])
             expect(mut fault, overlap || c.set_index != AWAKE_SET, "the boxes of a contact parted and it does not know")
