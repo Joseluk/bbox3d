@@ -1,11 +1,12 @@
 #!/bin/sh
-# sh tools/oracle/build.sh BOX3D OUT [avx2|sse2|scalar|scenes]
+# sh tools/oracle/build.sh BOX3D OUT [avx2|sse2|scalar|fast|scenes]
 #
 # Builds Box3D from its checkout, and the oracle with it, as OUT/oracle-WHICH. Needs only a shell and Clang ($CC if set).
 # All are what Box3D's own CMake makes in Release, but for the processor that they are for.
+# `fast` is avx2 with full LTO, which its CMake leaves out, for tools/bench.sh. It needs LLD too.
 # With `scenes` it is OUT/scenes and OUT/scenes-large instead, which write scenes in both sizes, and where Box3D has its asserts.
 set -eu
-[ $# = 2 ] || [ $# = 3 ] || { echo "usage: sh tools/oracle/build.sh BOX3D OUT [avx2|sse2|scalar|scenes]" >&2; exit 2; }
+[ $# = 2 ] || [ $# = 3 ] || { echo "usage: sh tools/oracle/build.sh BOX3D OUT [avx2|sse2|scalar|fast|scenes]" >&2; exit 2; }
 which=${3:-avx2}
 here=$(cd "$(dirname "$0")" && pwd -P)
 box3d=$(cd "$1" && pwd -P)
@@ -23,10 +24,11 @@ case $(uname -s) in
 esac
 case $which in
     avx2) flags=-march=x86-64-v3 ;;
+    fast) flags="-march=x86-64-v3 -flto=full" libs="$libs -fuse-ld=lld" ;;
     sse2) flags=-DBOX3D_DISABLE_AVX2 ;;
     scalar) flags=-DBOX3D_DISABLE_SIMD ;;
     scenes) flags="-march=x86-64-v3 -DB3_ENABLE_ASSERT" ;;
-    *) echo "build.sh: avx2, sse2, scalar or scenes, not $which" >&2; exit 2 ;;
+    *) echo "build.sh: avx2, sse2, scalar, fast or scenes, not $which" >&2; exit 2 ;;
 esac
 wanted=$(sed -n 's/.*BOX3D_REVISION: str = "\(.*\)"/\1/p' "$here/../../pkg/bbox3d/lib.blood")
 revision=$(git -C "$box3d" rev-parse HEAD)

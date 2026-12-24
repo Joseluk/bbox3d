@@ -6,8 +6,8 @@
 # The scenes are those of Box3D's own benchmarks that bbox3d can play, in their full size, and a shower of single bodies in place
 # of the rain of ragdolls. Both sides play the same file with the same calls (tools/oracle/scene.h), on one thread, and have to end
 # with the same bits. The first step is left out, as Box3D's benchmark does. Both are built as fast as their compilers can make
-# them, for x86-64-v3. For ours that is thin LTO: with full LTO it is slower. They run by turns, RUNS times (5), and of each
-# scene the fastest counts.
+# them, for x86-64-v3: Box3D with full LTO, which its own build leaves out, and ours with thin LTO, which makes it faster than
+# full. They run by turns, RUNS times (5), and of each scene the fastest counts. Needs Clang, LLD, and blood on PATH.
 #
 # With a SCENE or more, only those are played, in the small size that tools/parity.sh uses, and nothing is written to `site`:
 # to see that it all works.
@@ -28,7 +28,7 @@ windows=
 case $(uname -s) in MINGW* | MSYS*) windows=1 out=$(cygpath -m "$out") box3d=$(cygpath -m "$box3d") exe=.exe ;; esac
 blood=$(command -v blood || command -v blood.exe)
 
-for which in scenes avx2; do sh tools/oracle/build.sh "$box3d" "$out" $which; done
+for which in scenes fast; do sh tools/oracle/build.sh "$box3d" "$out" $which; done
 "$blood" build bbox3d_bench.main --opt 3 --lto thin -o "$out/bbox3d-bench$exe" > "$out/build.txt" 2>&1 || { cat "$out/build.txt" >&2; exit 1; }
 
 rm -f "$out"/*.scene "$out"/theirs.*.tsv "$out"/ours.*.tsv
@@ -55,7 +55,7 @@ while [ $n -lt "$runs" ]; do
     # Who goes first changes, so that what the first one leaves behind does not always help the same side.
     if [ $((n % 2)) = 0 ]; then sides="theirs ours"; else sides="ours theirs"; fi
     for side in $sides; do
-        if [ $side = theirs ]; then "$out/oracle-avx2" bench "$@"; else "$out/bbox3d-bench" "$@"; fi > "$out/$side.$n.tsv"
+        if [ $side = theirs ]; then "$out/oracle-fast" bench "$@"; else "$out/bbox3d-bench" "$@"; fi > "$out/$side.$n.tsv"
     done
 done
 
