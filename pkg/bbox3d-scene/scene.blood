@@ -6,6 +6,7 @@ pub struct Scene {
     pub hulls: Vec<HullSource> = []
     pub bodies: Vec<bbox3d.BodyDef> = []
     pub shapes: Vec<bbox3d.ShapeDef> = []
+    pub joints: Vec<JointSource> = []
     pub commands: Vec<Command> = []
     pub steps: u64 = 0
     /// Of all transforms at the end, where Box3D wrote it.
@@ -21,7 +22,8 @@ pub enum HullSource {
     Points { most: u64, points: Vec<bbox3d.Vec3> },
 }
 
-/// Bodies, shapes and hulls are numbers from 0, in the order in which they are made. `def` is a place in `Scene.shapes`.
+/// Bodies, shapes, joints and hulls are numbers from 0, in the order in which they are made. `def` is a place in `Scene.shapes`, or in
+/// `Scene.joints`.
 @derive(Copy)
 pub enum Command {
     Body { def: u64 },
@@ -46,6 +48,9 @@ pub enum Command {
     Awake { body: u64, on: bool },
     Enable { body: u64, on: bool },
     Type { body: u64, to: bbox3d.BodyType },
+    Joint { def: u64 },
+    SetJoint { change: JointChange },
+    DestroyJoint { joint: u64, wake: bool },
     Ray { origin: bbox3d.Pos, translation: bbox3d.Vec3 },
     Overlap { lower: bbox3d.Vec3, upper: bbox3d.Vec3 },
     Cast { origin: bbox3d.Pos, translation: bbox3d.Vec3, radius: f32 },
@@ -294,6 +299,10 @@ priv fn line(mut s: Scene, name: str, text: str, mut w: Words) fails { BadScene 
             s.commands.push(.Hull { body, hull, def: s.shapes.len() })
             s.shapes.push(shape_def(text, mut w)?)
         }
+        "joint" => {
+            s.commands.push(.Joint { def: s.joints.len() })
+            s.joints.push(joint_source(text, mut w)?)
+        }
         _ => {
             let c = command(name, text, mut w)?
             if c is .Step { .. } { s.steps += 1 }
@@ -332,6 +341,12 @@ priv fn command(name: str, text: str, mut w: Words) -> Command fails { BadScene 
             let shape = whole(text, mut w)?
             let on = flag(text, mut w)?
             return .SensorEvents { shape, on }
+        }
+        "set-joint" => return .SetJoint { change: joint_change(text, mut w)? }
+        "destroy-joint" => {
+            let joint = whole(text, mut w)?
+            let wake = flag(text, mut w)?
+            return .DestroyJoint { joint, wake }
         }
         "destroy-shape" => {
             let shape = whole(text, mut w)?

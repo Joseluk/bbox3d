@@ -99,6 +99,7 @@ pub struct Counters {
     pub body_count: i32 = 0,
     pub shape_count: i32 = 0,
     pub contact_count: i32 = 0,
+    pub joint_count: i32 = 0,
     pub awake_contact_count: i32 = 0,
     /// Contacts that were used again as they were.
     pub recycled_contact_count: i32 = 0,
@@ -119,7 +120,7 @@ pub struct Counters {
 
 pub fn World.counters(w: World) -> Counters {
     let c = Counters {
-        toi: w.step.toi,
+        toi: w.step.toi, joint_count: w.joints.ids.count(),
         body_count: w.body_ids.count(), shape_count: w.shape_ids.count(), contact_count: w.contact_ids.count(), island_count: w.island_ids.count(),
         hull_count: w.hulls.len(), recycled_contact_count: w.step.recycled_contacts, sat_call_count: w.step.sat_calls, sat_cache_hit_count: w.step.sat_cache_hits,
         static_tree_height: w.broad_phase.trees[0].height(),
@@ -128,7 +129,7 @@ pub fn World.counters(w: World) -> Counters {
     let awake = count_of(w.sets[AWAKE_SET.to_u64()].contacts)
     for i in 0..w.graph.colors.len() {
         let n = count_of(w.graph.colors[i].convex) + count_of(w.graph.colors[i].others)
-        c.color_counts[i] = n
+        c.color_counts[i] = n + count_of(w.graph.colors[i].joints)
         awake += n
     }
     c.awake_contact_count = awake

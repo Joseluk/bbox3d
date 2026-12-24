@@ -1,7 +1,7 @@
 // A scene is a text of commands, one on each line, that both sides play. tools/oracle/scenes writes them, by running code that uses
 // Box3D and writing down its calls. So a scene is written once, in C, and those of Box3D itself are used as they are.
 //
-// Words are separated by one space. A float is the eight hexadecimal digits of its bits, and all else is decimal. Bodies, shapes
+// Words are separated by one space. A float is the eight hexadecimal digits of its bits, and all else is decimal. Bodies, shapes, joints
 // and hulls are numbered from 0 in the order in which they are made. KEYS are pairs of a name and its values, only for what is not
 // as in the default definition: scene_keys.c has their names.
 //
@@ -34,6 +34,9 @@
 //   awake BODY 0|1
 //   enable BODY 0|1
 //   type BODY 0|1|2                                static, kinematic, dynamic
+//   joint KIND BODY BODY KEYS                      makes a joint. scene_joints.c has the kinds, their keys and what can be set
+//   set-joint JOINT WHAT F...                      a flag is a float too
+//   destroy-joint JOINT WAKE
 //   ray X Y Z DX DY DZ                             the closest hit
 //   overlap X Y Z X Y Z                            the shapes in a box
 //   cast X Y Z DX DY DZ RADIUS                     casts a sphere, for the closest hit

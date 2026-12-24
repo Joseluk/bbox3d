@@ -10,3 +10,6 @@ void StopRecording( b3WorldId world );
 
 // Of the bodies there are, in the order in which they were made.
 uint32_t RecordedHash( void );
+
+// Changes something in a joint, by the name that it has in ../scene_joints.c.
+void SetJoint( b3JointId joint, const char* what, const float* f );

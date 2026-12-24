@@ -15,6 +15,7 @@ pub fn World.step_with<H: StepHooks>(mut w: World, mut hooks: H, dt: f32, sub_st
     w.begin_events.clear()
     w.hit_events.clear()
     w.sensor_begin_events.clear()
+    w.joints.events.clear()
     note_capacity(mut w)
 
     hooks.phase(.Pairs)
@@ -40,6 +41,8 @@ pub fn World.step_with<H: StepHooks>(mut w: World, mut hooks: H, dt: f32, sub_st
             solve_constraints(mut w, mut hooks, t)
             hooks.phase(.Transforms)
             finalize_bodies(mut w, mut hooks, t)
+            hooks.phase(.JointEvents)
+            report_joints(mut w)
             hooks.phase(.HitEvents)
             report_hits(mut w)
             hooks.phase(.Refit)

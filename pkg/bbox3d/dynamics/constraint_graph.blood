@@ -1,4 +1,4 @@
-/// Contacts that touch, sorted into colors so that no dynamic body is twice in one. Those of a color can be solved at once.
+/// Contacts that touch and joints, sorted into colors so that no dynamic body is twice in one. Those of a color can be solved at once.
 namespace bbox3d
 
 /// The color of the contacts that fit in no other. They are solved one after another.
@@ -15,6 +15,8 @@ pub struct GraphColor {
     pub convex: Vec<i32>
     /// Ids of the others: those of meshes, and all in the overflow.
     pub others: Vec<i32>
+    /// Ids of joints.
+    pub joints: Vec<i32>
 }
 
 pub struct ConstraintGraph { pub colors: Vec<GraphColor> }
@@ -24,7 +26,7 @@ pub fn ConstraintGraph.new(body_capacity: u64) -> ConstraintGraph {
     for i in 0..GRAPH_COLOR_COUNT.to_i32() {
         let bodies = BitSet.new(if i == OVERFLOW_COLOR { 0 } else { std.num.max(body_capacity, 8) })
         if i != OVERFLOW_COLOR { bodies.reset(std.num.max(body_capacity, 8)) }
-        colors.push(GraphColor { bodies: move bodies, convex: [], others: [] })
+        colors.push(GraphColor { bodies: move bodies, convex: [], others: [], joints: [] })
     }
     ConstraintGraph { colors: move colors }
 }

@@ -1,4 +1,4 @@
-/// Moves bodies, contacts and islands between sets: waking up, falling asleep, and changing what a body is.
+/// Moves bodies, contacts, joints and islands between sets: waking up, falling asleep, and changing what a body is.
 namespace bbox3d
 
 /// The set and the place of a body in one value, to index with.
@@ -23,6 +23,7 @@ pub fn destroy_solver_set(mut w: World, set_index: i32) {
     w.sets[at].sims.clear()
     w.sets[at].states.clear()
     w.sets[at].contacts.clear()
+    w.sets[at].joints.clear()
     w.sets[at].islands.clear()
     w.sets[at].set_index = NONE
     w.set_ids.release(set_index)
@@ -102,6 +103,7 @@ pub fn wake_solver_set(mut w: World, set_index: i32) {
         w.contacts[contact.to_u64()].set_index = AWAKE_SET
         forget_boxes(mut w, contact.to_u64())
     }
+    wake_joints(mut w, set_index)
 
     for i in 0..w.sets[set].islands.len() {
         let island = w.sets[set].islands[i]
@@ -181,6 +183,7 @@ pub fn try_sleep_island(mut w: World, island: i32) {
         w.contact_sims[c].sim_code_a = sleep_code(w.contact_sims[c].sim_code_a)
         w.contact_sims[c].sim_code_b = sleep_code(w.contact_sims[c].sim_code_b)
     }
+    sleep_joints(mut w, island, sleep_set)
 
     let index = w.islands[k].local_index
     w.sets[set].islands.push(island)

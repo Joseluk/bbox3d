@@ -4,12 +4,14 @@ namespace bbox3d
 /// What a call on a world can fail with.
 @derive(Copy, Eq)
 pub enum WorldError {
-    /// The body, shape or contact was destroyed, or belongs to another world.
+    /// The body, shape, contact or joint was destroyed, or belongs to another world.
     StaleId,
     /// A number is not finite, a quaternion is not normalized, or something is negative that cannot be.
     InvalidInput,
     /// There is no room for another shape.
     TooManyShapes,
+    /// The joint is not of the kind that this is for.
+    WrongJointType,
 }
 
 /// A rough idea of how much a world will hold, so that its lists need not grow. `World.max_capacity` tells it for one that has run.

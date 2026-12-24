@@ -1,5 +1,5 @@
-/// Solves the contacts of all awake bodies, in sub-steps. The order of what is done here is the order that gives the bits: for
-/// each stage first the overflow and then color by color. Joints have their place in each stage before the contacts of a color.
+/// Solves the joints and contacts of all awake bodies, in sub-steps. The order of what is done here is the order that gives the bits: for
+/// each stage first the overflow and then color by color, and in each of these first the joints and then the contacts.
 namespace bbox3d
 
 /// The times of a step.
@@ -59,7 +59,7 @@ priv fn lay_out_colors(mut w: World) {
     w.step.colors.clear()
     for i in 0..OVERFLOW_COLOR.to_u64() {
         let n = group_count(w, i)
-        if n > 0 { w.step.colors.push(ColorRange { color: i.to_i32(), start: w.step.places[i].start, end: w.step.places[i].start + n }) }
+        if n > 0 || !w.graph.colors[i].joints.is_empty() { w.step.colors.push(ColorRange { color: i.to_i32(), start: w.step.places[i].start, end: w.step.places[i].start + n }) }
     }
 }
 
@@ -96,9 +96,11 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
     let overflow = OVERFLOW_COLOR.to_u64()
     let k = contact_step(w, t)
     let warm: f32 = if w.enable_warm_starting { 1.0 } else { 0.0 }
+    let joint_step = JointStep { h: t.h, inv_h: t.inv_h, warm_starting: w.enable_warm_starting }
 
     hooks.phase(.Prepare)
     lay_out_colors(mut w)
+    prepare_joints(mut w, joint_step)
     prepare_bodies(mut w.step.solver_bodies, mut w.step.motions, mut w.step.gyroscopes, w.sets[awake].sims, w.gravity, t.h)
     let any_restitution = prepare_colors(mut w, warm)
     if prepare_overflow(mut w.step.overflow, mut w.step.overflow_manifolds, w.graph.colors[overflow].others, w.contact_surfaces, mut w.contact_sims, mut w.manifolds,
@@ -112,20 +114,31 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
         integrate_velocities(mut w.sets[awake].states, w.step.motions, w.step.gyroscopes, t.h)
 
         hooks.phase(.WarmStart)
+        warm_start_joints(w.step.joints, mut w.sets[awake].states, w.step.joints.overflow)
         warm_start_overflow(mut w.sets[awake].states, w.step.overflow, w.step.overflow_manifolds)
-        for c in w.step.colors { warm_start_wide(mut w.sets[awake].states, w.step.warm_starts[c.start..c.end]) }
+        for c in w.step.colors {
+            warm_start_joints(w.step.joints, mut w.sets[awake].states, c)
+            warm_start_wide(mut w.sets[awake].states, w.step.warm_starts[c.start..c.end])
+        }
 
         hooks.phase(.Solve)
+        solve_joints(mut w.step.joints, mut w.sets[awake].states, w.step.joints.overflow, joint_step, true)
         push_overflow(mut w.sets[awake].states, w.step.overflow, mut w.step.overflow_manifolds, k)
-        for c in w.step.colors { push_wide(mut w.sets[awake].states, mut w.step.wide[c.start..c.end], k) }
+        for c in w.step.colors {
+            solve_joints(mut w.step.joints, mut w.sets[awake].states, c, joint_step, true)
+            note_loud_joints(mut w.step.joints, w.joints.sims, c, t.inv_h)
+            push_wide(mut w.sets[awake].states, mut w.step.wide[c.start..c.end], k)
+        }
 
         hooks.phase(.IntegratePositions)
         integrate_positions(mut w.sets[awake].states, t.h, w.max_linear_speed, t.inv_dt)
 
         hooks.phase(.Relax)
+        solve_joints(mut w.step.joints, mut w.sets[awake].states, w.step.joints.overflow, joint_step, false)
         solve_overflow(mut w.sets[awake].states, w.step.overflow, mut w.step.overflow_manifolds, k)
         let last = sub_step == t.sub_steps - 1
         for c in w.step.colors {
+            solve_joints(mut w.step.joints, mut w.sets[awake].states, c, joint_step, false)
             solve_wide(mut w.sets[awake].states, mut w.step.wide[c.start..c.end], mut w.step.wide_rest[c.start..c.end],
                 mut w.step.warm_starts[c.start..c.end], k, last)
         }
@@ -140,6 +153,7 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
     }
 
     hooks.phase(.StoreImpulses)
+    store_joints(mut w.joints, w.step.joints)
     w.step.hits.reset(w.contact_ids.capacity().to_u64())
     let slow = store_overflow(w.step.overflow, w.step.overflow_manifolds, w.contact_surfaces, w.contact_sims, mut w.manifolds, w.hit_event_threshold, mut w.step.hits)
     w.step.any_hits = slow

@@ -10,6 +10,7 @@ pub fn World.find_fault(w: World) -> Option<str> {
     check_contacts(mut fault, w)
     check_islands(mut fault, w)
     check_sensors(mut fault, w)
+    check_joints(mut fault, w)
     if fault.len() == 0 { .None } else { Option.Some(fault) }
 }
 
@@ -45,7 +46,7 @@ priv fn check_sets(mut fault: str, w: World) {
     let used: i32 = 0
     for k in 0..w.sets.len() {
         let index = k.to_i32()
-        let size = w.sets[k].sims.len() + w.sets[k].contacts.len() + w.sets[k].islands.len() + w.sets[k].states.len()
+        let size = w.sets[k].sims.len() + w.sets[k].contacts.len() + w.sets[k].joints.len() + w.sets[k].islands.len() + w.sets[k].states.len()
         if w.sets[k].set_index == NONE {
             expect(mut fault, size == 0, "a free set is not empty")
             continue
@@ -117,12 +118,13 @@ priv fn check_body(mut fault: str, w: World, set: i32, i: u64) {
     }
     expect(mut fault, count == body.contact_count, "the count of contacts of a body is wrong")
     if set == DISABLED_SET { expect(mut fault, count == 0, "a disabled body has contacts") }
+    check_joints_of(mut fault, w, body)
 }
 
 priv fn check_graph(mut fault: str, w: World) {
     for k in 0..w.graph.colors.len() {
         let color = k.to_i32()
-        let bits: u64 = 0
+        let bits = count_joint_bits(mut fault, w, k)
         for id in w.graph.colors[k].convex { bits += check_colored(mut fault, w, color, id, false) }
         for id in w.graph.colors[k].others { bits += check_colored(mut fault, w, color, id, true) }
         for i in 0..w.graph.colors[k].convex.len() {

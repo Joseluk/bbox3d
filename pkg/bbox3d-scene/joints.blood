@@ -1,0 +1,182 @@
+/// The joints of a scene: how each kind is written, made and changed. As `tools/oracle/scene_joints.c`.
+namespace bbox3d_scene
+
+/// A joint of a scene. Its bodies are numbers, and its definition gets their ids when it is made.
+@derive(Copy)
+pub struct JointSource { pub a: u64, pub b: u64, pub def: JointDefs }
+
+@derive(Copy)
+pub enum JointDefs {
+    Filter { def: bbox3d.FilterJointDef },
+    Revolute { def: bbox3d.RevoluteJointDef },
+    Spherical { def: bbox3d.SphericalJointDef },
+}
+
+/// What is changed in a joint, and to what.
+@derive(Copy)
+pub struct JointChange { pub joint: u64, pub what: JointSetting, pub f: [f32; 8] }
+
+@derive(Copy, Eq)
+pub enum JointSetting {
+    FrameA, FrameB, Collide, Tuning, ForceThreshold, TorqueThreshold, Wake,
+    RevoluteHertz, RevoluteDamping, RevoluteTarget, RevoluteLimits, RevoluteMotor, RevoluteSpeed, RevoluteTorque,
+    SphericalHertz, SphericalDamping, SphericalCone, SphericalVelocity, SphericalTorque,
+}
+
+/// What a word stands for, and how many numbers go with it.
+priv fn joint_setting(name: str, line: u64) -> (JointSetting, u64) fails { BadScene } {
+    match name {
+        "frame-a" => (.FrameA, 7)
+        "frame-b" => (.FrameB, 7)
+        "collide" => (.Collide, 1)
+        "tuning" => (.Tuning, 2)
+        "force-threshold" => (.ForceThreshold, 1)
+        "torque-threshold" => (.TorqueThreshold, 1)
+        "wake" => (.Wake, 0)
+        "revolute-hertz" => (.RevoluteHertz, 1)
+        "revolute-damping" => (.RevoluteDamping, 1)
+        "revolute-target" => (.RevoluteTarget, 1)
+        "revolute-limits" => (.RevoluteLimits, 2)
+        "revolute-motor" => (.RevoluteMotor, 1)
+        "revolute-speed" => (.RevoluteSpeed, 1)
+        "revolute-torque" => (.RevoluteTorque, 1)
+        "spherical-hertz" => (.SphericalHertz, 1)
+        "spherical-damping" => (.SphericalDamping, 1)
+        "spherical-cone" => (.SphericalCone, 1)
+        "spherical-velocity" => (.SphericalVelocity, 3)
+        "spherical-torque" => (.SphericalTorque, 1)
+        _ => fail unknown(name, line)
+    }
+}
+
+priv fn joint_change(text: str, mut w: Words) -> JointChange fails { BadScene } {
+    let joint = whole(text, mut w)?
+    let (what, count) = joint_setting(word(text, mut w), w.line)?
+    let f: [f32; 8] = [0.0; 8]
+    for i in 0..count { f[i] = float(text, mut w)? }
+    JointChange { joint, what, f }
+}
+
+priv fn frame(text: str, mut w: Words) -> bbox3d.Transform fails { BadScene } {
+    let p = vec3(text, mut w)?
+    let q = quat(text, mut w)?
+    bbox3d.Transform { p, q }
+}
+
+/// Reads one of the keys that all kinds have. False if it is not one.
+priv fn joint_key(mut d: bbox3d.JointDef, key: str, text: str, mut w: Words) -> bool fails { BadScene } {
+    match key {
+        "frame-a" => d.local_frame_a = frame(text, mut w)?
+        "frame-b" => d.local_frame_b = frame(text, mut w)?
+        "force-threshold" => d.force_threshold = float(text, mut w)?
+        "torque-threshold" => d.torque_threshold = float(text, mut w)?
+        "constraint-hertz" => d.constraint_hertz = float(text, mut w)?
+        "constraint-damping" => d.constraint_damping_ratio = float(text, mut w)?
+        "collide" => d.collide_connected = flag(text, mut w)?
+        _ => return false
+    }
+    true
+}
+
+priv fn joint_source(text: str, mut w: Words) -> JointSource fails { BadScene } {
+    let kind = word(text, mut w)
+    let a = whole(text, mut w)?
+    let b = whole(text, mut w)?
+    let def: JointDefs = match kind {
+        "filter" => .Filter { def: filter_def(text, mut w)? }
+        "revolute" => .Revolute { def: revolute_def(text, mut w)? }
+        "spherical" => .Spherical { def: spherical_def(text, mut w)? }
+        _ => fail unknown(kind, w.line)
+    }
+    JointSource { a, b, def }
+}
+
+priv fn filter_def(text: str, mut w: Words) -> bbox3d.FilterJointDef fails { BadScene } {
+    let d = bbox3d.FilterJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+    }
+}
+
+priv fn revolute_def(text: str, mut w: Words) -> bbox3d.RevoluteJointDef fails { BadScene } {
+    let d = bbox3d.RevoluteJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "target" => d.target_angle = float(text, mut w)?
+            "spring" => d.enable_spring = flag(text, mut w)?
+            "hertz" => d.hertz = float(text, mut w)?
+            "damping" => d.damping_ratio = float(text, mut w)?
+            "max-spring-torque" => d.max_spring_torque = float(text, mut w)?
+            "limit" => d.enable_limit = flag(text, mut w)?
+            "lower" => d.lower_angle = float(text, mut w)?
+            "upper" => d.upper_angle = float(text, mut w)?
+            "motor" => d.enable_motor = flag(text, mut w)?
+            "max-motor-torque" => d.max_motor_torque = float(text, mut w)?
+            "motor-speed" => d.motor_speed = float(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn spherical_def(text: str, mut w: Words) -> bbox3d.SphericalJointDef fails { BadScene } {
+    let d = bbox3d.SphericalJointDef {}
+    loop {
+        let key = word(text, mut w)
+        if key.len() == 0 { return d }
+        match key {
+            "spring" => d.enable_spring = flag(text, mut w)?
+            "hertz" => d.hertz = float(text, mut w)?
+            "damping" => d.damping_ratio = float(text, mut w)?
+            "target" => d.target_rotation = quat(text, mut w)?
+            "cone-limit" => d.enable_cone_limit = flag(text, mut w)?
+            "cone" => d.cone_angle = float(text, mut w)?
+            "twist-limit" => d.enable_twist_limit = flag(text, mut w)?
+            "lower" => d.lower_twist_angle = float(text, mut w)?
+            "upper" => d.upper_twist_angle = float(text, mut w)?
+            "motor" => d.enable_motor = flag(text, mut w)?
+            "max-motor-torque" => d.max_motor_torque = float(text, mut w)?
+            "motor-velocity" => d.motor_velocity = vec3(text, mut w)?
+            _ => if !joint_key(mut d.base, key, text, mut w)? { fail unknown(key, w.line) }
+        }
+    }
+}
+
+priv fn make_joint(mut w: bbox3d.World, a: bbox3d.BodyId, b: bbox3d.BodyId, defs: JointDefs) -> bbox3d.JointId fails { bbox3d.WorldError } {
+    match defs {
+        .Filter { def } => w.create_filter_joint(bbox3d.FilterJointDef { base: tie(def.base, a, b), ..def })?
+        .Revolute { def } => w.create_revolute_joint(bbox3d.RevoluteJointDef { base: tie(def.base, a, b), ..def })?
+        .Spherical { def } => w.create_spherical_joint(bbox3d.SphericalJointDef { base: tie(def.base, a, b), ..def })?
+    }
+}
+
+priv fn tie(base: bbox3d.JointDef, a: bbox3d.BodyId, b: bbox3d.BodyId) -> bbox3d.JointDef { bbox3d.JointDef { body_a: a, body_b: b, ..base } }
+
+priv fn change_joint(mut w: bbox3d.World, id: bbox3d.JointId, what: JointSetting, f: [f32; 8]) fails { bbox3d.WorldError } {
+    let v = bbox3d.Vec3.new(f[0], f[1], f[2])
+    let frame = bbox3d.Transform { p: v, q: bbox3d.Quat.new(f[3], f[4], f[5], f[6]) }
+    match what {
+        .FrameA => w.set_joint_local_frame_a(id, frame)?
+        .FrameB => w.set_joint_local_frame_b(id, frame)?
+        .Collide => w.set_joint_collide_connected(id, f[0] != 0.0)?
+        .Tuning => w.set_joint_constraint_tuning(id, f[0], f[1])?
+        .ForceThreshold => w.set_joint_force_threshold(id, f[0])?
+        .TorqueThreshold => w.set_joint_torque_threshold(id, f[0])?
+        .Wake => w.wake_joint_bodies(id)?
+        .RevoluteHertz => w.set_revolute_spring_hertz(id, f[0])?
+        .RevoluteDamping => w.set_revolute_spring_damping_ratio(id, f[0])?
+        .RevoluteTarget => w.set_revolute_target_angle(id, f[0])?
+        .RevoluteLimits => w.set_revolute_limits(id, f[0], f[1])?
+        .RevoluteMotor => w.enable_revolute_motor(id, f[0] != 0.0)?
+        .RevoluteSpeed => w.set_revolute_motor_speed(id, f[0])?
+        .RevoluteTorque => w.set_max_revolute_motor_torque(id, f[0])?
+        .SphericalHertz => w.set_spherical_spring_hertz(id, f[0])?
+        .SphericalDamping => w.set_spherical_spring_damping_ratio(id, f[0])?
+        .SphericalCone => w.set_spherical_cone_limit(id, f[0])?
+        .SphericalVelocity => w.set_spherical_motor_velocity(id, v)?
+        .SphericalTorque => w.set_max_spherical_motor_torque(id, f[0])?
+    }
+}

@@ -23,11 +23,12 @@ pub fn World.set_body_type(mut w: World, id: BodyId, kind: BodyType) fails { Wor
 
     destroy_contacts_of(mut w, body, NONE, false)
     wake_body(mut w, body)
-    // Joints leave their islands here, and come back below.
+    set_joints_aside(mut w, body)
     w.bodies[at].body_type = kind
     w.bodies[at].flags = flags
     transfer_body(mut w, if kind == .Static { STATIC_SET } else { AWAKE_SET }, body)
     if was == .Static { create_island_for_body(mut w, AWAKE_SET, body) } else if kind == .Static { remove_body_from_island(mut w, body) }
+    bring_joints_back(mut w, body)
 
     let shape = w.bodies[at].head_shape
     while shape != NONE {
@@ -35,6 +36,7 @@ pub fn World.set_body_type(mut w: World, id: BodyId, kind: BodyType) fails { Wor
         create_proxy(mut w, shape, kind, true)
         shape = w.shapes[shape.to_u64()].next_shape
     }
+    relink_joints(mut w, body)
     sync_body_flags(mut w, body)
     update_body_mass(mut w, body)
 }
@@ -56,11 +58,12 @@ pub fn World.set_awake(mut w: World, id: BodyId, awake: bool) fails { WorldError
 
 pub fn World.is_body_enabled(w: World, id: BodyId) -> bool fails { WorldError } { w.bodies[w.body_index(id)?.to_u64()].set_index != DISABLED_SET }
 
-/// Takes a body out of the simulation without destroying it. What touched it wakes up.
+/// Takes a body out of the simulation without destroying it, and its joints with it. What touched it wakes up.
 pub fn World.disable_body(mut w: World, id: BodyId) fails { WorldError } {
     let body = w.body_index(id)?
     if w.bodies[body.to_u64()].set_index == DISABLED_SET { return }
     destroy_contacts_of(mut w, body, NONE, true)
+    disable_joints(mut w, body)
     let shape = w.bodies[body.to_u64()].head_shape
     while shape != NONE {
         destroy_proxy(mut w, shape)
@@ -70,7 +73,7 @@ pub fn World.disable_body(mut w: World, id: BodyId) fails { WorldError } {
     transfer_body(mut w, DISABLED_SET, body)
 }
 
-/// Puts a body back in the simulation.
+/// Puts a body back in the simulation, with the joints that hold no other disabled body.
 pub fn World.enable_body(mut w: World, id: BodyId) fails { WorldError } {
     let body = w.body_index(id)?
     if w.bodies[body.to_u64()].set_index != DISABLED_SET { return }
@@ -82,6 +85,7 @@ pub fn World.enable_body(mut w: World, id: BodyId) fails { WorldError } {
         shape = w.shapes[shape.to_u64()].next_shape
     }
     if kind != .Static { create_island_for_body(mut w, AWAKE_SET, body) }
+    enable_joints(mut w, body)
 }
 
 /// Changes one flag of a body, and says whether that was a change.

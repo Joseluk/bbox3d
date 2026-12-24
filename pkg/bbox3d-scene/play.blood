@@ -11,9 +11,10 @@ pub enum Found {
 
 pub struct Player {
     pub world: bbox3d.World
-    /// Of all the bodies and shapes so far, also of those that were destroyed.
+    /// Of all the bodies, shapes and joints so far, also of those that were destroyed.
     pub bodies: Vec<bbox3d.BodyId>
     pub shapes: Vec<bbox3d.ShapeId>
+    pub joints: Vec<bbox3d.JointId>
     /// By the queries since the step before.
     pub found: Vec<Found>
     priv hulls: Vec<bbox3d.Hull>
@@ -29,7 +30,7 @@ pub fn Player.new(s: Scene) -> Player fails { Refused } {
     for h in s.hulls { hulls.push(make_hull(h)?) }
     let world = try { bbox3d.World.new(s.world)? } catch { _ => fail Refused { command: 0 } }
     Player {
-        world, bodies: Vec.with_capacity(s.bodies.len()), shapes: Vec.with_capacity(s.shapes.len()), found: [], hulls, next: 0,
+        world, bodies: Vec.with_capacity(s.bodies.len()), shapes: Vec.with_capacity(s.shapes.len()), joints: Vec.with_capacity(s.joints.len()), found: [], hulls, next: 0,
     }
 }
 
@@ -84,6 +85,12 @@ priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldErr
         .Awake { body, on } => p.world.set_awake(p.bodies[body], on)?
         .Enable { body, on } => if on { p.world.enable_body(p.bodies[body])? } else { p.world.disable_body(p.bodies[body])? }
         .Type { body, to } => p.world.set_body_type(p.bodies[body], to)?
+        .Joint { def } => {
+            let source = s.joints[def]
+            p.joints.push(make_joint(mut p.world, p.bodies[source.a], p.bodies[source.b], source.def)?)
+        }
+        .SetJoint { change } => change_joint(mut p.world, p.joints[change.joint], change.what, change.f)?
+        .DestroyJoint { joint, wake } => p.world.destroy_joint(p.joints[joint], wake)?
         .Ray { origin, translation } => {
             if p.world.cast_ray_closest(origin, translation, bbox3d.QueryFilter {})? is .Some(hit) { p.found.push(.Ray { hit }) }
         }
@@ -117,7 +124,7 @@ pub fn Player.hash(p: Player) -> u32 {
     let hash = bbox3d.HASH_INIT
     for id in p.bodies {
         // Destroyed.
-        let t = try { p.world.body_transform(id)? } catch { bbox3d.WorldError.StaleId => continue, bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => return 0 }
+        let t = try { p.world.body_transform(id)? } catch { bbox3d.WorldError.StaleId => continue, bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => return 0 }
         let bytes = std.bytes.Bytes.with_capacity(28)
         for x in [t.p.x, t.p.y, t.p.z, t.q.v.x, t.q.v.y, t.q.v.z, t.q.s] { bytes.push_u32_le(x.to_bits()) }
         hash = bbox3d.hash_bytes(hash, bytes.view_of())

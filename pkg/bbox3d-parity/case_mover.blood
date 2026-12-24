@@ -165,7 +165,7 @@ priv fn body_query(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
 }
 
 priv fn case_body_query(mut w: Writer, mut r: Random) {
-    try { body_query(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => w.wrong("a call on the world was refused") }
+    try { body_query(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a call on the world was refused") }
 }
 
 priv fn mover(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
@@ -204,5 +204,5 @@ priv fn mover(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
 }
 
 priv fn case_mover(mut w: Writer, mut r: Random) {
-    try { mover(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => w.wrong("a call on the world was refused") }
+    try { mover(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a call on the world was refused") }
 }

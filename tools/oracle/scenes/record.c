@@ -2,6 +2,7 @@
 #include "record.h"
 
 #include "../scene.h"
+#include "../scene_joints.h"
 #include "../stream.h"
 
 #include <inttypes.h>
@@ -15,7 +16,7 @@ static int s_shapeCount;
 // By their own hash.
 static uint64_t* s_hulls;
 static int s_hullCount;
-static b3BodyId s_joined;
+static int s_jointCount;
 
 void StartRecording( const char* path, const char* name )
 {
@@ -26,6 +27,7 @@ void StartRecording( const char* path, const char* name )
 	}
 	s_bodyCount = 0;
 	s_shapeCount = 0;
+	s_jointCount = 0;
 	s_hullCount = 0;
 	fprintf( s_file, "# %s\n", name );
 }
@@ -438,20 +440,61 @@ void Record_SetType( b3BodyId body, b3BodyType type )
 	b3Body_SetType( body, type );
 }
 
-// The scene `sleep` wakes a pile by joining two of its bodies and destroying the joint. bbox3d has no joints yet, and so on both
-// sides a body is woken instead.
-b3JointId Record_CreateFilterJoint( b3WorldId world, const b3FilterJointDef* def )
+static int JointNumber( b3JointId id )
 {
-	(void)world;
-	s_joined = def->base.bodyIdA;
-	return b3_nullJointId;
+	return (int)(intptr_t)b3Joint_GetUserData( id ) - 1;
 }
+
+static b3JointId CreateJoint( b3WorldId world, b3JointType type, const JointDefs* def )
+{
+	const JointKind* kind = g_jointKinds + type;
+	JointDefs defaults;
+	kind->defaults( &defaults );
+	fprintf( s_file, "joint %s %d %d", kind->name, BodyNumber( def->base.bodyIdA ), BodyNumber( def->base.bodyIdB ) );
+	WriteKeys( s_file, g_jointKeys, def, &defaults );
+	WriteKeys( s_file, kind->keys, def, &defaults );
+	Line();
+	JointDefs own = *def;
+	own.base.userData = (void*)(intptr_t)( ++s_jointCount );
+	return kind->create( world, &own );
+}
+
+#define CREATE_JOINT( NAME, FIELD, TYPE )                                                                                            \
+	b3JointId Record_Create##NAME##Joint( b3WorldId world, const b3##NAME##JointDef* def )                                           \
+	{                                                                                                                                \
+		return CreateJoint( world, TYPE, &(JointDefs){ .FIELD = *def } );                                                            \
+	}
+CREATE_JOINT( Filter, filter, b3_filterJoint )
+CREATE_JOINT( Revolute, revolute, b3_revoluteJoint )
+CREATE_JOINT( Spherical, spherical, b3_sphericalJoint )
 
 void Record_DestroyJoint( b3JointId joint, bool wakeAttached )
 {
-	(void)joint;
-	if ( wakeAttached )
-	{
-		Record_SetAwake( s_joined, true );
-	}
+	fprintf( s_file, "destroy-joint %d %d\n", JointNumber( joint ), wakeAttached );
+	b3DestroyJoint( joint, wakeAttached );
 }
+
+void SetJoint( b3JointId joint, const char* what, const float* f )
+{
+	const JointSetting* setting = FindJointSetting( what );
+	if ( setting == NULL )
+	{
+		Fail( "no setting of a joint is called %s", what );
+	}
+	fprintf( s_file, "set-joint %d %s", JointNumber( joint ), what );
+	Floats( f, setting->count );
+	Line();
+	setting->set( joint, f );
+}
+
+#define SET_JOINT( FUNCTION, WHAT )                                                                                                  \
+	void Record_##FUNCTION( b3JointId joint, float f )                                                                               \
+	{                                                                                                                                \
+		SetJoint( joint, WHAT, &f );                                                                                                 \
+	}
+SET_JOINT( RevoluteJoint_SetSpringHertz, "revolute-hertz" )
+SET_JOINT( RevoluteJoint_SetSpringDampingRatio, "revolute-damping" )
+SET_JOINT( RevoluteJoint_SetMaxMotorTorque, "revolute-torque" )
+SET_JOINT( SphericalJoint_SetSpringHertz, "spherical-hertz" )
+SET_JOINT( SphericalJoint_SetSpringDampingRatio, "spherical-damping" )
+SET_JOINT( SphericalJoint_SetMaxMotorTorque, "spherical-torque" )

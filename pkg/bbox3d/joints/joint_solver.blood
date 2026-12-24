@@ -1,0 +1,155 @@
+/// Joints in the stages of the solver, always before the contacts of the same color.
+///
+/// The joints of a color hold no dynamic body twice, so they can be solved in any order, and are laid out by kind: each kind has a list of its own
+/// with all that its stages read, and a color is a few runs of these lists. In the overflow the order counts, and a run ends where the kind changes.
+/// So eight that follow each other in a run of a color can become one of eight lanes, and nothing outside of the file of a kind has to know.
+namespace bbox3d
+
+/// Joints of one kind that follow each other in the list of that kind.
+@derive(Copy)
+pub struct JointRun {
+    kind: JointType = .Filter,
+    start: u64 = 0, end: u64 = 0,
+    /// One of them has a threshold for events.
+    watched: bool = false,
+}
+
+/// The joints of a step.
+pub struct JointBuffers {
+    priv runs: Vec<JointRun>
+    /// The runs of the overflow. Those of a color are in its `ColorRange`.
+    pub overflow: ColorRange
+    /// The joints with an event, by id.
+    priv loud: BitSet
+    priv revolutes: Vec<RevoluteSolver>
+    priv sphericals: Vec<SphericalSolver>
+}
+
+pub fn JointBuffers.new() -> JointBuffers { JointBuffers { runs: [], overflow: ColorRange {}, loud: BitSet.new(256), revolutes: [], sphericals: [] } }
+
+/// Lays out the awake joints and gives each color of `w.step.colors` its runs.
+priv fn prepare_joints(mut w: World, step: JointStep) {
+    w.step.joints.runs.clear()
+    w.step.joints.overflow = ColorRange {}
+    w.step.joints.revolutes.clear()
+    w.step.joints.sphericals.clear()
+    if w.joints.ids.count() == 0 { return }
+    w.step.joints.loud.reset(w.joints.list.len())
+    for i in 0..w.step.colors.len() {
+        let first = w.step.joints.runs.len()
+        prepare_color_joints(mut w, w.step.colors[i].color.to_u64(), step, false)
+        w.step.colors[i].first_run = first
+        w.step.colors[i].last_run = w.step.joints.runs.len()
+    }
+    let first = w.step.joints.runs.len()
+    prepare_color_joints(mut w, OVERFLOW_COLOR.to_u64(), step, true)
+    w.step.joints.overflow = ColorRange { color: OVERFLOW_COLOR, first_run: first, last_run: w.step.joints.runs.len() }
+}
+
+/// With `in_order` a run ends where the kind changes, and otherwise there is one for each kind.
+priv fn prepare_color_joints(mut w: World, color: u64, step: JointStep, in_order: bool) {
+    let first = w.step.joints.runs.len()
+    for i in 0..w.graph.colors[color].joints.len() {
+        let id = w.graph.colors[color].joints[i]
+        let sim = w.joints.sims[id.to_u64()]
+        let place = prepare_joint(mut w, id, sim, step)
+        if place == std.u64.MAX { continue }
+        let run = if in_order { std.num.max(w.step.joints.runs.len(), first + 1) - 1 } else { first }
+        while run < w.step.joints.runs.len() && w.step.joints.runs[run].kind != sim.joint_type { run += 1 }
+        if run == w.step.joints.runs.len() { w.step.joints.runs.push(JointRun { kind: sim.joint_type, start: place }) }
+        w.step.joints.runs[run].end = place + 1
+        if sim.force_threshold < std.f32.MAX || sim.torque_threshold < std.f32.MAX { w.step.joints.runs[run].watched = true }
+    }
+}
+
+/// Puts a joint in the list of its kind and says where. Nowhere, for a kind that does nothing in a step.
+priv fn prepare_joint(mut w: World, id: i32, sim: JointSim, step: JointStep) -> u64 {
+    if sim.joint_type == .Filter { return std.u64.MAX }
+    let base = joint_base(w, id, sim, step)
+    let slot = sim.slot.to_u64()
+    match sim.joint_type {
+        .Revolute => {
+            w.step.joints.revolutes.push(RevoluteSolver.new(base, w.joints.revolutes.items[slot], step))
+            w.step.joints.revolutes.len() - 1
+        }
+        .Spherical => {
+            w.step.joints.sphericals.push(SphericalSolver.new(base, w.joints.sphericals.items[slot], step))
+            w.step.joints.sphericals.len() - 1
+        }
+        _ => std.u64.MAX
+    }
+}
+
+@inline
+priv fn joint_base(w: World, id: i32, sim: JointSim, step: JointStep) -> JointBase {
+    let body_a = w.bodies[sim.body_a.to_u64()]
+    let body_b = w.bodies[sim.body_b.to_u64()]
+    JointBase.new(id, sim, body_a, body_b, w.sets[body_a.set_index.to_u64()].sims[body_a.local_index.to_u64()],
+        w.sets[body_b.set_index.to_u64()].sims[body_b.local_index.to_u64()], step)
+}
+
+/// Gives the bodies what the joints of a color did in the sub-step before.
+priv fn warm_start_joints(b: JointBuffers, mut states: [BodyState], color: ColorRange) {
+    for run in b.runs[color.first_run..color.last_run] {
+        match run.kind {
+            .Revolute => for s in b.revolutes[run.start..run.end] { s.warm_start(mut states) }
+            .Spherical => for s in b.sphericals[run.start..run.end] { s.warm_start(mut states) }
+            _ => ()
+        }
+    }
+}
+
+/// Solves the joints of a color.
+priv fn solve_joints(mut b: JointBuffers, mut states: [BodyState], color: ColorRange, step: JointStep, use_bias: bool) {
+    for i in color.first_run..color.last_run {
+        let run = b.runs[i]
+        match run.kind {
+            .Revolute => for k in run.start..run.end { b.revolutes[k].solve(mut states, step, use_bias) }
+            .Spherical => for k in run.start..run.end { b.sphericals[k].solve(mut states, step, use_bias) }
+            _ => ()
+        }
+    }
+}
+
+/// Notes the joints of a color that pulled or turned harder than their thresholds. Those of the overflow have no events.
+priv fn note_loud_joints(mut b: JointBuffers, sims: [JointSim], color: ColorRange, inv_h: f32) {
+    for i in color.first_run..color.last_run {
+        let run = b.runs[i]
+        if !run.watched { continue }
+        match run.kind {
+            .Revolute => for s in b.revolutes[run.start..run.end] {
+                note_if_loud(mut b.loud, sims, s.base.joint, s.j.linear_impulse.length() * inv_h, s.j.angular_impulse().scale(inv_h))
+            }
+            .Spherical => for s in b.sphericals[run.start..run.end] {
+                note_if_loud(mut b.loud, sims, s.base.joint, s.j.linear_impulse.length() * inv_h, s.j.angular_impulse().scale(inv_h))
+            }
+            _ => ()
+        }
+    }
+}
+
+@inline
+priv fn note_if_loud(mut loud: BitSet, sims: [JointSim], joint: i32, force: f32, torque: Vec3) {
+    let sim = sims[joint.to_u64()]
+    if sim.force_threshold == std.f32.MAX && sim.torque_threshold == std.f32.MAX { return }
+    if force >= sim.force_threshold || torque.length() >= sim.torque_threshold { loud.set(joint) }
+}
+
+/// Keeps what the joints did, for the next step and for who asks.
+priv fn store_joints(mut store: JointStore, b: JointBuffers) {
+    for s in b.revolutes { store.revolutes.items[s.base.slot.to_u64()] = s.j }
+    for s in b.sphericals { store.sphericals.items[s.base.slot.to_u64()] = s.j }
+}
+
+/// Writes an event for each joint that was noted, in the order of their places.
+priv fn report_joints(mut w: World) {
+    if w.step.joints.runs.is_empty() { return }
+    for word in 0..w.step.joints.loud.word_len() {
+        let bits = w.step.joints.loud.word(word)
+        while bits != 0 {
+            let id = (64 * word + bits.trailing_zeros()).to_i32()
+            bits = bits.clear_lowest()
+            w.joints.events.push(JointEvent { joint: joint_id(w, id), user_data: w.joints.list[id.to_u64()].user_data })
+        }
+    }
+}

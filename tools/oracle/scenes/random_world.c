@@ -16,6 +16,12 @@ static Live s_live[MOST];
 static int s_count;
 static bool s_sensors;
 
+#define MOST_JOINTS 200
+
+// Some may have gone with a body.
+static b3JointId s_joints[MOST_JOINTS];
+static int s_jointCount;
+
 static bool Chance( Random* r, uint32_t one, uint32_t of )
 {
 	return RandomBelow( r, of ) < one;
@@ -75,9 +81,43 @@ static void AddBody( b3WorldId world, Random* r )
 	s_live[s_count++] = (Live){ id, def.type, def.isEnabled };
 }
 
+static void AddJoint( b3WorldId world, Random* r )
+{
+	if ( s_count < 2 || s_jointCount == MOST_JOINTS )
+	{
+		return;
+	}
+	uint32_t a = RandomBelow( r, (uint32_t)s_count );
+	uint32_t b = ( a + 1 + RandomBelow( r, (uint32_t)s_count - 1 ) ) % (uint32_t)s_count;
+	s_joints[s_jointCount++] = AddAnyJoint( world, r, s_live[a].id, s_live[b].id );
+}
+
+static void ActOnJoint( b3WorldId world, Random* r )
+{
+	uint32_t what = RandomBelow( r, 5 );
+	if ( what < 2 || s_jointCount == 0 )
+	{
+		AddJoint( world, r );
+		return;
+	}
+	uint32_t i = RandomBelow( r, (uint32_t)s_jointCount );
+	bool wake = Chance( r, 1, 2 );
+	if ( b3Joint_IsValid( s_joints[i] ) && what > 2 )
+	{
+		ChangeAnyJoint( s_joints[i], r );
+		return;
+	}
+	if ( b3Joint_IsValid( s_joints[i] ) )
+	{
+		b3DestroyJoint( s_joints[i], wake );
+	}
+	s_joints[i] = s_joints[--s_jointCount];
+}
+
 static void CreateWorld( b3WorldId world, Random* r )
 {
 	s_count = 0;
+	s_jointCount = 0;
 	b3BodyId ground = AddGround( world, 20.0f );
 	b3ShapeDef def = b3DefaultShapeDef();
 	// Walls, so that they stay together.
@@ -94,6 +134,11 @@ static void CreateWorld( b3WorldId world, Random* r )
 	for ( int i = 0; i < count; ++i )
 	{
 		AddBody( world, r );
+	}
+	int joints = (int)RandomBelow( r, (uint32_t)count );
+	for ( int i = 0; i < joints; ++i )
+	{
+		AddJoint( world, r );
 	}
 }
 
@@ -183,6 +228,9 @@ static void Act( b3WorldId world, Random* r )
 	if ( s_sensors && s_count > 0 && Chance( r, 1, 4 ) )
 	{
 		ActOnSensors( r );
+	if ( Chance( r, 1, 4 ) )
+	{
+		ActOnJoint( world, r );
 		return;
 	}
 	uint32_t what = RandomBelow( r, 24 );

@@ -63,6 +63,7 @@ pub enum StepPhase {
     StoreImpulses,
     /// New places of bodies, and continuous collision but for bullets.
     Transforms,
+    JointEvents,
     HitEvents,
     Refit,
     Bullets,

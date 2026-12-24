@@ -140,8 +140,11 @@ pub fn grow_fat_aabb(mut w: World, shape: i32) -> bool {
     true
 }
 
-/// Whether two bodies can collide at all: one has to be dynamic. Joints between them will have a say here.
+/// Whether two bodies can collide at all: one has to be dynamic, and no joint may say that they do not.
 @inline
 pub fn should_bodies_collide(w: World, a: i32, b: i32) -> bool {
-    w.bodies[a.to_u64()].body_type == .Dynamic || w.bodies[b.to_u64()].body_type == .Dynamic
+    let body_a = w.bodies[a.to_u64()]
+    let body_b = w.bodies[b.to_u64()]
+    if body_a.body_type != .Dynamic && body_b.body_type != .Dynamic { return false }
+    body_a.joint_count == 0 || body_b.joint_count == 0 || !joint_parts_bodies(w, a, b)
 }

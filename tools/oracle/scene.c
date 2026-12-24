@@ -1,6 +1,7 @@
 #include "scene.h"
 
 #include "sensors.h"
+#include "scene_joints.h"
 #include "stream.h"
 
 #include <stdlib.h>
@@ -10,7 +11,7 @@ typedef enum Op
 {
 	opBody, opSphere, opCapsule, opHull, opDestroy, opDestroyShape, opGravity, opSleeping, opHitThreshold, opMove, opTarget,
 	opVelocity, opSpin, opForce, opTorque, opImpulse, opCenterImpulse, opAngularImpulse, opAwake, opEnable, opType, opRay,
-	opOverlap, opCast, opSensorEvents, opStep, opCount,
+	opOverlap, opCast, opSensorEvents, opJoint, opSetJoint, opDestroyJoint, opStep, opCount,
 } Op;
 
 // How many of each kind of number a command has: first whole ones, then floats, then whole ones again.
@@ -44,6 +45,9 @@ static const struct
 	[opOverlap] = { "overlap", 0, 6 },
 	[opCast] = { "cast", 0, 7 },
 	[opSensorEvents] = { "sensor-events", 2 },
+	[opJoint] = { "joint" },
+	[opSetJoint] = { "set-joint", 1 },
+	[opDestroyJoint] = { "destroy-joint", 2 },
 	[opStep] = { "step", 0, 1, 1 },
 };
 
@@ -52,9 +56,17 @@ typedef struct Command
 	Op op;
 	int n[2];
 	float f[8];
-	// Of a body or a shape.
+	// Of a body, a shape or a joint.
 	int def;
+	const JointSetting* setting;
 } Command;
+
+typedef struct SceneJoint
+{
+	const JointKind* kind;
+	JointDefs def;
+	int bodyA, bodyB;
+} SceneJoint;
 
 struct Scene
 {
@@ -65,6 +77,8 @@ struct Scene
 	int bodyCount;
 	b3ShapeDef* shapes;
 	int shapeCount;
+	SceneJoint* joints;
+	int jointCount;
 	b3HullData** hulls;
 	int hullCount;
 	int stepCount;
@@ -124,14 +138,24 @@ static float Float( void )
 	return f;
 }
 
-static void ReadKeys( const Key* keys, void* def )
+static const Key* FindKey( const Key* keys, const char* name )
+{
+	while ( keys->name != NULL && strcmp( keys->name, name ) != 0 )
+	{
+		keys += 1;
+	}
+	return keys;
+}
+
+// `more` is another table for the same definition, or null.
+static void ReadKeys( const Key* keys, const Key* more, void* def )
 {
 	for ( char* word; ( word = Word() ) != NULL; )
 	{
-		const Key* key = keys;
-		while ( key->name != NULL && strcmp( key->name, word ) != 0 )
+		const Key* key = FindKey( keys, word );
+		if ( key->name == NULL && more != NULL )
 		{
-			key += 1;
+			key = FindKey( more, word );
 		}
 		if ( key->name == NULL )
 		{
@@ -252,7 +276,7 @@ Scene* LoadScene( const char* path )
 		char* word = Word();
 		if ( strcmp( word, "world" ) == 0 )
 		{
-			ReadKeys( g_worldKeys, &s->world );
+			ReadKeys( g_worldKeys, NULL, &s->world );
 			continue;
 		}
 		if ( strcmp( word, "end" ) == 0 )
@@ -290,16 +314,45 @@ Scene* LoadScene( const char* path )
 		if ( c.op == opBody )
 		{
 			b3BodyDef def = b3DefaultBodyDef();
-			ReadKeys( g_bodyKeys, &def );
+			ReadKeys( g_bodyKeys, NULL, &def );
 			c.def = s->bodyCount;
 			PUSH( s->bodies, s->bodyCount, def );
 		}
 		else if ( c.op == opSphere || c.op == opCapsule || c.op == opHull )
 		{
 			b3ShapeDef def = b3DefaultShapeDef();
-			ReadKeys( g_shapeKeys, &def );
+			ReadKeys( g_shapeKeys, NULL, &def );
 			c.def = s->shapeCount;
 			PUSH( s->shapes, s->shapeCount, def );
+		}
+		else if ( c.op == opJoint )
+		{
+			SceneJoint joint = { 0 };
+			char* kind = Word();
+			joint.kind = kind == NULL ? NULL : FindJointKind( kind );
+			if ( joint.kind == NULL )
+			{
+				Fail( "line %d of the scene: no such kind of joint", s_line );
+			}
+			joint.kind->defaults( &joint.def );
+			joint.bodyA = (int)Whole( 10 );
+			joint.bodyB = (int)Whole( 10 );
+			ReadKeys( g_jointKeys, joint.kind->keys, &joint.def );
+			c.def = s->jointCount;
+			PUSH( s->joints, s->jointCount, joint );
+		}
+		else if ( c.op == opSetJoint )
+		{
+			char* what = Word();
+			c.setting = what == NULL ? NULL : FindJointSetting( what );
+			if ( c.setting == NULL )
+			{
+				Fail( "line %d of the scene: no such setting of a joint", s_line );
+			}
+			for ( int i = 0; i < c.setting->count; ++i )
+			{
+				c.f[i] = Float();
+			}
 		}
 		s->stepCount += c.op == opStep;
 		PUSH( s->commands, s->commandCount, c );
@@ -345,11 +398,27 @@ static void PutContact( Writer* w, b3ContactId id )
 	PutU32( w, "contact.generation", id.generation );
 }
 
-static void PutStep( Writer* w, b3WorldId world, const b3BodyId* bodies, int bodyCount, bool first )
+static void PutJoint( Writer* w, int number, b3JointId id )
+{
+	Begin( w, "joint" );
+	PutI32( w, "number", number );
+	PutI32( w, "id", id.index1 );
+	PutU32( w, "id.generation", id.generation );
+	PutBool( w, "awake", b3Joint_IsAwake( id ) );
+	PutVec3( w, "force", b3Joint_GetConstraintForce( id ) );
+	PutVec3( w, "torque", b3Joint_GetConstraintTorque( id ) );
+	PutF32( w, "separation", b3Joint_GetLinearSeparation( id ) );
+	// Box3D does not tell it of a wheel.
+	PutF32( w, "angular separation", b3Joint_GetType( id ) == b3_wheelJoint ? 0.0f : b3Joint_GetAngularSeparation( id ) );
+	End( w );
+}
+
+static void PutStep( Writer* w, b3WorldId world, const b3BodyId* bodies, int bodyCount, const b3JointId* joints, int jointCount, bool first )
 {
 	b3Counters c = b3World_GetCounters( world );
 	b3BodyEvents moves = b3World_GetBodyEvents( world );
 	b3ContactEvents contacts = b3World_GetContactEvents( world );
+	b3JointEvents loud = b3World_GetJointEvents( world );
 	Begin( w, "world" );
 	PutU32( w, "hash", HashBodies( bodies, bodyCount ) );
 	PutI32( w, "awake bodies", b3World_GetAwakeBodyCount( world ) );
@@ -358,6 +427,7 @@ static void PutStep( Writer* w, b3WorldId world, const b3BodyId* bodies, int bod
 	PutI32( w, "contacts", c.contactCount );
 	PutI32( w, "awake contacts", c.awakeContactCount );
 	PutI32( w, "recycled contacts", c.recycledContactCount );
+	PutI32( w, "joints", c.jointCount );
 	PutI32( w, "islands", c.islandCount );
 	PutI32( w, "static tree height", c.staticTreeHeight );
 	PutI32( w, "tree height", c.treeHeight );
@@ -368,6 +438,7 @@ static void PutStep( Writer* w, b3WorldId world, const b3BodyId* bodies, int bod
 	PutI32( w, "begin events", contacts.beginCount );
 	PutI32( w, "end events", contacts.endCount );
 	PutI32( w, "hit events", contacts.hitCount );
+	PutI32( w, "joint events", loud.count );
 	End( w );
 	for ( int i = 0; i < (int)( sizeof( c.colorCounts ) / sizeof( c.colorCounts[0] ) ); ++i )
 	{
@@ -404,6 +475,20 @@ static void PutStep( Writer* w, b3WorldId world, const b3BodyId* bodies, int bod
 		PutQuat( w, "rotation", b3Body_GetRotation( id ) );
 		PutVec3( w, "velocity", b3Body_GetLinearVelocity( id ) );
 		PutVec3( w, "spin", b3Body_GetAngularVelocity( id ) );
+		End( w );
+	}
+	for ( int i = 0; i < jointCount; ++i )
+	{
+		if ( b3Joint_IsValid( joints[i] ) )
+		{
+			PutJoint( w, i, joints[i] );
+		}
+	}
+	for ( int i = 0; i < loud.count; ++i )
+	{
+		Begin( w, "joint event" );
+		PutI32( w, "id", loud.jointEvents[i].jointId.index1 );
+		PutU32( w, "id.generation", loud.jointEvents[i].jointId.generation );
 		End( w );
 	}
 	for ( int i = 0; i < moves.moveCount; ++i )
@@ -489,7 +574,8 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 	b3WorldId world = b3CreateWorld( &worldDef );
 	b3BodyId* bodies = calloc( s->bodyCount + 1, sizeof( b3BodyId ) );
 	b3ShapeId* shapes = calloc( s->shapeCount + 1, sizeof( b3ShapeId ) );
-	int bodyCount = 0, shapeCount = 0, step = 0;
+	b3JointId* joints = calloc( s->jointCount + 1, sizeof( b3JointId ) );
+	int bodyCount = 0, shapeCount = 0, jointCount = 0, step = 0;
 	uint64_t start = 0, allocationsBefore = 0;
 	PlayResult result = { 0 };
 	if ( w != NULL )
@@ -502,7 +588,7 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 		const float* f = c->f;
 		b3Vec3 v = { f[0], f[1], f[2] };
 		b3Vec3 u = { f[3], f[4], f[5] };
-		b3BodyId body = bodies[c->op == opDestroyShape || c->op == opSensorEvents || c->n[0] >= s->bodyCount ? 0 : c->n[0]];
+		b3BodyId body = bodies[c->op == opDestroyShape || c->op == opSensorEvents || c->op == opSetJoint || c->op == opDestroyJoint || c->n[0] >= s->bodyCount ? 0 : c->n[0]];
 		switch ( c->op )
 		{
 			case opBody:
@@ -602,11 +688,25 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 				b3World_CastShape( world, v, &proxy, u, b3DefaultQueryFilter(), OnCast, w );
 				break;
 			}
+			case opJoint:
+			{
+				SceneJoint joint = s->joints[c->def];
+				joint.def.base.bodyIdA = bodies[joint.bodyA];
+				joint.def.base.bodyIdB = bodies[joint.bodyB];
+				joints[jointCount++] = joint.kind->create( world, &joint.def );
+				break;
+			}
+			case opSetJoint:
+				c->setting->set( joints[c->n[0]], f );
+				break;
+			case opDestroyJoint:
+				b3DestroyJoint( joints[c->n[0]], c->n[1] != 0 );
+				break;
 			case opStep:
 				b3World_Step( world, f[0], c->n[0] );
 				if ( w != NULL )
 				{
-					PutStep( w, world, bodies, bodyCount, step == 0 );
+					PutStep( w, world, bodies, bodyCount, joints, jointCount, step == 0 );
 					PutSensors( w, world, shapes, shapeCount );
 					BeginInput( w, step + 1 );
 				}
@@ -632,5 +732,6 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 	b3DestroyWorld( world );
 	free( bodies );
 	free( shapes );
+	free( joints );
 	return result;
 }

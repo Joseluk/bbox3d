@@ -37,9 +37,23 @@ PLAIN( CreateWasher )
 PLAIN( CreateSleep )
 PLAIN( CreateLargeWorld )
 PLAIN( CreateOverflowColorPile )
+PLAIN( CreateJointGrid )
 PLAIN_STEP( StepJunkyard )
 PLAIN_STEP( StepSleep )
 PLAIN_STEP( StepLargeWorld )
+
+static FallingHingeData s_hinges;
+
+static void CreateHinges( b3WorldId world, Random* r )
+{
+	(void)r;
+	s_hinges = CreateFallingHinges( world );
+}
+
+static bool AfterHinges( b3WorldId world )
+{
+	return UpdateFallingHinges( world, &s_hinges );
+}
 
 static QuerySpawnData s_querySpawn;
 
@@ -74,6 +88,10 @@ static const SceneCode s_scenes[] = {
 	// The number that Box3D's own test of determinism expects.
 	{ "query-spawn", 1, 1000, NULL, CreateQuerySpawn_, NULL, AfterQuerySpawn, 0xF3AD9BA6 },
 	{ "wide-pyramid", 1, 300, NULL, CreateWidePyramid_ },
+	{ "contraptions", 20, 200, NULL, CreateContraptions },
+	{ "joint-fan", 4, 200, NULL, CreateJointFan },
+	// This ends when all sleep.
+	{ "hinges", 1, 1000, NULL, CreateHinges, NULL, AfterHinges },
 #endif
 	{ "large-pyramid", 1, STEPS( 200, 200 ), NULL, CreateLargePyramid_ },
 	{ "many-pyramids", 1, STEPS( 100, 100 ), NULL, CreateManyPyramids_ },
@@ -82,6 +100,9 @@ static const SceneCode s_scenes[] = {
 	{ "junkyard", 1, STEPS( 200, 500 ), GetJunkyardCapacity, CreateJunkyard_, StepJunkyard_ },
 	{ "washer", 1, STEPS( 200, 1000 ), GetWasherCapacity, CreateWasher_ },
 	{ "shower", 1, STEPS( 300, 400 ), NULL, CreateShower, StepShower },
+	{ "joint-grid", 1, STEPS( 300, 500 ), NULL, CreateJointGrid_ },
+	{ "ragdoll-rain", 1, STEPS( 400, 1000 ), NULL, CreateRagdollRain, StepRagdollRain },
+	{ "box-spinner", 1, STEPS( 300, 1400 ), NULL, CreateBoxSpinner },
 #ifndef SCENES_LARGE
 	// A million bodies when it is large: a text is not the way to say that.
 	{ "large-world", 1, 300, GetLargeWorldCapacity, CreateLargeWorld_, StepLargeWorld_ },
@@ -127,8 +148,15 @@ static void Write( const char* name, int seed, const char* path )
 	Fail( "no scene is called %s", name );
 }
 
+// What Box3D says goes out before it stops the program.
+static int OnAssert( const char* condition, const char* file, int line )
+{
+	Fail( "%s, line %d: %s", file, line, condition );
+}
+
 int main( int argc, char** argv )
 {
+	b3SetAssertFcn( OnAssert );
 	if ( argc == 2 && strcmp( argv[1], "list" ) == 0 )
 	{
 		for ( size_t i = 0; i < sizeof( s_scenes ) / sizeof( s_scenes[0] ); ++i )

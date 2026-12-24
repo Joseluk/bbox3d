@@ -95,6 +95,7 @@ priv fn put_step(mut w: Writer, p: bbox3d_scene.Player, first: bool) {
     let begins = p.world.contact_begin_events()
     let ends = p.world.contact_end_events()
     let hits = p.world.contact_hit_events()
+    let loud = p.world.joint_events()
     w.begin("world")
     w.u32("hash", p.hash())
     w.i32("awake bodies", p.world.awake_body_count())
@@ -103,6 +104,7 @@ priv fn put_step(mut w: Writer, p: bbox3d_scene.Player, first: bool) {
     w.i32("contacts", c.contact_count)
     w.i32("awake contacts", c.awake_contact_count)
     w.i32("recycled contacts", c.recycled_contact_count)
+    w.i32("joints", c.joint_count)
     w.i32("islands", c.island_count)
     w.i32("static tree height", c.static_tree_height)
     w.i32("tree height", c.tree_height)
@@ -113,6 +115,7 @@ priv fn put_step(mut w: Writer, p: bbox3d_scene.Player, first: bool) {
     w.i32("begin events", begins.len.to_i32())
     w.i32("end events", ends.len.to_i32())
     w.i32("hit events", hits.len.to_i32())
+    w.i32("joint events", loud.len.to_i32())
     w.end()
     for i in 0..c.color_counts.len() {
         if c.color_counts[i] == 0 { continue }
@@ -122,7 +125,16 @@ priv fn put_step(mut w: Writer, p: bbox3d_scene.Player, first: bool) {
         w.end()
     }
     for i in 0..p.bodies.len() {
-        if p.world.is_body_valid(p.bodies[i]) { try { put_body(mut w, p.world, i, p.bodies[i], first)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => w.wrong("a body that is there cannot be read") } }
+        if p.world.is_body_valid(p.bodies[i]) { try { put_body(mut w, p.world, i, p.bodies[i], first)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a body that is there cannot be read") } }
+    }
+    for i in 0..p.joints.len() {
+        if p.world.is_joint_valid(p.joints[i]) { try { put_joint(mut w, p.world, i, p.joints[i])? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes | bbox3d.WorldError.WrongJointType => w.wrong("a joint that is there cannot be read") } }
+    }
+    for e in loud {
+        w.begin("joint event")
+        w.i32("id", e.joint.index1)
+        w.u32("id.generation", e.joint.generation.to_u32())
+        w.end()
     }
     for e in moves {
         w.begin("move event")
@@ -164,6 +176,19 @@ priv fn put_transform(mut w: Writer, t: bbox3d.WorldTransform) {
     w.f32_part("transform", ".q.y", t.q.v.y)
     w.f32_part("transform", ".q.z", t.q.v.z)
     w.f32_part("transform", ".q.s", t.q.s)
+}
+
+priv fn put_joint(mut w: Writer, world: bbox3d.World, i: u64, id: bbox3d.JointId) fails { bbox3d.WorldError } {
+    w.begin("joint")
+    w.i32("number", i.to_i32())
+    w.i32("id", id.index1)
+    w.u32("id.generation", id.generation.to_u32())
+    w.bool("awake", world.is_joint_awake(id)?)
+    put_vec3(mut w, "force", world.joint_constraint_force(id)?)
+    put_vec3(mut w, "torque", world.joint_constraint_torque(id)?)
+    w.f32("separation", world.joint_linear_separation(id)?)
+    w.f32("angular separation", world.joint_angular_separation(id)?)
+    w.end()
 }
 
 priv fn put_body(mut w: Writer, world: bbox3d.World, i: u64, id: bbox3d.BodyId, first: bool) fails { bbox3d.WorldError } {

@@ -25,7 +25,7 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
         contact_sims: Vec.with_capacity<ContactSim>(at_least(16, c.contact_count)),
         contact_surfaces: Vec.with_capacity<ContactSurface>(at_least(16, c.contact_count)),
         contact_gaps: Vec.with_capacity<ContactGap>(at_least(16, c.contact_count)), contact_ids: IdPool.new(), manifolds: ManifoldPool.new(),
-        islands: [], island_ids: IdPool.new(),
+        islands: [], island_ids: IdPool.new(), joints: JointStore.new(),
         body_events: [], begin_events: [], end_events: [[], []], end_event_index: 0, hit_events: [],
         sensor_begin_events: [], sensor_end_events: [[], []],
         step: StepBuffers.new(), split_island: NONE,
@@ -120,10 +120,11 @@ pub fn World.create_body(mut w: World, def: BodyDef) -> BodyId fails { WorldErro
     w.body_id(id)
 }
 
-/// Destroys a body with its shapes and contacts. Wakes what touched it.
+/// Destroys a body with its shapes, contacts and joints. Wakes what touched it and what was joined to it.
 pub fn World.destroy_body(mut w: World, body: BodyId) fails { WorldError } {
     let id = w.body_index(body)?
     let at = id.to_u64()
+    destroy_joints_of(mut w, id)
     destroy_contacts_of(mut w, id, NONE, true)
 
     let shape = w.bodies[at].head_shape
