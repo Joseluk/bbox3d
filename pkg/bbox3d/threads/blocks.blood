@@ -2,18 +2,33 @@
 /// that its lanes can be used again, as they are with one thread.
 namespace bbox3d
 
-/// How much is in a block. A thread should have more to do in one than taking it costs. Tests make them small, so that few contacts are enough for
-/// many threads. To change it, forget the blocks.
-@derive(Copy)
-pub struct BlockSizes {
-    /// Multiples of eight, since so many are solved together.
+/// How much work is worth a thread, for `World.set_work_sizes`. With less in each part more threads find something to do, but taking a part costs too.
+/// Nothing but time depends on it.
+@derive(Copy, Eq)
+pub struct WorkSizes {
+    /// With fewer awake bodies a world steps with one thread.
+    pub step: u64 = 256
+    /// How many contacts, bodies and joints are solved together. The first two are multiples of eight.
     pub contacts: u64 = 64
     pub bodies: u64 = 128
     pub joints: u64 = 32
-    /// The least of a list that is worth a thread, where little is to do for each item.
+    /// The least part of a list where little is to do for each item.
     pub items: u64 = 256
-    /// The same for things that take long: fast bodies and sensors.
+    /// The same for what takes long: fast bodies and sensors.
     pub sweeps: u64 = 4
+}
+
+/// All as small as can be, to try whether threads do right with little to do.
+pub const WorkSizes.LEAST: WorkSizes = WorkSizes { step: 0, contacts: 8, bodies: 8, joints: 1, items: 1, sweeps: 1 }
+
+pub fn World.work_sizes(w: World) -> WorkSizes { w.step.blocks.sizes }
+
+/// Sets how `World.step_threads` shares out its work.
+pub fn World.set_work_sizes(mut w: World, sizes: WorkSizes) fails { WorldError } {
+    let eights = sizes.contacts > 0 && sizes.contacts % 8 == 0 && sizes.bodies > 0 && sizes.bodies % 8 == 0
+    if !eights || sizes.joints == 0 || sizes.items == 0 || sizes.sweeps == 0 { fail .InvalidInput }
+    w.step.blocks.sizes = sizes
+    w.step.blocks.forget()
 }
 
 /// Convex contacts of one color.
@@ -74,7 +89,7 @@ pub struct UnitRange { start: u64 = 0, end: u64 = 0 }
 
 /// What the solver keeps when it works with threads.
 pub struct SolverBlocks {
-    pub sizes: BlockSizes = BlockSizes {}
+    pub sizes: WorkSizes = WorkSizes {}
     contacts: Vec<ContactBlock> = []
     runs: Vec<RunBlock> = []
     joints: Vec<JointBlock> = []

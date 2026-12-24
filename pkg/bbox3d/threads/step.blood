@@ -1,5 +1,7 @@
 /// A step with several threads. It gives the same bits as `World.step`, whatever their number is, and a world can go from one to the other.
 ///
+/// A world with few awake bodies steps with one thread, since sharing out the work would take longer. See `WorkSizes`.
+///
 /// The threads are those of `std.tasks`, which only a program can give. A program that calls `World.step` needs none.
 namespace bbox3d
 
@@ -15,7 +17,7 @@ pub fn World.step_threads(mut w: World, threads: u64, dt: f32, sub_steps: i32) n
 pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>, dt: f32, sub_steps: i32) needs { std.tasks.Tasks } fails { WorldError } {
     if hooks.is_empty() || hooks.len() > MAX_WORKERS.to_u64() { fail .InvalidInput }
     let threads = std.num.min(hooks.len(), std.tasks.Tasks.width())
-    if threads < 2 {
+    if threads < 2 || w.sets[AWAKE_SET.to_u64()].sims.len() < w.step.blocks.sizes.step {
         w.step_with(mut hooks[0], dt, sub_steps)?
         return
     }
