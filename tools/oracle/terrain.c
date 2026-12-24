@@ -1,5 +1,8 @@
 #include "terrain.h"
 
+#include "meshes.h"
+#include "shapes.h"
+
 #include "box3d/math_functions.h"
 
 static float FieldSize( Random* r )
@@ -63,4 +66,122 @@ b3HeightFieldData* RandomField( Random* r )
 	s.def.globalMaximumHeight = range == 0 ? 0.0f : range == 1 ? 0.4f * amplitude : range < 4 ? 256.0f : 6.0f;
 	s.def.clockwiseWinding = RandomBelow( r, 4 ) == 0;
 	return b3CreateHeightField( &s.def );
+}
+
+#define MOST_PARTS 48
+
+static b3Transform PartPlace( Random* r, float spread )
+{
+	b3Transform t;
+	t.p = RandomVec3In( r, -spread, spread );
+	t.q = RandomTurn( r );
+	return t;
+}
+
+b3CompoundData* RandomCompound( Random* r )
+{
+	b3SurfaceMaterial palette[6];
+	uint32_t paletteCount = 1 + RandomBelow( r, 6 );
+	for ( uint32_t i = 0; i < 6; ++i )
+	{
+		palette[i] = b3DefaultSurfaceMaterial();
+		palette[i].friction = 0.1f * (float)( 1 + i );
+		palette[i].restitution = i == 3 ? 0.5f : 0.0f;
+		palette[i].rollingResistance = i == 2 ? 0.1f : 0.0f;
+		palette[i].tangentVelocity = i == 4 ? (b3Vec3){ 0.5f, 0.0f, 1.0f } : b3Vec3_zero;
+		palette[i].userMaterialId = 100 + i;
+		palette[i].customColor = i == 5 ? 0x112233u : 0;
+	}
+
+	bool crowd = RandomBelow( r, 8 ) == 0;
+	uint32_t most = crowd ? MOST_PARTS : 4;
+	float spread = crowd ? 8.0f : RandomRange( r, 0.5f, 5.0f );
+	uint32_t mostHulls = crowd ? 12 : 4;
+
+	b3CompoundCapsuleDef capsules[MOST_PARTS];
+	b3CompoundHullDef hulls[MOST_PARTS];
+	b3CompoundMeshDef meshes[4];
+	b3CompoundSphereDef spheres[MOST_PARTS];
+	b3SurfaceMaterial meshMaterials[4][256];
+	int capsuleCount = (int)RandomBelow( r, most );
+	for ( int i = 0; i < capsuleCount; ++i )
+	{
+		capsules[i].capsule = RandomCapsule( r );
+		b3Vec3 at = RandomVec3In( r, -spread, spread );
+		capsules[i].capsule.center1 = b3Add( capsules[i].capsule.center1, at );
+		capsules[i].capsule.center2 = b3Add( capsules[i].capsule.center2, at );
+		capsules[i].material = palette[RandomBelow( r, paletteCount )];
+	}
+	int hullCount = (int)RandomBelow( r, mostHulls );
+	b3HullData* made[MOST_PARTS];
+	int madeCount = 0;
+	for ( int i = 0; i < hullCount; ++i )
+	{
+		int which = (int)RandomBelow( r, (uint32_t)( madeCount + 1 ) );
+		if ( which == madeCount )
+		{
+			made[madeCount] = RandomHull( r );
+			madeCount += 1;
+		}
+		hulls[i].hull = made[which];
+		hulls[i].transform = PartPlace( r, spread );
+		hulls[i].material = palette[RandomBelow( r, paletteCount )];
+	}
+	int meshCount = 0;
+	b3MeshData* data[4];
+	uint32_t wanted = RandomBelow( r, 3 );
+	for ( uint32_t i = 0; i < wanted; ++i )
+	{
+		bool again = meshCount > 0 && RandomBelow( r, 2 ) == 0;
+		data[meshCount] = again ? NULL : RandomMesh( r );
+		const b3MeshData* mesh = again ? meshes[0].meshData : data[meshCount];
+		if ( mesh == NULL )
+		{
+			continue;
+		}
+		meshes[meshCount].meshData = mesh;
+		meshes[meshCount].transform = PartPlace( r, spread );
+		meshes[meshCount].scale = RandomScale( r );
+		meshes[meshCount].materials = meshMaterials[meshCount];
+		meshes[meshCount].materialCount = mesh->materialCount;
+		for ( int k = 0; k < mesh->materialCount; ++k )
+		{
+			meshMaterials[meshCount][k] = palette[RandomBelow( r, paletteCount )];
+		}
+		meshCount += 1;
+	}
+	int sphereCount = (int)RandomBelow( r, most );
+	if ( capsuleCount + hullCount + meshCount + sphereCount == 0 )
+	{
+		sphereCount = 1;
+	}
+	for ( int i = 0; i < sphereCount; ++i )
+	{
+		spheres[i].sphere = RandomSphere( r );
+		spheres[i].sphere.center = b3Add( spheres[i].sphere.center, RandomVec3In( r, -spread, spread ) );
+		spheres[i].material = palette[RandomBelow( r, paletteCount )];
+	}
+	b3CompoundDef def = {
+		.capsules = capsules,
+		.capsuleCount = capsuleCount,
+		.hulls = hulls,
+		.hullCount = hullCount,
+		.meshes = meshes,
+		.meshCount = meshCount,
+		.spheres = spheres,
+		.sphereCount = sphereCount,
+	};
+	b3CompoundData* compound = b3CreateCompound( &def );
+	for ( int i = 0; i < madeCount; ++i )
+	{
+		b3DestroyHull( made[i] );
+	}
+	for ( int i = 0; i < meshCount; ++i )
+	{
+		if ( data[i] != NULL )
+		{
+			b3DestroyMesh( data[i] );
+		}
+	}
+	return compound;
 }

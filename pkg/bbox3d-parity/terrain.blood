@@ -44,3 +44,61 @@ priv fn random_field(mut r: Random) -> bbox3d.HeightField {
     def.is_clockwise = r.below(4) == 0
     bbox3d.HeightField.new(def) ?? bbox3d.HeightField {}
 }
+
+priv fn part_place(mut r: Random, spread: f32) -> bbox3d.Transform {
+    let p = r.vec3_in(-spread, spread)
+    bbox3d.Transform { p: p, q: random_turn(mut r) }
+}
+
+priv fn random_compound(mut r: Random) -> bbox3d.Compound {
+    let palette_count = 1 + r.below(6)
+    let palette: Vec<bbox3d.SurfaceMaterial> = []
+    for i in 0..6 {
+        palette.push(bbox3d.SurfaceMaterial {
+            friction: 0.1 * (1 + i).to_f32(), restitution: if i == 3 { 0.5 } else { 0.0 }, rolling_resistance: if i == 2 { 0.1 } else { 0.0 },
+            tangent_velocity: if i == 4 { bbox3d.Vec3.new(0.5, 0.0, 1.0) } else { bbox3d.Vec3.ZERO }, user_material_id: 100 + i,
+            custom_color: bbox3d.Color { bits: if i == 5 { 0x112233 } else { 0 } },
+        })
+    }
+    let crowd = r.below(8) == 0
+    let most: u32 = if crowd { 48 } else { 4 }
+    let spread: f32 = if crowd { 8.0 } else { r.range(0.5, 5.0) }
+    let b = bbox3d.CompoundBuilder.new()
+
+    let capsule_count = r.below(most)
+    for _ in 0..capsule_count {
+        let c = random_capsule(mut r)
+        let at = r.vec3_in(-spread, spread)
+        b.add_capsule(bbox3d.Capsule { center1: c.center1.add(at), center2: c.center2.add(at), radius: c.radius }, palette[r.below(palette_count).to_u64()])
+    }
+    let hull_count = r.below(if crowd { 12 } else { 4 })
+    let hulls: Vec<bbox3d.Hull> = []
+    for _ in 0..hull_count {
+        let which = r.below(hulls.len().to_u32() + 1).to_u64()
+        if which == hulls.len() { hulls.push(random_hull(mut r)) }
+        let place = part_place(mut r, spread)
+        b.add_hull(hulls[which], place, palette[r.below(palette_count).to_u64()])
+    }
+    let first: Option<bbox3d.Mesh> = .None
+    let mesh_count: u32 = 0
+    for _ in 0..r.below(3) {
+        let again = mesh_count > 0 && r.below(2) == 0
+        let made = if again { first.clone() } else { random_mesh(mut r) }
+        let .Some(mesh) = move made else { continue }
+        let place = part_place(mut r, spread)
+        let scale = random_scale(mut r)
+        let materials: Vec<bbox3d.SurfaceMaterial> = []
+        for _ in 0..mesh.material_count { materials.push(palette[r.below(palette_count).to_u64()]) }
+        b.add_mesh(mesh, place, scale, materials)
+        if mesh_count == 0 { first = .Some(move mesh) }
+        mesh_count += 1
+    }
+    let sphere_count = r.below(most)
+    if capsule_count + hull_count + mesh_count + sphere_count == 0 { sphere_count = 1 }
+    for _ in 0..sphere_count {
+        let s = random_sphere(mut r)
+        let center = s.center.add(r.vec3_in(-spread, spread))
+        b.add_sphere(bbox3d.Sphere { center: center, radius: s.radius }, palette[r.below(palette_count).to_u64()])
+    }
+    (move b).build() ?? bbox3d.Compound {}
+}

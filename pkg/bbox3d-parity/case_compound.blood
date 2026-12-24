@@ -1,0 +1,133 @@
+/// A compound: the same as `tools/oracle/cases/compound.c`.
+namespace bbox3d_parity
+
+priv fn put_compound(mut w: Writer, c: bbox3d.Compound) {
+    let bytes = std.bytes.Bytes.new()
+    c.write_bytes(mut bytes)
+    w.begin("compound")
+    w.i32("bytes", bytes.len().to_i32())
+    w.aabb("bounds", c.aabb)
+    w.i32("tree height", c.tree_height)
+    w.i32("nodes", c.nodes.len().to_i32())
+    w.i32("materials", c.materials.len().to_i32())
+    w.i32("capsules", c.capsules.len().to_i32())
+    w.i32("hulls", c.hulls.len().to_i32())
+    w.i32("shared hulls", c.shared_hulls.len().to_i32())
+    w.i32("meshes", c.meshes.len().to_i32())
+    w.i32("shared meshes", c.shared_meshes.len().to_i32())
+    w.i32("spheres", c.spheres.len().to_i32())
+    w.end()
+    for n in c.nodes {
+        w.begin("node")
+        w.aabb("box", n.aabb)
+        w.end()
+    }
+    for i in 0..c.child_count() {
+        let child = c.child(i)
+        let kind: i32 = match child.kind {
+            .Capsule { .. } => 0,
+            .Hull { .. } => 1,
+            .Mesh { .. } => 2,
+            .Sphere { .. } => 3,
+        }
+        if c.is_mesh(i) != (kind == 2) { w.wrong("a compound does not know which of its children are meshes") }
+        w.begin("child")
+        w.i32("kind", kind)
+        w.transform("place", child.transform)
+        w.i32("material", if kind == 2 { c.mesh_materials[child.material.to_u64()].to_i32() } else { child.material.to_i32() })
+        w.end()
+    }
+    // The hash of a compound is ours, and is that of all its bytes.
+    w.begin("hash")
+    w.u64("hash", c.hash)
+    w.end()
+    let read = bbox3d.Compound.from_bytes(bytes.view_of())
+    if !(read is .Some(other) && other.same(c)) { w.wrong("a compound does not come back from its bytes") }
+}
+
+priv fn put_child_cast(mut w: Writer, kind: str, c: bbox3d.CastOutput) {
+    w.begin(kind)
+    w.bool("hit", c.hit)
+    w.vec3("normal", c.normal)
+    w.vec3("point", c.point)
+    w.f32("fraction", c.fraction)
+    w.i32("iterations", c.iterations.to_i32())
+    w.i32("triangle", c.triangle_index)
+    w.i32("child", c.child_index)
+    w.i32("material", c.material_index)
+    w.end()
+}
+
+priv fn place_in(mut r: Random, c: bbox3d.Compound, beyond: f32) -> bbox3d.Vec3 {
+    let p = r.vec3_in(-beyond, beyond)
+    c.aabb.center().add(c.aabb.extents().mul(p))
+}
+
+priv fn case_compound(mut w: Writer, mut r: Random) {
+    let c = random_compound(mut r)
+    if !c.is_valid() { w.wrong("a compound is not valid") }
+    put_compound(mut w, c)
+    let p = r.vec3_in(-2.0, 2.0)
+    let place = bbox3d.Transform { p: p, q: random_turn(mut r) }
+    w.begin("bounds")
+    w.aabb("bounds", c.world_aabb(place))
+    w.end()
+
+    let size = 0.5 + c.aabb.extents().length()
+    for _ in 0..8 {
+        let start = place_in(mut r, c, 1.0)
+        let from = start.mul_add(size, r.vec3_in(-1.0, 1.0))
+        let to = place_in(mut r, c, 1.0)
+        let input = bbox3d.RayCastInput { origin: from, translation: to.sub(from).scale(r.range(0.5, 3.0)) }
+        if r.below(4) == 0 { input.max_fraction = r.unit() }
+        if r.below(6) == 0 { input.translation = bbox3d.Vec3.new(0.0, input.translation.y, 0.0) }
+        put_child_cast(mut w, "ray", c.ray_cast(input))
+    }
+    for _ in 0..2 {
+        for kind in [ShapeKind.Sphere, .Capsule, .Hull] {
+            let shape = random_shape(mut r, kind)
+            let cloud = shape_cloud(shape)
+            let start = place_in(mut r, c, 1.0)
+            let from = start.mul_add(size, r.vec3_in(-1.0, 1.0))
+            let to = place_in(mut r, c, 1.0)
+            let points = [v.add(from) for v in cloud.0]
+            let translation = to.sub(from).scale(r.range(0.5, 2.0))
+            let input = bbox3d.ShapeCastInput { proxy: bbox3d.ShapeProxy.new(points, cloud.1), translation: translation, can_encroach: r.below(2) == 0 }
+            put_child_cast(mut w, "cast", c.shape_cast(input))
+            let near = place_in(mut r, c, 1.3)
+            let placed = [place.point(v.add(near)) for v in cloud.0]
+            w.begin("overlap")
+            w.bool("overlap", c.overlap(place, bbox3d.ShapeProxy.new(placed, cloud.1)))
+            w.end()
+        }
+    }
+    for i in 0..2 {
+        let at = place_in(mut r, c, 1.0)
+        let s = random_capsule(mut r)
+        let mover = bbox3d.Capsule { center1: s.center1.add(at), center2: s.center2.add(at), radius: s.radius }
+        let planes: Vec<bbox3d.PlaneResult> = []
+        c.collide_mover(mover, mut planes, if i == 0 { 64 } else { 1 + r.below(4).to_u64() })
+        for plane in planes {
+            w.begin("plane")
+            w.vec3("normal", plane.plane.normal)
+            w.f32("offset", plane.plane.offset)
+            w.vec3("point", plane.point)
+            w.i32("triangle", plane.triangle_index)
+            w.i32("child", plane.child_index)
+            w.i32("material", plane.material_index)
+            w.end()
+        }
+        let lower = at.sub(r.vec3_in(0.0, 1.5))
+        let box = bbox3d.AABB { lower_bound: lower, upper_bound: at.add(r.vec3_in(0.0, 1.5)) }
+        let found: Vec<i32> = []
+        c.query(box, { child =>
+            found.push(child)
+            true
+        })
+        for child in found {
+            w.begin("found")
+            w.i32("child", child)
+            w.end()
+        }
+    }
+}
