@@ -1,0 +1,8 @@
+/// `bbox3d-bench`: times scenes. `oracle bench` does the same with Box3D.
+Package {
+    name: "bbox3d-bench"
+    src: "."
+    entry: "bbox3d_bench.main"
+    deps: [Dep { name: "bbox3d-scene" }]
+    caps: [.Clock, .Env, .Fs, .Stdio]
+}
