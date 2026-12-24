@@ -24,7 +24,7 @@ static b3JointDef RandomBase( Random* r, b3JointDef base, b3BodyId a, b3BodyId b
 	base.localFrameB = RandomJointFrame( r );
 	if ( Chance( r, 15, 16 ) )
 	{
-		// Where the bodies are now. With too many that have to jump, Box3D's own numbers grow until they are none.
+		// Where the bodies are now: a scene is worth more if few of them have to jump.
 		b3WorldTransform ta = b3Body_GetTransform( a );
 		b3WorldTransform tb = b3Body_GetTransform( b );
 		base.localFrameA = b3InvMulWorldTransforms( ta, b3MulWorldTransforms( tb, base.localFrameB ) );
@@ -52,7 +52,7 @@ void RandomJoint( Random* r, b3JointType kind, b3BodyId a, b3BodyId b, bool tame
 	bool spring = Chance( r, 1, 2 );
 	bool motor = Chance( r, 1, 2 );
 	bool limit = Chance( r, 1, 2 );
-	// Some limits only hold against something that stands still. Between two bodies that fall, Box3D's own numbers grow without end.
+	// These limits go between a body and something that stands still or is moved.
 	bool anchored = tame == false || b3Body_GetType( a ) != b3_dynamicBody || b3Body_GetType( b ) != b3_dynamicBody;
 	float hertz = RandomRange( r, 0.0f, 10.0f );
 	float damping = RandomRange( r, 0.0f, 2.0f );
@@ -274,8 +274,8 @@ void RandomJoint( Random* r, b3JointType kind, b3BodyId a, b3BodyId b, bool tame
 	}
 }
 
-// Whether a world runs away: some bodies go faster than Box3D lets any go for long, and soon their numbers are none. What
-// has random joints ends there.
+// Whether some bodies go so fast that what follows is of no use to a comparison.
+// What has random joints ends there.
 bool RunsAway( b3WorldId world )
 {
 	b3BodyEvents events = b3World_GetBodyEvents( world );

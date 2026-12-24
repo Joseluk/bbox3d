@@ -212,7 +212,7 @@ priv fn with_draw_scale(defs: bbox3d_scene.JointDefs, scale: f32) -> bbox3d_scen
     }
 }
 
-/// Whether some bodies go faster than a world lets any go for long, and soon their numbers are none.
+/// Whether some bodies go so fast that what follows is of no use to a comparison.
 priv fn runs_away(w: bbox3d.World) -> bool fails { bbox3d.WorldError } {
     for e in w.body_events() {
         if !(w.body_linear_velocity(e.body)?.length_squared() <= 2.5e5 && w.body_angular_velocity(e.body)?.length_squared() <= 6.0e4) { return true }

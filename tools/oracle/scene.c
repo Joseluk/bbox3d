@@ -409,7 +409,7 @@ static void PutJoint( Writer* w, int number, b3JointId id )
 	PutVec3( w, "force", b3Joint_GetConstraintForce( id ) );
 	PutVec3( w, "torque", b3Joint_GetConstraintTorque( id ) );
 	PutF32( w, "separation", b3Joint_GetLinearSeparation( id ) );
-	// Box3D does not tell it of a wheel.
+	// Not asked of a wheel.
 	PutF32( w, "angular separation", b3Joint_GetType( id ) == b3_wheelJoint ? 0.0f : b3Joint_GetAngularSeparation( id ) );
 	End( w );
 }
