@@ -85,6 +85,7 @@ priv fn fill_soa(mut h: Hull) {
     let face_stride = soa_stride(faces)
     h.soa_points = Vec.filled(3 * vertex_stride, 0.0f32)
     h.soa_normals = Vec.filled(3 * face_stride, 0.0f32)
+    h.soa_offsets = Vec.filled(face_stride, std.f32.INFINITY)
     for i in 0..vertex_stride {
         let p = h.points[if i < vertices { i } else { 0 }]
         h.soa_points[i] = p.x
@@ -96,18 +97,21 @@ priv fn fill_soa(mut h: Hull) {
         h.soa_normals[i] = n.x
         h.soa_normals[face_stride + i] = n.y
         h.soa_normals[2 * face_stride + i] = n.z
+        h.soa_offsets[i] = h.planes[i].offset
     }
 }
 
-/// Writes the planes at each edge again, for eight edges at a time.
+/// Writes the planes at each edge again, and where it is, for eight edges at a time.
 priv fn group_edges(mut h: Hull) {
     h.edge_groups.clear()
+    h.edge_lines.clear()
     let count = h.edges.len() / 2
     for group in 0..(count + 7) / 8 {
         // The planes in rows, and then the cosines: nine lists of eight.
         let rows: [[f32; 8]; 9] = [[0.0; 8]; 9]
         rows[3] = [std.f32.NAN; 8]
         rows[7] = [std.f32.NAN; 8]
+        let lines: [[f32; 8]; 6] = [[0.0; 8]; 6]
         for lane in 0..std.num.min(8u64, count - 8 * group) {
             let i = 8 * group + lane
             for side in 0..2u64 {
@@ -118,12 +122,17 @@ priv fn group_edges(mut h: Hull) {
                 rows[4 * side + 3][lane] = plane.offset
             }
             rows[8][lane] = h.edge_cosines[i]
+            let start = h.points[h.edges[2 * i].origin.to_u64()]
+            let along = h.points[h.edges[2 * i + 1].origin.to_u64()].sub(start)
+            let line = [start.x, start.y, start.z, along.x, along.y, along.z]
+            for k in 0..6u64 { lines[k][lane] = line[k] }
         }
         h.edge_groups.push(EdgeGroup {
             normal1: Vec3x8.load(rows[0], rows[1], rows[2], 0), offset1: std.simd.f32x8.from_array(rows[3])
             normal2: Vec3x8.load(rows[4], rows[5], rows[6], 0), offset2: std.simd.f32x8.from_array(rows[7])
             cosine: std.simd.f32x8.from_array(rows[8])
         })
+        h.edge_lines.push(EdgeLines { start: Vec3x8.load(lines[0], lines[1], lines[2], 0), along: Vec3x8.load(lines[3], lines[4], lines[5], 0) })
     }
 }
 

@@ -40,10 +40,14 @@ pub struct Hull {
     pub soa_points: Vec<f32> = []
     /// The normals of the faces in the same way, filled up with zeros.
     pub soa_normals: Vec<f32> = []
+    /// The offsets of the faces, filled up with infinities.
+    pub soa_offsets: Vec<f32> = []
     /// For each edge, the cosine of the angle between the normals of its faces.
     pub edge_cosines: Vec<f32> = []
     /// The edges again, eight to a group, with what tells whether one can make the axis that parts the hull from another.
     pub edge_groups: Vec<EdgeGroup> = []
+    /// Where the edges of each group are.
+    pub edge_lines: Vec<EdgeLines> = []
     /// For each half edge, the unit vector along it.
     pub edge_axes: Vec<Vec3> = []
     /// The planes through the edges of each face that bound what is over it, eight to a group. Those of face `f` are the groups
@@ -70,6 +74,10 @@ pub struct EdgeGroup {
     pub offset2: simd<f32, 8>
     pub cosine: simd<f32, 8>
 }
+
+/// Where eight edges start, and from there to their ends. Over the end all is zero.
+@derive(Copy)
+pub struct EdgeLines { pub start: Vec3x8, pub along: Vec3x8 }
 
 /// How long a list for eight at a time is.
 @inline(always)
