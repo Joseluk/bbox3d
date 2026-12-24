@@ -1,0 +1,196 @@
+/// A step gives the same with any number of threads. The worlds here have some of everything, and their blocks are so small that all threads find
+/// work in every stage.
+namespace bbox3d
+
+/// Asks each shape for friction by its material, lets shapes with materials 7 and 8 pass through each other, and ignores half of the contacts
+/// that ask before they are solved. All of it depends only on what is asked.
+@derive(Copy)
+priv struct Rules { asked: u64 = 0 }
+
+impl StepHooks for Rules {
+    fn mix_friction(mut self_: Rules, friction_a: f32, material_a: u64, friction_b: f32, material_b: u64) -> f32 {
+        self_.asked += 1
+        if material_a == material_b { friction_a } else { (friction_a * friction_b).sqrt() }
+    }
+    fn should_collide(mut self_: Rules, shape_a: ShapeId, shape_b: ShapeId) -> bool { (shape_a.index1 + shape_b.index1) % 3 != 0 }
+    fn pre_solve(mut self_: Rules, shape_a: ShapeId, shape_b: ShapeId, point: Pos, normal: Vec3) -> bool { (shape_a.index1 ^ shape_b.index1) & 1 == 0 || normal.y.abs() > 0.5 }
+}
+
+/// Boxes, balls, capsules and rocks that fall, some of them fast or bouncing or rolling badly, on a floor of waves with walls. Among them are chains, a
+/// heavy plate with so many contacts that some find no color, a mill that turns, and a sensor.
+priv fn fair(count: i32) -> (World, Vec<BodyId>) fails { WorldError } {
+    let w = World.new(WorldDef { hit_event_threshold: 0.5 })?
+    w.step.blocks.sizes = BlockSizes { contacts: 8, bodies: 8, joints: 2 }
+    let ground = w.create_body(BodyDef {})?
+    let .Some(waves) = Mesh.from_wave(24, 24, 1.0, 0.3, 0.2, 0.3) else { fail .InvalidInput }
+    let floor = w.create_body(BodyDef { position: Pos.new(-12.0, 0.0, -12.0) })?
+    let _ = w.create_mesh(floor, ShapeDef {}, waves, Vec3.ONE)?
+    for side in [-1.0f32, 1.0] {
+        let _ = w.create_hull(ground, ShapeDef {}, Hull.from_offset_box(0.5, 6.0, 8.0, Vec3.new(6.5 * side, 4.0, 0.0)))?
+        let _ = w.create_hull(ground, ShapeDef {}, Hull.from_offset_box(8.0, 6.0, 0.5, Vec3.new(0.0, 4.0, 6.5 * side)))?
+    }
+    let _ = w.create_hull(ground, ShapeDef { is_sensor: true, enable_sensor_events: true }, Hull.from_offset_box(3.0, 1.0, 3.0, Vec3.new(0.0, 2.0, 0.0)))?
+    let ids: Vec<BodyId> = []
+
+    let plate = w.create_body(BodyDef { body_type: .Dynamic, position: Pos.new(0.0, 1.4, 0.0) })?
+    let _ = w.create_hull(plate, ShapeDef { density: 5000.0 }, Hull.from_box(5.0, 0.2, 5.0))?
+    ids.push(plate)
+    let mill = w.create_body(BodyDef { body_type: .Kinematic, position: Pos.new(3.0, 3.0, 3.0), angular_velocity: Vec3.new(0.0, 2.0, 0.0) })?
+    let _ = w.create_hull(mill, ShapeDef {}, Hull.from_box(2.5, 0.2, 0.2))?
+    ids.push(mill)
+
+    let .Some(rock) = Hull.from_rock(0.4) else { fail .InvalidInput }
+    for i in 0..count {
+        let at = Pos.new(-4.5 + 1.0 * (i % 10).to_f32(), 2.5 + 1.0 * (i / 60).to_f32(), -2.5 + 1.0 * ((i / 10) % 6).to_f32())
+        let id = w.create_body(BodyDef {
+            body_type: .Dynamic, position: at, is_bullet: i % 17 == 0, angular_velocity: Vec3.new(1.0, (i % 5).to_f32(), -2.0),
+            linear_velocity: Vec3.new(0.0, if i % 13 == 0 { -90.0 } else { 0.0 }, 0.0),
+        })?
+        let material = SurfaceMaterial {
+            friction: 0.3 + 0.1 * (i % 4).to_f32(), restitution: if i % 7 == 0 { 0.6 } else { 0.0 }, rolling_resistance: if i % 4 == 0 { 0.1 } else { 0.0 },
+            user_material_id: (i % 3).to_u64(),
+        }
+        let def = ShapeDef {
+            material: material, enable_contact_events: true, enable_hit_events: i % 2 == 0, enable_sensor_events: true,
+            enable_custom_filtering: i % 11 == 0, enable_pre_solve_events: i % 9 == 0,
+        }
+        match i % 5 {
+            0 => { let _ = w.create_sphere(id, def, Sphere { radius: 0.4 })? }
+            1 => { let _ = w.create_capsule(id, def, Capsule { center1: Vec3.new(-0.2, 0.0, 0.0), center2: Vec3.new(0.2, 0.0, 0.0), radius: 0.25 })? }
+            2 => { let _ = w.create_hull(id, def, rock)? }
+            // Not the same about every axis, so it turns by itself.
+            3 => { let _ = w.create_hull(id, def, Hull.from_box(0.45, 0.15, 0.3))? }
+            _ => { let _ = w.create_hull(id, def, Hull.from_cube(0.35))? }
+        }
+        ids.push(id)
+    }
+    // Chains of all that is joined to its neighbor, by several kinds of joints.
+    for i in 0..count / 3 {
+        let a = ids[(2 + i).to_u64()]
+        let b = ids[(3 + i).to_u64()]
+        if i % 10 == 9 { continue }
+        let base = JointDef { force_threshold: if i % 4 == 0 { 50.0 } else { std.f32.MAX }, ..between(w, a, b)? }
+        match i % 4 {
+            0 => { let _ = w.create_spherical_joint(SphericalJointDef { base })? }
+            1 => { let _ = w.create_revolute_joint(RevoluteJointDef { base })? }
+            2 => { let _ = w.create_distance_joint(DistanceJointDef { base, length: 0.1 })? }
+            _ => { let _ = w.create_weld_joint(WeldJointDef { base })? }
+        }
+    }
+    (w, ids)
+}
+
+/// Everything that a step leaves, also what no user sees, such as where contacts keep their points.
+priv fn digest(w: World) -> u32 {
+    let h = HASH_INIT
+    let set = w.sets[AWAKE_SET.to_u64()]
+    for sim in set.sims {
+        for v in [sim.center.x, sim.center.y, sim.center.z, sim.transform.p.x, sim.transform.p.y, sim.transform.p.z, sim.center0.x, sim.rotation0.s] { h = hash_word(h, v.to_bits()) }
+        h = hash_word(hash_vec(hash_vec(hash_quat(h, sim.transform.q), sim.inv_inertia_world.cx), sim.inv_inertia_world.cz), sim.flags)
+        h = hash_word(h, sim.body.to_u32())
+    }
+    for s in set.states { for lane in 0..8u64 { h = hash_word(hash_word(h, s.velocity.lane(lane).to_bits()), s.delta.lane(lane).to_bits()) } }
+    for b in w.bodies { h = hash_word(hash_word(hash_word(hash_word(h, b.sleep_time.to_bits()), b.sleep_velocity.to_bits()), b.flags), b.set_index.to_u32()) }
+    for s in w.shapes { h = hash_vec(hash_vec(h, s.aabb.lower_bound), s.aabb.upper_bound) }
+    for box in w.fat_aabbs { h = hash_vec(hash_vec(h, box.lower_bound), box.upper_bound) }
+    for i in 0..w.contacts.len() {
+        let c = w.contact_sims[i]
+        let s = w.contact_surfaces[i]
+        h = hash_word(hash_word(hash_word(h, c.flags), s.manifold_start.to_u32()), s.manifold_count.to_u32())
+        h = hash_vec(hash_word(hash_word(hash_word(h, s.friction.to_bits()), s.restitution.to_bits()), s.rolling_resistance.to_bits()), s.tangent_velocity)
+        h = hash_vec(hash_quat(hash_quat(h, c.cached_rotation_a), c.cached_rotation_b), c.cached_position)
+        h = hash_vec(hash_word(hash_vec(h, w.contact_gaps[i].normal), w.contact_gaps[i].reach.to_bits()), w.contact_gaps[i].center)
+        for m in w.manifolds.run(s.manifold_start, s.manifold_count) { h = hash_manifold(h, m) }
+    }
+    for e in w.body_events { h = hash_word(hash_quat(h, e.transform.q), e.body.index1.to_u32()) }
+    for e in w.begin_events { h = hash_word(hash_word(hash_word(h, e.shape_a.index1.to_u32()), e.shape_b.index1.to_u32()), e.contact.index1.to_u32()) }
+    for e in w.contact_end_events() { h = hash_word(hash_word(hash_word(h, e.shape_a.index1.to_u32()), e.shape_b.index1.to_u32()), e.contact.index1.to_u32()) }
+    for e in w.hit_events { h = hash_word(hash_vec(hash_word(h, e.contact.index1.to_u32()), e.normal), e.approach_speed.to_bits()) }
+    for e in w.sensor_begin_events { h = hash_word(h, e.visitor.index1.to_u32()) }
+    for e in w.sensor_end_events() { h = hash_word(h, e.visitor.index1.to_u32()) }
+    for e in w.joints.events { h = hash_word(h, e.joint.index1.to_u32()) }
+    for j in w.joints.sphericals.items { h = hash_vec(h, j.linear_impulse) }
+    for j in w.joints.revolutes.items { h = hash_vec(h, j.linear_impulse) }
+    let c = w.counters()
+    for n in [c.contact_count, c.awake_contact_count, c.recycled_contact_count, c.island_count, c.sat_call_count, c.sat_cache_hit_count, c.toi.distance.to_i32(), c.toi.push_back.to_i32(), c.toi.root.to_i32(), w.split_island] {
+        h = hash_word(h, n.to_u32())
+    }
+    for n in c.color_counts { h = hash_word(h, n.to_u32()) }
+    h
+}
+
+priv fn hash_vec(h: u32, v: Vec3) -> u32 { hash_word(hash_word(hash_word(h, v.x.to_bits()), v.y.to_bits()), v.z.to_bits()) }
+priv fn hash_quat(h: u32, q: Quat) -> u32 { hash_word(hash_vec(h, q.v), q.s.to_bits()) }
+
+priv fn hash_manifold(hash: u32, m: Manifold) -> u32 {
+    let h = hash_word(hash_vec(hash_vec(hash_vec(hash, m.normal), m.friction_impulse), m.rolling_impulse), m.twist_impulse.to_bits())
+    for i in 0..m.point_count.to_u64() {
+        let p = m.points[i]
+        h = hash_vec(hash_vec(h, p.anchor_a), p.anchor_b)
+        for x in [p.separation, p.base_separation, p.normal_impulse, p.total_normal_impulse, p.normal_velocity] { h = hash_word(h, x.to_bits()) }
+        h = hash_word(hash_word(hash_word(h, p.feature_id), p.triangle_index.to_u32()), if p.persisted { 1 } else { 0 })
+    }
+    h
+}
+
+/// What happened at least once in a run, or the test looks at too little.
+@derive(Copy)
+priv struct Seen { hits: bool = false, sensors: bool = false, joints: bool = false, overflow: bool = false, slept: bool = false, ends: bool = false, most_awake: i32 = 0 }
+
+priv fn note_seen(mut seen: Seen, w: World) {
+    seen.hits = seen.hits || !w.hit_events.is_empty()
+    seen.sensors = seen.sensors || !w.sensor_begin_events.is_empty()
+    seen.joints = seen.joints || !w.joints.events.is_empty()
+    seen.overflow = seen.overflow || w.counters().color_counts[OVERFLOW_COLOR.to_u64()] > 0
+    seen.ends = seen.ends || !w.contact_end_events().is_empty()
+    seen.most_awake = std.num.max(seen.most_awake, w.awake_body_count())
+}
+
+/// The digest of each step. `threads` gives the number of threads of a step by its number, and 0 stands for `World.step_with`.
+priv fn play_fair(count: i32, steps: u64, threads: [u64]) -> (Vec<u32>, Seen) needs { std.tasks.Tasks } fails { WorldError } {
+    let (w, ids) = fair(count)?
+    let seen = Seen {}
+    let out: Vec<u32> = []
+    for step in 0..steps {
+        // Something for the lists that change between steps.
+        if step % 40 == 20 { w.set_linear_velocity(ids[2 + step % count.to_u64()], Vec3.new(0.0, 12.0, 3.0))? }
+        if step == steps / 2 { w.destroy_body(ids[7])? }
+        let n = threads[step % threads.len]
+        if n == 0 {
+            let rules = Rules {}
+            w.step_with(mut rules, DT, 4)?
+        } else {
+            let rules: Vec<Rules> = Vec.filled(n, Rules {})
+            w.step_threads_with(mut rules, DT, 4)?
+        }
+        assert w.find_fault() is .None
+        note_seen(mut seen, w)
+        out.push(digest(w))
+    }
+    (out, seen)
+}
+
+priv fn assert_same(count: i32, steps: u64, threads: [u64]) needs { std.tasks.Tasks } fails { WorldError } {
+    let (one, seen) = play_fair(count, steps, [0u64])?
+    assert seen.hits && seen.sensors && seen.joints && seen.overflow && seen.ends && seen.most_awake >= count
+    let (many, _) = play_fair(count, steps, threads)?
+    let differs: Option<u64> = .None
+    for i in 0..steps { if one[i] != many[i] && differs is .None { differs = .Some(i) } }
+    assert differs is .None
+}
+
+test "two threads do what one does" { provide { std.tasks.PoolTasks } { assert_same(120, 150, [2u64])? } }
+test "four threads do what one does" { provide { std.tasks.PoolTasks } { assert_same(120, 150, [4u64])? } }
+test "eight threads do what one does" { provide { std.tasks.PoolTasks } { assert_same(120, 150, [8u64])? } }
+test "a world can go from one thread to many and back" { provide { std.tasks.PoolTasks } { assert_same(120, 150, [3u64, 0, 0, 8, 2, 1, 0])? } }
+
+test "there is at least one thread and there are not too many" {
+    provide { std.tasks.PoolTasks } {
+        let w = World.new(WorldDef {})?
+        w.step_threads(0, DT, 4)?
+        w.step_threads(1_000_000, DT, 4)?
+        assert w.step_count() == 2
+        let none: Vec<Rules> = []
+        assert (try { w.step_threads_with(mut none, DT, 4)? }).is_err()
+    }
+}

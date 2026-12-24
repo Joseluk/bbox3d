@@ -82,12 +82,11 @@ priv fn prepare_colors(mut w: World, warm: f32) -> bool {
             let lanes: [i32; 8] = [NONE; 8]
             let first = 8 * (i - range.start)
             for lane in 0..std.num.min(8u64, ids.len - first) { lanes[lane] = ids[first + lane] }
-            let wanted = outdated_lanes(w.step.wide_rest[i], lanes, w.step.outdated)
-            if wanted != 0 {
-                load_lanes(mut w.step.wide[i], mut w.step.wide_rest[i], lanes, 0, wanted, w.contact_surfaces, w.contact_sims, w.manifolds.all)
+            let from = RunSources {
+                surfaces: w.contact_surfaces[..], contact_sims: w.contact_sims[..], manifolds: w.manifolds.all[..], bodies: w.step.solver_bodies[..],
+                static_sims: w.sets[fixed].sims[..], states: w.sets[awake].states[..],
             }
-            if prepare_wide_contact(mut w.step.wide[i], mut w.step.wide_rest[i], mut w.step.warm_starts[i], w.step.solver_bodies, w.sets[fixed].sims,
-                w.sets[awake].states, warm) { any = true }
+            if prepare_group(mut w.step.wide[i], mut w.step.wide_rest[i], mut w.step.warm_starts[i], lanes, from, w.step.outdated, warm) { any = true }
         }
     }
     let sources = RunSources {
@@ -97,6 +96,14 @@ priv fn prepare_colors(mut w: World, warm: f32) -> bool {
     if prepare_runs(mut w.step.runs, sources, w.step.outdated, warm) { any = true }
     w.step.outdated.reset(w.contact_ids.capacity().to_u64())
     any
+}
+
+/// The last step was solved with threads, which have lanes of their own, so those that are here can be of any earlier step.
+@cold
+priv fn leave_threads(mut w: World) {
+    w.step.blocks.in_use = false
+    forget_lanes(mut w.step.wide_rest[..])
+    forget_lanes(mut w.step.runs.rest[..])
 }
 
 /// Solves all constraints and leaves in the states how far each body moved.
@@ -109,6 +116,7 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
     let joint_step = JointStep { h: t.h, inv_h: t.inv_h, warm_starting: w.enable_warm_starting, contact: k }
 
     hooks.phase(.Prepare)
+    if w.step.blocks.in_use { leave_threads(mut w) }
     lay_out_colors(mut w)
     prepare_joints(mut w, joint_step)
     prepare_bodies(mut w.step.solver_bodies, mut w.step.motions, mut w.step.gyroscopes, w.sets[awake].sims, w.gravity, t.h)
@@ -137,7 +145,7 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
         push_overflow(mut w.sets[awake].states[..], w.step.overflow, mut w.step.overflow_manifolds, k)
         for c in w.step.colors {
             solve_joints(mut w.step.joints, mut w.sets[awake].states[..], c, joint_step, true)
-            note_loud_joints(mut w.step.joints, w.joints.sims, c, t.inv_h)
+            note_loud_joints(w.step.joints, mut w.step.joints.loud, w.joints.sims, c, t.inv_h)
             push_wide(mut w.sets[awake].states[..], mut w.step.wide[c.start..c.end], k)
             push_runs(mut w.sets[awake].states[..], mut w.step.runs, c.contact_runs, k)
         }

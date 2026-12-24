@@ -74,3 +74,54 @@ pub fn BitSet.count(set: BitSet) -> u64 {
     for i in 0..set.word_count { n += set.words[i].popcount() }
     n
 }
+
+/// Bits that many threads set and nobody clears meanwhile.
+pub struct SharedBits { priv words: Vec<std.sync.Atomic<u64>> = [], priv word_count: u64 = 0 }
+
+/// Uses `bit_count` bits, all zero.
+pub fn SharedBits.reset(mut set: SharedBits, bit_count: u64) {
+    set.word_count = (bit_count + 63) / 64
+    while set.words.len() < set.word_count { set.words.push(std.sync.Atomic.new<u64>(0)) }
+    let words = set.words[..]
+    for i in 0..set.word_count { words[i].store(0, .Relaxed) }
+}
+
+/// Sets a bit that is in use.
+@inline
+pub fn SharedBits.set(set: SharedBits, bit: i32) {
+    let b = bit.to_u64()
+    let words = set.words[..]
+    let _ = words[b / 64].fetch_or(1u64 << (b % 64), .Relaxed)
+}
+
+@inline
+pub fn SharedBits.word_len(set: SharedBits) -> u64 { set.word_count }
+
+/// Bits `64 * i` to `64 * i + 63`.
+@inline
+pub fn SharedBits.word(set: SharedBits, i: u64) -> u64 {
+    let words = set.words[..]
+    words[i].load(.Relaxed)
+}
+
+/// How much memory it holds.
+pub fn SharedBits.byte_count(set: SharedBits) -> u64 { 8 * set.words.cap() }
+
+/// The same bits as `from`.
+pub fn BitSet.copy_from(mut set: BitSet, from: SharedBits) {
+    set.reset(64 * from.word_count)
+    for i in 0..from.word_count { set.words[i] = from.word(i) }
+}
+
+/// Where ids are noted: in a set, or in a list, where one can come twice.
+pub trait Marks { fn mark(mut m: Self, id: i32) }
+
+impl Marks for BitSet {
+    @inline(always)
+    fn mark(mut m: BitSet, id: i32) { m.set(id) }
+}
+
+impl Marks for Vec<i32> {
+    @inline(always)
+    fn mark(mut m: Vec<i32>, id: i32) { m.push(id) }
+}

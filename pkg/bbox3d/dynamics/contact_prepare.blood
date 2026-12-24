@@ -200,6 +200,14 @@ pub fn load_lanes(mut c: WideContact, mut rest: WideRest, ids: [i32; 8], k: i32,
     }
 }
 
+/// Makes eight contacts of convex shapes, those of `ids`, ready for the sub-steps. Says whether any of them can bounce.
+@inline
+pub fn prepare_group(mut c: WideContact, mut rest: WideRest, mut warm_start: WarmStart, ids: [i32; 8], from: RunSources, outdated: BitSet, warm: f32) -> bool {
+    let wanted = outdated_lanes(rest, ids, outdated)
+    if wanted != 0 { load_lanes(mut c, mut rest, ids, 0, wanted, from.surfaces, from.contact_sims, from.manifolds) }
+    prepare_wide_contact(mut c, mut rest, mut warm_start, from.bodies, from.static_sims, from.states, warm)
+}
+
 /// Gets a group ready for the sub-steps, once its lanes are loaded. Says whether any of its contacts can bounce.
 pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_start: WarmStart, bodies: [SolverBody], static_sims: [BodySim],
     states: [BodyState], warm_start_scale: f32) -> bool {

@@ -4,5 +4,5 @@ Package {
     src: "."
     entry: "bbox3d_parity.main"
     deps: [Dep { name: "bbox3d" }, Dep { name: "bbox3d-scene" }]
-    caps: [.Env, .Fs, .Stdio]
+    caps: [.Env, .Fs, .Scheduler, .Stdio]
 }

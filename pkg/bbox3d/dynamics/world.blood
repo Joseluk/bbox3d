@@ -104,6 +104,8 @@ pub struct StepBuffers {
     /// came into the graph, or one of their bodies changed its place in the awake set.
     pub outdated: BitSet
     pub joints: JointBuffers
+    /// What the solver has instead of all these when it works with threads.
+    pub blocks: SolverBlocks
     pub overflow: Vec<OverflowContact>
     pub overflow_manifolds: Vec<OverflowManifold>
     /// Places in the awake set of fast bullets.
@@ -145,7 +147,7 @@ pub fn StepBuffers.new() -> StepBuffers {
     StepBuffers {
         poses: [], grown: BitSet.new(1024), awake: BitSet.new(1024), changed: BitSet.new(1024), hits: BitSet.new(1024), any_hits: false,
         awake_islands: BitSet.new(256),
-        wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], runs: RunBuffers {}, run_ranges: [], outdated: BitSet.new(1024), joints: JointBuffers.new(), overflow: [],
+        wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], runs: RunBuffers {}, run_ranges: [], outdated: BitSet.new(1024), joints: JointBuffers.new(), blocks: SolverBlocks {}, overflow: [],
         overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
         masses: [], collide: [CollideScratch.new()], surfaces: [SurfaceScratch.new()], local: LocalManifold {}, shapes: [], visitor_points: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0, toi: ToiIterations {},

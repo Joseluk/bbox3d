@@ -61,18 +61,35 @@ priv fn make_hull(h: HullSource) -> bbox3d.Hull fails { Refused } {
 
 /// Goes on to the end of the next step. False if there is no other.
 pub fn Player.step(mut p: Player, s: Scene) -> bool fails { Refused } {
+    let .Some(step) = p.next_step(s)? else { return false }
+    try { p.world.step(step.dt, step.sub_steps)? } catch { _ => fail Refused { command: p.next } }
+    true
+}
+
+/// The same, with this many threads.
+pub fn Player.step_threads(mut p: Player, s: Scene, threads: u64) -> bool needs { std.tasks.Tasks } fails { Refused } {
+    let .Some(step) = p.next_step(s)? else { return false }
+    try { p.world.step_threads(threads, step.dt, step.sub_steps)? } catch { _ => fail Refused { command: p.next } }
+    true
+}
+
+@derive(Copy)
+priv struct StepCommand { dt: f32, sub_steps: i32 }
+
+/// Does what comes before the next step.
+priv fn Player.next_step(mut p: Player, s: Scene) -> Option<StepCommand> fails { Refused } {
     p.found.clear()
     while p.next < s.commands.len() {
         let c = s.commands[p.next]
         p.next += 1
-        let stepped = try { run(mut p, s, c)? } catch { _ => fail Refused { command: p.next } }
-        if stepped { return true }
+        if c is .Step { dt, sub_steps } { return .Some(StepCommand { dt, sub_steps }) }
+        try { run(mut p, s, c)? } catch { _ => fail Refused { command: p.next } }
     }
-    false
+    .None
 }
 
-/// Does what a command says, and tells whether it was a step.
-priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldError } {
+/// Does what a command says, unless it is a step.
+priv fn run(mut p: Player, s: Scene, c: Command) fails { bbox3d.WorldError } {
     match c {
         .Body { def } => p.bodies.push(p.world.create_body(s.bodies[def])?)
         .Sphere { body, center, radius, def } => p.shapes.push(p.world.create_sphere(p.bodies[body], s.shapes[def], bbox3d.Sphere { center, radius })?)
@@ -127,12 +144,8 @@ priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldErr
             })?
             for hit in found { p.found.push(.Cast { hit }) }
         }
-        .Step { dt, sub_steps } => {
-            p.world.step(dt, sub_steps)?
-            return true
-        }
+        .Step { .. } => ()
     }
-    false
 }
 
 /// Of the transforms of the bodies there are, one after another, as Box3D's tests of determinism do it.

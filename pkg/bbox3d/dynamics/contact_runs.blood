@@ -65,6 +65,13 @@ pub fn lay_out_runs(mut r: RunBuffers, mut ranges: Vec<RunRange>, colors: [Graph
 /// Adds the runs of one color, and says how many `WideContact`s they take. They count them from zero.
 priv fn add_runs(mut r: RunBuffers, others: [i32], surfaces: [ContactSurface]) -> u64 {
     let first = r.ids.len()
+    sort_by_manifolds(mut r.ids, others, surfaces)
+    cut_runs(mut r, first, surfaces)
+}
+
+/// Adds the ids in `others` to a list, those with most manifolds first.
+pub fn sort_by_manifolds(mut ids: Vec<i32>, others: [i32], surfaces: [ContactSurface]) {
+    let first = ids.len()
     // Where the next contact with so many manifolds goes. Those with as many stay in order.
     let places: [u64; 9] = [0; 9]
     for id in others { places[surfaces[id.to_u64()].manifold_count.to_u64()] += 1 }
@@ -74,13 +81,17 @@ priv fn add_runs(mut r: RunBuffers, others: [i32], surfaces: [ContactSurface]) -
         places[8 - k] = at
         at += n
     }
-    grow_to(mut r.ids, at, NONE)
+    while ids.len() < at { ids.push(NONE) }
     for id in others {
         let k = surfaces[id.to_u64()].manifold_count.to_u64()
-        r.ids[places[k]] = id
+        ids[places[k]] = id
         places[k] += 1
     }
+}
 
+/// Makes runs of the ids from `first` on, and says how many `WideContact`s they take.
+pub fn cut_runs(mut r: RunBuffers, first: u64, surfaces: [ContactSurface]) -> u64 {
+    let at = r.ids.len()
     let slots: u64 = 0
     let from = first
     while from < at {

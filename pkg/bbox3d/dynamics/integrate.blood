@@ -35,43 +35,63 @@ pub struct WideGyroscope {
     pub inertia: SymMatrix3x8,
 }
 
+/// What contacts need of a body that is awake.
+@inline(always)
+pub fn SolverBody.of(sim: BodySim) -> SolverBody {
+    let m = sim.inv_inertia_world
+    SolverBody {
+        mass: std.simd.f32x8.from_array([m.cx.x, m.cx.y, m.cx.z, m.cy.y, m.cy.z, m.cz.z, sim.inv_mass, std.f32.from_bits(sim.flags)]),
+        pose: pose_row(sim),
+    }
+}
+
+@inline(always)
+pub fn BodyMotion.of(sim: BodySim, gravity: Vec3, h: f32) -> BodyMotion {
+    let linear_damping = 1.0 / (1.0 + h * sim.linear_damping)
+    let angular_damping = 1.0 / (1.0 + h * sim.angular_damping)
+    // A kinematic body does not fall.
+    let gravity_scale = if sim.inv_mass > 0.0 { sim.gravity_scale } else { 0.0 }
+    let dv = blend2(h * sim.inv_mass, sim.force, h * gravity_scale, gravity)
+    let dw = sim.inv_inertia_world.mul_vec(sim.torque).scale(h)
+    BodyMotion {
+        scale: std.simd.f32x8.from_array([
+            linear_damping, linear_damping, linear_damping, 1.0, angular_damping, angular_damping, angular_damping, 1.0,
+        ]),
+        add: std.simd.f32x8.from_array([dv.x, dv.y, dv.z, 0.0, dw.x, dw.y, dw.z, 0.0]),
+    }
+}
+
+/// Puts the bodies that turn by themselves together, eight in each `WideGyroscope`.
+@derive(Copy)
+pub struct Turning { index: [u32; 8] = [0; 8], count: u64 = 0 }
+
+/// The body at `i`, if it is one of those.
+@inline(always)
+pub fn Turning.add(mut t: Turning, mut gyroscopes: Vec<WideGyroscope>, sims: [BodySim], i: u64) {
+    if sims[i].flags & BODY_GYROSCOPIC_TORQUE == 0 { return }
+    t.index[t.count] = (i + 1).to_u32()
+    t.count += 1
+    if t.count == 8 { t.close(mut gyroscopes, sims) }
+}
+
+/// Puts away those that are left, after the last body.
+pub fn Turning.close(mut t: Turning, mut gyroscopes: Vec<WideGyroscope>, sims: [BodySim]) {
+    if t.count > 0 { gyroscopes.push(gather_gyroscopes(sims, t.index)) }
+    t = Turning {}
+}
+
 /// Gathers what the contacts and `integrate_velocities` need of the bodies, once in each step.
 pub fn prepare_bodies(mut bodies: Vec<SolverBody>, mut motions: Vec<BodyMotion>, mut gyroscopes: Vec<WideGyroscope>, sims: [BodySim], gravity: Vec3, h: f32) {
     bodies.clear()
     motions.clear()
     gyroscopes.clear()
-    let turning: [u32; 8] = [0; 8]
-    let count: u64 = 0
+    let turning = Turning {}
     for i in 0..sims.len {
-        let sim = sims[i]
-        let m = sim.inv_inertia_world
-        bodies.push(SolverBody {
-            mass: std.simd.f32x8.from_array([m.cx.x, m.cx.y, m.cx.z, m.cy.y, m.cy.z, m.cz.z, sim.inv_mass, std.f32.from_bits(sim.flags)]),
-            pose: pose_row(sim),
-        })
-        let linear_damping = 1.0 / (1.0 + h * sim.linear_damping)
-        let angular_damping = 1.0 / (1.0 + h * sim.angular_damping)
-        // A kinematic body does not fall.
-        let gravity_scale = if sim.inv_mass > 0.0 { sim.gravity_scale } else { 0.0 }
-        let dv = blend2(h * sim.inv_mass, sim.force, h * gravity_scale, gravity)
-        let dw = m.mul_vec(sim.torque).scale(h)
-        motions.push(BodyMotion {
-            scale: std.simd.f32x8.from_array([
-                linear_damping, linear_damping, linear_damping, 1.0, angular_damping, angular_damping, angular_damping, 1.0,
-            ]),
-            add: std.simd.f32x8.from_array([dv.x, dv.y, dv.z, 0.0, dw.x, dw.y, dw.z, 0.0]),
-        })
-        if sim.flags & BODY_GYROSCOPIC_TORQUE != 0 {
-            turning[count] = (i + 1).to_u32()
-            count += 1
-            if count == 8 {
-                gyroscopes.push(gather_gyroscopes(sims, turning))
-                turning = [0; 8]
-                count = 0
-            }
-        }
+        bodies.push(SolverBody.of(sims[i]))
+        motions.push(BodyMotion.of(sims[i], gravity, h))
+        turning.add(mut gyroscopes, sims, i)
     }
-    if count > 0 { gyroscopes.push(gather_gyroscopes(sims, turning)) }
+    turning.close(mut gyroscopes, sims)
 }
 
 /// Index 0 gives a body without inertia, which has no torque.
@@ -165,14 +185,19 @@ priv struct SpeedLimits {
     angular: simd<f32, 8>, angular_squared: simd<f32, 8>,
 }
 
-/// Adds the velocities to the deltas, and cuts those that are too fast.
-pub fn integrate_positions(mut states: [BodyState], h: f32, max_linear_speed: f32, inv_dt: f32) {
+@inline
+pub fn SpeedLimits.new(h: f32, max_linear_speed: f32, inv_dt: f32) -> SpeedLimits {
     let max_angular_speed = MAX_ROTATION * inv_dt
-    let limits = SpeedLimits {
+    SpeedLimits {
         h: splat_x8(h),
         linear: splat_x8(max_linear_speed), linear_squared: splat_x8(max_linear_speed * max_linear_speed),
         angular: splat_x8(max_angular_speed), angular_squared: splat_x8(max_angular_speed * max_angular_speed),
     }
+}
+
+/// Adds the velocities to the deltas, and cuts those that are too fast.
+pub fn integrate_positions(mut states: [BodyState], h: f32, max_linear_speed: f32, inv_dt: f32) {
+    let limits = SpeedLimits.new(h, max_linear_speed, inv_dt)
     let whole = states.len / 8 * 8
     for i in 0..states.len / 8 { move_eight(mut states[8 * i..8 * i + 8], limits) }
     if whole < states.len {

@@ -1,0 +1,58 @@
+/// A step with several threads. It gives the same bits as `World.step`, whatever their number is, and a world can go from one to the other.
+///
+/// The threads are those of `std.tasks`, which only a program can give. A program that calls `World.step` needs none.
+namespace bbox3d
+
+/// Does what `World.step` does with up to `threads` threads, one of which is the caller's. It uses no more than `std.tasks.Tasks` has.
+pub fn World.step_threads(mut w: World, threads: u64, dt: f32, sub_steps: i32) needs { std.tasks.Tasks } fails { WorldError } {
+    let hooks: Vec<NoHooks> = []
+    for _ in 0..std.num.clamp(threads, 1, MAX_WORKERS.to_u64()) { hooks.push(NoHooks {}) }
+    w.step_threads_with(mut hooks, dt, sub_steps)?
+}
+
+/// Does what `World.step_with` does, with as many threads as there are `hooks`, one for each thread. Which of them is asked about which shapes is
+/// left open, so all have to answer the same. Only the first one hears of the parts of the step.
+pub fn World.step_threads_with<H: StepHooks + std.Portable>(mut w: World, mut hooks: Vec<H>, dt: f32, sub_steps: i32) needs { std.tasks.Tasks } fails { WorldError } {
+    if hooks.is_empty() || hooks.len() > MAX_WORKERS.to_u64() { fail .InvalidInput }
+    let threads = std.num.min(hooks.len(), std.tasks.Tasks.width())
+    if threads < 2 {
+        w.step_with(mut hooks[0], dt, sub_steps)?
+        return
+    }
+    let t = begin_step(mut w, dt, sub_steps)?
+    hooks[0].phase(.Pairs)
+    update_pairs(mut w, mut hooks[0])
+
+    let will_solve = dt > 0.0 && !w.sets[AWAKE_SET.to_u64()].sims.is_empty()
+    hooks[0].phase(.Collide)
+    collide(mut w, mut hooks[0], will_solve)
+
+    if dt > 0.0 {
+        w.step_index += 1
+        if !w.sets[AWAKE_SET.to_u64()].sims.is_empty() {
+            hooks[0].phase(.SplitIslands)
+            split_sleepy_island(mut w)
+            solve_with_threads(mut w, mut hooks[0], t, threads)
+            for i in 0..w.sets[AWAKE_SET.to_u64()].states.len() {
+                w.sets[AWAKE_SET.to_u64()].states[i] = w.step.blocks.states[i].get()
+            }
+            hooks[0].phase(.Transforms)
+            finalize_bodies(mut w, mut hooks[0], t)
+            hooks[0].phase(.JointEvents)
+            report_joints(mut w)
+            hooks[0].phase(.HitEvents)
+            report_hits(mut w)
+            hooks[0].phase(.Refit)
+            w.broad_phase.refit()
+            hooks[0].phase(.Bullets)
+            finish_bullets(mut w, mut hooks[0], dt)
+            hooks[0].phase(.SleepIslands)
+            sleep_islands(mut w)
+        }
+    }
+
+    hooks[0].phase(.Sensors)
+    update_sensors(mut w, mut hooks[0])
+    end_step(mut w)
+    hooks[0].phase(.Done)
+}

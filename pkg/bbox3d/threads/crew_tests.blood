@@ -1,0 +1,62 @@
+/// The stages of a crew follow each other, whatever threads there are.
+namespace bbox3d
+
+/// Each part reads what all parts of the stage before it wrote.
+priv struct Relay { parts: Vec<u64>, sums: Vec<std.sync.Atomic<u64>>, runs: std.sync.Atomic<u64> }
+
+impl Stages for Relay {
+    fn stage_count(work: Relay) -> u64 { work.parts.len() }
+    fn part_count(work: Relay, stage: u64) -> u64 { work.parts[stage] }
+    fn run(work: Relay, stage: u64, part: u64) {
+        let before: u64 = 0
+        let sums = work.sums[..]
+        for i in 0..stage { before = before.wrapping_add(sums[i].load(.Relaxed)) }
+        let _ = sums[stage].fetch_add(before.wrapping_add(part + 1), .Relaxed)
+        let _ = work.runs.fetch_add(1, .Relaxed)
+    }
+}
+
+/// What one thread gives, one part after another.
+priv fn expected_sums(parts: [u64]) -> Vec<u64> {
+    let sums: Vec<u64> = []
+    for n in parts {
+        let before: u64 = 0
+        for s in sums { before = before.wrapping_add(s) }
+        let sum: u64 = 0
+        for part in 0..n { sum = sum.wrapping_add(before).wrapping_add(part + 1) }
+        sums.push(sum)
+    }
+    sums
+}
+
+test "every part of every stage is done once, and after the stage before" {
+    provide { std.tasks.PoolTasks } {
+        for threads in [1u64, 2, 3, 8] {
+            for round in 0..20u64 {
+                // Some stages have nothing to do, at the start and at the end too.
+                let parts: Vec<u64> = []
+                for i in 0..30u64 { parts.push((i * 7 + round) % 5) }
+                let relay = Relay { parts: parts.clone(), sums: std.Vec.zeroed_atomic_u64(30), runs: std.sync.Atomic.new<u64>(0) }
+                let crew = Crew.new(relay)
+                std.tasks.parallel_for(threads, { (_i: u64) -> () => crew.work(relay) })
+                let sums = expected_sums(parts[..])
+                let total: u64 = 0
+                for i in 0..30u64 {
+                    let got = relay.sums[..]
+                    assert got[i].load(.Relaxed) == sums[i]
+                    total += parts[i]
+                }
+                assert relay.runs.load(.Relaxed) == total
+            }
+        }
+    }
+}
+
+test "a crew with nothing to do is done" {
+    provide { std.tasks.PoolTasks } {
+        let relay = Relay { parts: [0, 0, 0], sums: std.Vec.zeroed_atomic_u64(3), runs: std.sync.Atomic.new<u64>(0) }
+        let crew = Crew.new(relay)
+        std.tasks.parallel_for(4, { (_i: u64) -> () => crew.work(relay) })
+        assert relay.runs.load(.Relaxed) == 0
+    }
+}

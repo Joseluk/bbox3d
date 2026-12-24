@@ -1,8 +1,8 @@
 /// Plays a scene and writes what comes of each step, as `PutStep` of `tools/oracle/scene.c` does.
 namespace bbox3d_parity
 
-/// `bbox3d-parity play SCENE FILE`
-priv fn play(scene_path: str, path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+/// `bbox3d-parity play SCENE FILE [THREADS]`
+priv fn play(scene_path: str, path: str, threads: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let text = std.sys.Fs.read_text(scene_path)?
     let scene = try { bbox3d_scene.Scene.parse(text)? } catch {
         bbox3d_scene.BadScene { line, why } => {
@@ -18,7 +18,7 @@ priv fn play(scene_path: str, path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio
         let p = bbox3d_scene.Player.new(scene)?
         w.input(0)
         let step: u64 = 0
-        while p.step(scene)? {
+        while if threads == 1 { p.step(scene)? } else { p.step_threads(scene, threads)? } {
             put_answers(mut w, p)
             put_step(mut w, p, step == 0)
             put_sensors(mut w, p.world, p.shapes)

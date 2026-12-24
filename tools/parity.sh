@@ -5,7 +5,8 @@
 # A case is a function that is called with random inputs (tools/oracle/cases.h), or a scene that is played step by step
 # (tools/oracle/scenes/main.c). Each scene is also recorded by both sides, and both play both recordings (tools/oracle/recording.sh).
 # BOX3D is a checkout of the revision that pkg/bbox3d/lib.blood names. With no CASE it runs every one. Needs Clang, and
-# blood on PATH. What is written goes to target/parity: of a case that differs, it is left there.
+# blood on PATH. With THREADS=8 our worlds step the scenes with 8 threads. What is written goes to target/parity: of a case
+# that differs, it is left there.
 set -eu
 [ $# -ge 1 ] || { echo "usage: sh tools/parity.sh BOX3D [CASE...]" >&2; exit 2; }
 box3d=$(cd "$1" && pwd -P)
@@ -15,6 +16,8 @@ mkdir -p target/parity
 out=$PWD/target/parity
 exe=
 case $(uname -s) in MINGW* | MSYS*) out=$(cygpath -m "$out") exe=.exe ;; esac
+# As many threads as were asked for, however many processors there are.
+export BLOOD_THREADS="${THREADS:-${BLOOD_THREADS:-0}}"
 blood=$(command -v blood || command -v blood.exe)
 
 # The builds of Box3D for each kind of processor, and ours, at the same time.
