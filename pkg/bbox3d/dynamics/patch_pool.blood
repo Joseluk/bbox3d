@@ -37,6 +37,9 @@ pub fn PatchPool.close(mut pool: PatchPool, contact: i32) {
     pool.patches[contact.to_u64()] = Patch {}
 }
 
+/// The room of a run.
+priv fn patch_room(size: i32) -> u64 { SMALLEST_PATCH.to_u64() << size.to_u32() }
+
 /// A run with room for `count` triangles: where it starts, and its size.
 priv fn alloc_run(mut pool: PatchPool, count: i32) -> (i32, i32) {
     let size: i32 = 0

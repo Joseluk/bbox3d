@@ -11,6 +11,7 @@ pub fn World.find_fault(w: World) -> Option<str> {
     check_islands(mut fault, w)
     check_sensors(mut fault, w)
     check_joints(mut fault, w)
+    check_pools(mut fault, w)
     if fault.len() == 0 { .None } else { Option.Some(fault) }
 }
 
