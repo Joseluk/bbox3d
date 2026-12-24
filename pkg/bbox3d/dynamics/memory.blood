@@ -9,9 +9,11 @@ pub struct MemoryUse {
     pub sets: u64 = 0,
     pub shapes: u64 = 0,
     pub hulls: u64 = 0,
+    pub meshes: u64 = 0,
     pub sensors: u64 = 0,
     pub contacts: u64 = 0,
     pub joints: u64 = 0,
+    /// Also the triangles near each contact with a mesh.
     pub manifolds: u64 = 0,
     pub islands: u64 = 0,
     /// The colors of the constraint graph.
@@ -24,7 +26,7 @@ pub struct MemoryUse {
 }
 
 pub fn MemoryUse.total(m: MemoryUse) -> u64 {
-    m.bodies + m.sets + m.shapes + m.hulls + m.sensors + m.contacts + m.joints + m.manifolds + m.islands + m.graph + m.broad_phase + m.events + m.step
+    m.bodies + m.sets + m.shapes + m.hulls + m.meshes + m.sensors + m.contacts + m.joints + m.manifolds + m.islands + m.graph + m.broad_phase + m.events + m.step
 }
 
 priv fn bytes_of<T>(items: Vec<T>) -> u64 { items.cap() * std.mem.size_of<T>() }
@@ -48,13 +50,31 @@ pub fn Hull.byte_count(h: Hull) -> u64 {
         bytes_of(h.edge_axes) + bytes_of(h.side_groups) + bytes_of(h.face_sides)
 }
 
+/// How much memory a mesh holds.
+pub fn Mesh.byte_count(m: Mesh) -> u64 {
+    std.mem.size_of<Mesh>() + bytes_of(m.nodes) + bytes_of(m.vertices) + bytes_of(m.triangles) + bytes_of(m.material_indices) + bytes_of(m.flags) +
+        bytes_of(m.edge_angles) + bytes_of(m.vertex_flags) + bytes_of(m.ring_starts) + bytes_of(m.ring_cliffs) + bytes_of(m.ring_codes)
+}
+
+/// Without itself.
+priv fn SurfaceScratch.byte_count(s: SurfaceScratch) -> u64 {
+    bytes_of(s.found) + bytes_of(s.survivors) + bytes_of(s.points) + bytes_of(s.manifolds) + bytes_of(s.clusters) + bytes_of(s.cluster_points) + bytes_of(s.flat)
+}
+
+priv fn PatchPool.byte_count(pool: PatchPool) -> u64 {
+    let runs = bytes_of(pool.free)
+    for f in pool.free { runs += bytes_of(f) }
+    runs + bytes_of(pool.patches) + bytes_of(pool.caches.triangles) + bytes_of(pool.caches.sat) + bytes_of(pool.caches.simplex)
+}
+
 /// How much memory a world holds. It goes through its lists, so do not ask in every step.
 pub fn World.memory_use(w: World) -> MemoryUse {
     let m = MemoryUse {
         bodies: bytes_of(w.bodies) + bytes_of(w.body_names) + w.body_ids.byte_count(),
         sets: bytes_of(w.sets) + w.set_ids.byte_count(),
-        shapes: bytes_of(w.shapes) + bytes_of(w.shape_names) + bytes_of(w.fat_aabbs) + w.shape_ids.byte_count(),
+        shapes: bytes_of(w.shapes) + bytes_of(w.shape_names) + bytes_of(w.shape_materials) + bytes_of(w.fat_aabbs) + w.shape_ids.byte_count(),
         hulls: w.solids.hulls.byte_count(),
+        meshes: w.solids.meshes.byte_count(),
         sensors: bytes_of(w.sensors),
         contacts: bytes_of(w.contacts) + bytes_of(w.contact_sims) + bytes_of(w.contact_surfaces) + bytes_of(w.contact_gaps) + w.contact_ids.byte_count(),
         joints: w.joints.byte_count(),
@@ -67,10 +87,13 @@ pub fn World.memory_use(w: World) -> MemoryUse {
     }
     for set in w.sets { m.sets += bytes_of(set.sims) + bytes_of(set.states) + bytes_of(set.contacts) + bytes_of(set.joints) + bytes_of(set.islands) }
     for hull in w.solids.hulls.items { m.hulls += hull.byte_count() }
+    for mesh in w.solids.meshes.items { m.meshes += mesh.byte_count() }
+    for materials in w.shape_materials { m.shapes += bytes_of(materials) }
     for s in w.sensors { m.sensors += bytes_of(s.hits) + bytes_of(s.before) + bytes_of(s.now) }
     for island in w.islands { m.islands += bytes_of(island.bodies) + bytes_of(island.contacts) + bytes_of(island.joints) }
     for color in w.graph.colors { m.graph += color.bodies.byte_count() + bytes_of(color.convex) + bytes_of(color.others) + bytes_of(color.joints) }
-    for i in 0..8u64 { m.manifolds += bytes_of(w.manifolds.runs[i]) + bytes_of(w.manifolds.free[i]) }
+    m.manifolds = bytes_of(w.manifolds.all) + w.patches.byte_count()
+    for i in 0..8u64 { m.manifolds += bytes_of(w.manifolds.free[i]) }
     for kind in 0..3u64 { m.broad_phase += w.broad_phase.trees[kind].byte_count() }
     m
 }
@@ -82,7 +105,9 @@ priv fn StepBuffers.byte_count(s: StepBuffers) -> u64 {
     let pairs = bytes_of(s.pairs.keys) + bytes_of(s.pairs.meetings) + bytes_of(s.pairs.candidates)
     let split = bytes_of(s.split.parents) + bytes_of(s.split.ranks) + bytes_of(s.split.root_map) + bytes_of(s.split.contact_places) + bytes_of(s.split.joint_places) + bytes_of(s.split.body_totals) +
         bytes_of(s.split.contact_totals) + bytes_of(s.split.islands)
-    marks + solver + pairs + split + s.joints.byte_count() + bytes_of(s.poses) + bytes_of(s.bullets) + bytes_of(s.masses) + bytes_of(s.collide) + bytes_of(s.shapes) + bytes_of(s.visitor_points)
+    let surfaces: u64 = 0
+    for scratch in s.surfaces { surfaces += scratch.byte_count() }
+    marks + solver + pairs + split + surfaces + bytes_of(s.surfaces) + s.joints.byte_count() + bytes_of(s.poses) + bytes_of(s.bullets) + bytes_of(s.masses) + bytes_of(s.collide) + bytes_of(s.shapes) + bytes_of(s.visitor_points)
 }
 
 priv fn JointPool.byte_count<T>(pool: JointPool<T>) -> u64 { bytes_of(pool.items) + pool.ids.byte_count() }

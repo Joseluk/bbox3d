@@ -13,6 +13,8 @@ pub struct World {
     priv shapes: Vec<Shape>
     priv shape_ids: IdPool
     priv shape_names: Vec<str>
+    /// All the materials of the shapes that have more than one.
+    priv shape_materials: Vec<Vec<SurfaceMaterial>>
     /// The boxes of the shapes in the trees. Apart, for the narrow phase.
     priv fat_aabbs: Vec<AABB>
     priv solids: Solids
@@ -27,6 +29,7 @@ pub struct World {
     priv contact_gaps: Vec<ContactGap>
     priv contact_ids: IdPool
     priv manifolds: ManifoldPool
+    priv patches: PatchPool
     priv islands: Vec<Island>
     priv island_ids: IdPool
     priv joints: JointStore
@@ -111,6 +114,8 @@ pub struct StepBuffers {
     pub masses: Vec<MassData>
     /// What finding the points of two hulls needs, for each thread. There is one thread. It is large, and here a world stays small to move.
     pub collide: Vec<CollideScratch>
+    /// What colliding with a surface needs, for each thread too.
+    pub surfaces: Vec<SurfaceScratch>
     /// Where the shapes of the contact that is being computed touch, in the frame of the first.
     pub local: LocalManifold
     pub shapes: Vec<i32>
@@ -137,7 +142,7 @@ pub fn StepBuffers.new() -> StepBuffers {
         awake_islands: BitSet.new(256),
         wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], outdated: BitSet.new(1024), joints: JointBuffers.new(), overflow: [],
         overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
-        masses: [], collide: [CollideScratch.new()], local: LocalManifold {}, shapes: [], visitor_points: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
+        masses: [], collide: [CollideScratch.new()], surfaces: [SurfaceScratch.new()], local: LocalManifold {}, shapes: [], visitor_points: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0, toi: ToiIterations {},
     }
 }

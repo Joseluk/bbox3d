@@ -116,6 +116,7 @@ priv fn is_visitor<H: StepHooks>(
     w: World, mut hooks: H, mut points: Vec<Vec3>, index: i32, sensor: Shape, transform: Transform, other: i32,
 ) -> bool {
     let visitor = w.shapes[other.to_u64()]
+    if !visitor.geometry.is_convex() { return false }
     // The sensor is on its own body, so this leaves out itself too.
     if visitor.flags & SHAPE_SENSOR_EVENTS == 0 || visitor.body == sensor.body || !sensor.filter.should_collide(visitor.filter) { return false }
     if (sensor.flags | visitor.flags) & SHAPE_CUSTOM_FILTERING != 0 && !hooks.should_collide(w.shape_id(index), w.shape_id(other)) { return false }

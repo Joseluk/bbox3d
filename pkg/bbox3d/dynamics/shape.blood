@@ -18,6 +18,8 @@ pub enum Geometry {
     Capsule { capsule: Capsule },
     /// A place in the hulls of the world.
     Hull { hull: i32 },
+    /// A place in the meshes of the world, and how large the shape is along each axis. Below zero it is mirrored.
+    Mesh { mesh: i32, scale: Vec3 },
 }
 
 /// Its place in `World.shapes` never changes.
@@ -38,7 +40,9 @@ pub struct Shape {
     pub aabb: AABB = AABB {},
     pub local_centroid: Vec3 = Vec3 {},
     pub filter: Filter = Filter {},
+    /// The first of its materials. The others, if it has more, are in `World.shape_materials`.
     pub material: SurfaceMaterial = SurfaceMaterial {},
+    pub material_count: i32 = 1,
     pub geometry: Geometry = .Sphere { sphere: Sphere {} },
     pub user_data: u64 = 0,
     /// Counts how many shapes have had this place.
@@ -47,12 +51,17 @@ pub struct Shape {
     pub sensor_index: i32 = NONE,
 }
 
+/// Whether it is solid, without a dent. Only such shapes touch a surface, roll, float and are swept.
+@inline
+pub fn Geometry.is_convex(g: Geometry) -> bool { !(g is .Mesh { .. }) }
+
 @inline
 pub fn Geometry.aabb(g: Geometry, solids: Solids, transform: Transform) -> AABB {
     match g {
         .Sphere { sphere } => sphere.aabb(transform),
         .Capsule { capsule } => capsule.aabb(transform),
         .Hull { hull } => solids.hulls.items[hull.to_u64()].world_aabb(transform),
+        .Mesh { mesh, scale } => solids.meshes.items[mesh.to_u64()].world_aabb(scale, transform),
     }
 }
 
@@ -64,11 +73,22 @@ pub fn Geometry.fat_aabb(g: Geometry, solids: Solids, transform: WorldTransform,
     AABB { lower_bound: local.lower_bound.sub(r), upper_bound: local.upper_bound.add(r) }
 }
 
+/// The box around a convex shape at both transforms.
+pub fn Geometry.swept_aabb(g: Geometry, solids: Solids, xf1: Transform, xf2: Transform) -> AABB {
+    match g {
+        .Sphere { sphere } => sphere.swept_aabb(xf1, xf2),
+        .Capsule { capsule } => capsule.swept_aabb(xf1, xf2),
+        .Hull { hull } => solids.hulls.items[hull.to_u64()].swept_aabb(xf1, xf2),
+        .Mesh { .. } => AABB {},
+    }
+}
+
 pub fn Geometry.centroid(g: Geometry, solids: Solids) -> Vec3 {
     match g {
         .Sphere { sphere } => sphere.center,
         .Capsule { capsule } => capsule.center1.lerp(capsule.center2, 0.5),
         .Hull { hull } => solids.hulls.items[hull.to_u64()].center,
+        .Mesh { mesh, scale } => solids.meshes.items[mesh.to_u64()].world_aabb(scale, Transform.IDENTITY).center(),
     }
 }
 
@@ -83,6 +103,7 @@ pub fn Geometry.aabb_margin(g: Geometry, solids: Solids) -> f32 {
             for p in h.points { most = max_f32(most, p.distance_squared(h.center)) }
             most.sqrt()
         }
+        .Mesh { .. } => return MAX_AABB_MARGIN,
     }
     min_f32(MAX_AABB_MARGIN, AABB_MARGIN_FRACTION * margin)
 }
@@ -92,6 +113,8 @@ pub fn Geometry.mass(g: Geometry, solids: Solids, density: f32) -> MassData {
         .Sphere { sphere } => sphere.mass(density),
         .Capsule { capsule } => capsule.mass(density),
         .Hull { hull } => solids.hulls.items[hull.to_u64()].mass(density),
+        // There is nothing inside.
+        .Mesh { .. } => MassData {},
     }
 }
 
@@ -105,20 +128,22 @@ pub fn Geometry.extent(g: Geometry, solids: Solids, from: Vec3) -> ShapeExtent {
             ShapeExtent { min_extent: capsule.radius, max_extent: c1.abs().max(c2.abs()).add(Vec3.splat(capsule.radius)) }
         }
         .Hull { hull } => solids.hulls.items[hull.to_u64()].extent(from),
+        .Mesh { mesh, scale } => solids.meshes.items[mesh.to_u64()].extent(scale, from),
     }
 }
 
-/// The least that it takes to go through the shape.
+/// The least that it takes to go through a convex shape.
 @inline
 pub fn Geometry.min_extent(g: Geometry, solids: Solids) -> f32 {
     match g {
         .Sphere { sphere } => sphere.radius,
         .Capsule { capsule } => capsule.radius,
         .Hull { hull } => solids.hulls.items[hull.to_u64()].inner_radius,
+        .Mesh { .. } => 0.0,
     }
 }
 
-/// The area of its shadow on a plane.
+/// The area of the shadow of a convex shape on a plane.
 pub fn Geometry.projected_area(g: Geometry, solids: Solids, normal: Vec3) -> f32 {
     match g {
         .Sphere { sphere } => PI * sphere.radius * sphere.radius,
@@ -127,6 +152,7 @@ pub fn Geometry.projected_area(g: Geometry, solids: Solids, normal: Vec3) -> f32
             PI * capsule.radius * capsule.radius + 2.0 * capsule.radius * length
         }
         .Hull { hull } => solids.hulls.items[hull.to_u64()].projected_area(normal),
+        .Mesh { .. } => 0.0,
     }
 }
 
@@ -136,11 +162,11 @@ pub fn Geometry.core_points(g: Geometry) -> [Vec3; 2] {
     match g {
         .Sphere { sphere } => [sphere.center, sphere.center],
         .Capsule { capsule } => [capsule.center1, capsule.center2],
-        .Hull { hull: _ } => [Vec3.ZERO; 2],
+        .Hull { .. } | .Mesh { .. } => [Vec3.ZERO; 2],
     }
 }
 
-/// The points that the shape is wrapped around, for a `ShapeProxy`. `core` is what `core_points` gave.
+/// The points that a convex shape is wrapped around, for a `ShapeProxy`. `core` is what `core_points` gave.
 @inline
 pub fn Geometry.cloud(g: Geometry, solids: Solids, core: [Vec3]) -> [Vec3] from { solids, core } {
     if g is .Hull { hull } { return solids.hulls.items[hull.to_u64()].points[..] }
@@ -154,7 +180,7 @@ pub fn Geometry.radius(g: Geometry) -> f32 {
     match g {
         .Sphere { sphere } => sphere.radius,
         .Capsule { capsule } => capsule.radius,
-        .Hull { hull: _ } => 0.0,
+        .Hull { .. } | .Mesh { .. } => 0.0,
     }
 }
 
@@ -169,6 +195,7 @@ pub fn Geometry.ray_cast(g: Geometry, solids: Solids, transform: Transform, inpu
         .Sphere { sphere } => sphere.ray_cast(local),
         .Capsule { capsule } => capsule.ray_cast(local),
         .Hull { hull } => solids.hulls.items[hull.to_u64()].ray_cast(local),
+        .Mesh { mesh, scale } => solids.meshes.items[mesh.to_u64()].ray_cast(scale, local),
     }
     CastOutput { point: transform.point(out.point), normal: transform.q.rotate(out.normal), ..out }
 }
@@ -188,20 +215,35 @@ pub fn Geometry.shape_cast(g: Geometry, solids: Solids, transform: Transform, in
         .Sphere { sphere } => sphere.shape_cast(local),
         .Capsule { capsule } => capsule.shape_cast(local),
         .Hull { hull } => solids.hulls.items[hull.to_u64()].shape_cast(local),
+        .Mesh { mesh, scale } => solids.meshes.items[mesh.to_u64()].shape_cast(scale, local),
     }
     CastOutput { point: transform.point(out.point), normal: transform.q.rotate(out.normal), ..out }
 }
 
-/// The plane between the shape and a mover, in the frame where the shape has the transform. None if they do not touch.
+/// The plane between a convex shape and a mover, in the frame where the shape has the transform. None if they do not touch, and for a mesh, which can
+/// have many: see `mover_planes`.
 pub fn Geometry.collide_mover(g: Geometry, solids: Solids, transform: Transform, mover: Capsule) -> Option<PlaneResult> {
     let local = Capsule { center1: transform.inv_point(mover.center1), center2: transform.inv_point(mover.center2), radius: mover.radius }
     let found = match g {
         .Sphere { sphere } => sphere.collide_mover(local),
         .Capsule { capsule } => capsule.collide_mover(local),
         .Hull { hull } => solids.hulls.items[hull.to_u64()].collide_mover(local),
+        .Mesh { .. } => { return Option.None<PlaneResult> },
     }
     let .Some(p) = found else { return .None }
-    .Some(PlaneResult { plane: Plane { normal: transform.q.rotate(p.plane.normal), offset: p.plane.offset }, point: transform.point(p.point), ..p })
+    .Some(place_plane(transform, p))
+}
+
+/// All the planes between a shape that is not convex and a mover, up to `capacity` of them.
+pub fn Geometry.mover_planes(g: Geometry, solids: Solids, transform: Transform, mover: Capsule, mut planes: Vec<PlaneResult>, capacity: u64) {
+    let local = Capsule { center1: transform.inv_point(mover.center1), center2: transform.inv_point(mover.center2), radius: mover.radius }
+    if g is .Mesh { mesh, scale } { solids.meshes.items[mesh.to_u64()].collide_mover(scale, local, mut planes, capacity) }
+    for p in mut planes { p = place_plane(transform, p) }
+}
+
+/// The same plane out of the frame of a shape.
+priv fn place_plane(transform: Transform, p: PlaneResult) -> PlaneResult {
+    PlaneResult { plane: Plane { normal: transform.q.rotate(p.plane.normal), offset: p.plane.offset }, point: transform.point(p.point), ..p }
 }
 
 pub fn Geometry.overlaps(g: Geometry, solids: Solids, transform: Transform, proxy: ShapeProxy) -> bool {
@@ -209,5 +251,6 @@ pub fn Geometry.overlaps(g: Geometry, solids: Solids, transform: Transform, prox
         .Sphere { sphere } => sphere.overlap(transform, proxy),
         .Capsule { capsule } => capsule.overlap(transform, proxy),
         .Hull { hull } => solids.hulls.items[hull.to_u64()].overlap(transform, proxy),
+        .Mesh { mesh, scale } => solids.meshes.items[mesh.to_u64()].overlap(scale, transform, proxy),
     }
 }

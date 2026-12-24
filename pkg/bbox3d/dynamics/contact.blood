@@ -17,7 +17,7 @@ pub const SIM_STARTED_TOUCHING: u32 = 0x40000
 pub const SIM_STOPPED_TOUCHING: u32 = 0x80000
 pub const SIM_ENABLE_HIT_EVENT: u32 = 0x100000
 pub const SIM_ENABLE_PRE_SOLVE: u32 = 0x200000
-/// The first shape is a mesh, so there can be several manifolds.
+/// The first shape is a surface, like a mesh, so there can be several manifolds. The contact has a `Patch`.
 pub const SIM_MESH: u32 = 0x400000
 /// The poses that were kept to use the contact again are good.
 pub const SIM_RELATIVE_TRANSFORM_VALID: u32 = 0x800000

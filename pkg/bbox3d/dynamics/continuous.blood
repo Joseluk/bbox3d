@@ -8,18 +8,19 @@ priv fn relative_sweep(sim: BodySim, base: Pos) -> Sweep {
     Sweep { local_center: sim.local_center, c1: sim.center0.sub(base), c2: sim.center.sub(base), q1: sim.rotation0, q2: sim.transform.q }
 }
 
-/// Whether a shape moved so far that it could have gone through something.
+/// Whether a convex shape moved so far that it could have gone through something.
 priv fn is_shape_fast(shape: Shape, solids: Solids, centroid1: Vec3, centroid2: Vec3, rotation_chord: f32, safety_factor: f32) -> bool {
     let radius: f32 = match shape.geometry {
         .Sphere { sphere } => sphere.radius,
         .Capsule { capsule } => 0.5 * capsule.center1.distance(capsule.center2) + capsule.radius,
         .Hull { hull } => solids.hulls.items[hull.to_u64()].aabb.farthest_point(shape.local_centroid).distance(shape.local_centroid),
+        .Mesh { .. } => 0.0,
     }
     let most = centroid1.distance(centroid2) + rotation_chord * radius
     most > safety_factor * shape.geometry.min_extent(solids)
 }
 
-/// When a fast shape meets another, if that is before `fraction`, or else `fraction`. A sensor stops nothing and goes to `found`.
+/// When a fast shape, which is convex, meets another, if that is before `fraction`, or else `fraction`. A sensor stops nothing and goes to `found`.
 priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, fast: i32, fast_sweep: Sweep, base: Pos, other: i32, fraction: f32) -> f32 {
     if other == fast { return fraction }
     let shape_b = w.shapes[fast.to_u64()]
@@ -33,15 +34,20 @@ priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, 
     if either & SHAPE_CUSTOM_FILTERING != 0 && !hooks.should_collide(w.shape_id(other), w.shape_id(fast)) { return fraction }
 
     let solids: Solids = w.solids
-    let core_a = shape_a.geometry.core_points()
-    let core_b = shape_b.geometry.core_points()
-    let output = time_of_impact(ToiInput {
-        proxy_a: ShapeProxy.new(shape_a.geometry.cloud(solids, core_a), shape_a.geometry.radius()),
-        proxy_b: ShapeProxy.new(shape_b.geometry.cloud(solids, core_b), shape_b.geometry.radius()),
-        sweep_a: relative_sweep(w.sim_at(shape_a.body), base),
-        sweep_b: fast_sweep,
-        max_fraction: fraction,
-    })
+    let sweep_a = relative_sweep(w.sim_at(shape_a.body), base)
+    let output = if shape_a.geometry is .Mesh { mesh, scale } {
+        impact_with_mesh(solids.meshes.items[mesh.to_u64()], scale, shape_b, solids, sweep_a, fast_sweep, fraction, is_sensor)
+    } else {
+        let core_a = shape_a.geometry.core_points()
+        let core_b = shape_b.geometry.core_points()
+        time_of_impact(ToiInput {
+            proxy_a: ShapeProxy.new(shape_a.geometry.cloud(solids, core_a), shape_a.geometry.radius()),
+            proxy_b: ShapeProxy.new(shape_b.geometry.cloud(solids, core_b), shape_b.geometry.radius()),
+            sweep_a: sweep_a,
+            sweep_b: fast_sweep,
+            max_fraction: fraction,
+        })
+    }
     if is_sensor {
         found.add(other, fast, output.fraction, fraction)
         return fraction
@@ -79,8 +85,8 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
         w.shapes[at].aabb = box2
         let c1 = xf1.point(shape.local_centroid)
         let c2 = xf2.point(shape.local_centroid)
-        // A sensor goes through everything.
-        if shape.flags & SHAPE_SENSOR == 0 && (is_bullet || is_shape_fast(shape, w.solids, c1, c2, rotation_chord, body.safety_factor)) {
+        // What is not convex is not swept, and a sensor goes through everything.
+        if shape.geometry.is_convex() && shape.flags & SHAPE_SENSOR == 0 && (is_bullet || is_shape_fast(shape, w.solids, c1, c2, rotation_chord, body.safety_factor)) {
             let swept = box1.union(box2)
             let kinds: u64 = if is_bullet { 3 } else { 1 }
             for kind in 0..kinds {

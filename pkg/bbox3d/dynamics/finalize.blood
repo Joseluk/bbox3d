@@ -196,6 +196,7 @@ priv fn hit_event(w: World, id: i32) -> Option<ContactHitEvent> {
     let middle = w.sim_at(shape_a.body).center.lerp(w.sim_at(shape_b.body).center, 0.5)
     let event = ContactHitEvent { approach_speed: w.hit_event_threshold }
     let found = false
+    let triangle = NONE
     for m in w.manifolds.run(surface.manifold_start, surface.manifold_count) {
         for j in 0..m.point_count.to_u64() {
             let speed = -m.points[j].normal_velocity
@@ -204,6 +205,7 @@ priv fn hit_event(w: World, id: i32) -> Option<ContactHitEvent> {
                 event.approach_speed = speed
                 event.point = middle.offset(m.points[j].anchor_a.lerp(m.points[j].anchor_b, 0.5))
                 event.normal = m.normal
+                triangle = m.points[j].triangle_index
                 found = true
             }
         }
@@ -212,7 +214,7 @@ priv fn hit_event(w: World, id: i32) -> Option<ContactHitEvent> {
     event.shape_a = w.shape_id(contact.shape_a)
     event.shape_b = w.shape_id(contact.shape_b)
     event.contact = w.contact_id(id)
-    event.user_material_id_a = shape_a.material.user_material_id
+    event.user_material_id_a = material_at(w, contact.shape_a, triangle).user_material_id
     event.user_material_id_b = shape_b.material.user_material_id
     let body_a = w.bodies[shape_a.body.to_u64()]
     let body_b = w.bodies[shape_b.body.to_u64()]

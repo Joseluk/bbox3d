@@ -28,18 +28,17 @@ priv fn recycled_pose(contact: ContactSim, sim_a: BodySim, sim_b: BodySim) -> Re
 /// Updates the separations of a contact that is used again. The anchors stay, as in the sub-steps.
 pub fn update_recycled_manifolds(surface: ContactSurface, contact: ContactSim, mut pool: ManifoldPool, sim_a: BodySim, sim_b: BodySim) {
     let r = recycled_pose(contact, sim_a, sim_b)
-    let k = (surface.manifold_count - 1).to_u64()
     for i in 0..surface.manifold_count {
         let at = (surface.manifold_start + i).to_u64()
-        let normal = pool.runs[k][at].normal
-        for j in 0..pool.runs[k][at].point_count.to_u64() {
-            let mp = pool.runs[k][at].points[j]
+        let normal = pool.all[at].normal
+        for j in 0..pool.all[at].point_count.to_u64() {
+            let mp = pool.all[at].points[j]
             let r_a = r.matrix_a.mul_vec(mp.anchor_a)
             let r_b = r.matrix_b.mul_vec(mp.anchor_b)
             let dp = r.dc.add(r_b.sub(r_a))
-            pool.runs[k][at].points[j].separation = mp.base_separation + dp.dot(normal)
-            pool.runs[k][at].points[j].normal_velocity = 0.0
-            pool.runs[k][at].points[j].persisted = true
+            pool.all[at].points[j].separation = mp.base_separation + dp.dot(normal)
+            pool.all[at].points[j].normal_velocity = 0.0
+            pool.all[at].points[j].persisted = true
         }
     }
 }

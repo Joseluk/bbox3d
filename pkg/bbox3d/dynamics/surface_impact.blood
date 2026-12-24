@@ -1,0 +1,65 @@
+/// When a fast shape meets a surface made of triangles, which does not move.
+namespace bbox3d
+
+/// A convex shape that is swept against triangles.
+@derive(Copy)
+priv struct SurfaceSweep {
+    /// The first proxy is each triangle in turn.
+    input: ToiInput
+    /// The middle of the shape in the frame of its body, and in that of the surface at the start and at the end.
+    centroid: Vec3
+    centroid1: Vec3
+    centroid2: Vec3
+    /// The ball around the middle that must not get through, whatever the rest of the shape does.
+    core_radius: f32
+    /// Also what the shape passes on its way counts, and not only what stops it.
+    is_sensor: bool
+}
+
+/// When a shape meets a mesh, if it does before `fraction`: otherwise the fraction of what it gives is not above zero.
+priv fn impact_with_mesh(mesh: Mesh, scale: Vec3, shape: Shape, solids: Solids, sweep_a: Sweep, sweep_b: Sweep, fraction: f32, is_sensor: bool) -> ToiOutput {
+    let core = shape.geometry.core_points()
+    let proxy = ShapeProxy.new(shape.geometry.cloud(solids, core), shape.geometry.radius())
+    let xf = Transform { p: sweep_a.c1.sub(sweep_a.q1.rotate(sweep_a.local_center)), q: sweep_a.q1 }
+    let xf1 = Transform { p: sweep_b.c1.sub(sweep_b.q1.rotate(sweep_b.local_center)), q: sweep_b.q1 }
+    let xf2 = Transform { p: sweep_b.c2.sub(sweep_b.q2.rotate(sweep_b.local_center)), q: sweep_b.q2 }
+    let s = SurfaceSweep {
+        input: ToiInput { proxy_a: proxy, proxy_b: proxy, sweep_a: sweep_a, sweep_b: sweep_b, max_fraction: fraction },
+        centroid: shape.local_centroid,
+        centroid1: xf.inv_point(xf1.point(shape.local_centroid)), centroid2: xf.inv_point(xf2.point(shape.local_centroid)),
+        core_radius: max_f32(0.5 * shape.geometry.min_extent(solids), LINEAR_SLOP), is_sensor: is_sensor,
+    }
+    let bounds = shape.geometry.swept_aabb(solids, xf1, sweep_b.transform(fraction)).transform(xf.invert())
+    let best = ToiOutput { fraction: 0.0 }
+    let latest = fraction
+    mesh.query(scale, bounds, { a, b, c, _triangle =>
+        impact_with_triangle(mut best, mut latest, s, [a, b, c])
+        true
+    })
+    best
+}
+
+/// Sweeps the shape against one triangle. If they meet before `latest` that is the new one, and `best` how.
+priv fn impact_with_triangle(mut best: ToiOutput, mut latest: f32, s: SurfaceSweep, triangle: [Vec3; 3]) {
+    let normal = triangle[1].sub(triangle[0]).cross(triangle[2].sub(triangle[0])).normalize()
+    let offset1 = normal.dot(s.centroid1.sub(triangle[0]))
+    let offset2 = normal.dot(s.centroid2.sub(triangle[0]))
+    // It began behind, or it ends in front and hardly came nearer.
+    if offset1 < 0.0 || (!s.is_sensor && offset1 - offset2 < s.core_radius && offset2 > s.core_radius) { return }
+
+    let input = ToiInput { proxy_a: ShapeProxy.new(triangle, 0.0), max_fraction: latest, ..s.input }
+    let output = time_of_impact(input)
+    if 0.0 < output.fraction && output.fraction < latest {
+        best = output
+        latest = output.fraction
+    } else if output.fraction == 0.0 {
+        // They touch from the start, so nothing would stop it. At least the middle must not get through.
+        let middle: [Vec3; 1] = [s.centroid]
+        output = time_of_impact(ToiInput { proxy_b: ShapeProxy.new(middle, s.core_radius + LINEAR_SLOP), ..input })
+        if 0.0 < output.fraction && output.fraction < latest {
+            best = output
+            best.used_fallback = true
+            latest = output.fraction
+        }
+    }
+}

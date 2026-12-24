@@ -21,7 +21,7 @@ pub struct RayHit {
 priv fn ray_hit(w: World, shape: i32, origin: Pos, out: CastOutput) -> RayHit {
     RayHit {
         shape: w.shape_id(shape), point: origin.offset(out.point), normal: out.normal, fraction: out.fraction,
-        user_material_id: w.shapes[shape.to_u64()].material.user_material_id, triangle_index: out.triangle_index, child_index: out.child_index,
+        user_material_id: material_at(w, shape, out.triangle_index).user_material_id, triangle_index: out.triangle_index, child_index: out.child_index,
         iterations: out.iterations,
     }
 }
@@ -148,7 +148,7 @@ pub fn World.explode(mut w: World, def: ExplosionDef) fails { WorldError } {
 
 priv fn blast_shape(mut w: World, index: i32, def: ExplosionDef) {
     let shape = w.shapes[index.to_u64()]
-    if shape.explosion_scale == 0.0 { return }
+    if shape.explosion_scale == 0.0 || !shape.geometry.is_convex() { return }
     let xf = w.sim_at(shape.body).transform
     let center = xf.inv_point(def.position)
     let core = shape.geometry.core_points()

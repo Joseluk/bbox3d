@@ -8,6 +8,7 @@ priv fn rank(g: Geometry) -> i32 {
         .Sphere { sphere: _ } => 0,
         .Capsule { capsule: _ } => 1,
         .Hull { hull: _ } => 2,
+        .Mesh { .. } => 3,
     }
 }
 
@@ -31,12 +32,13 @@ priv fn detach_edge(mut w: World, contact: i32, side: i32) {
     w.bodies[body].contact_count -= 1
 }
 
-/// Makes a contact, not touching yet.
+/// Makes a contact, not touching yet. None between two shapes that are not convex.
 pub fn create_contact(mut w: World, first: i32, second: i32, child: i32) {
     // The kind that goes first is fixed, so that there is one function for each two kinds.
     let (a, b) = if rank(w.shapes[first.to_u64()].geometry) < rank(w.shapes[second.to_u64()].geometry) { (second, first) } else { (first, second) }
     let shape_a = w.shapes[a.to_u64()]
     let shape_b = w.shapes[b.to_u64()]
+    if !shape_b.geometry.is_convex() { return }
     let body_a = w.bodies[shape_a.body.to_u64()]
     let body_b = w.bodies[shape_b.body.to_u64()]
 
@@ -55,6 +57,10 @@ pub fn create_contact(mut w: World, first: i32, second: i32, child: i32) {
     if body_a.body_type == .Static || body_b.body_type == .Static { flags = flags | CONTACT_STATIC }
     let either = shape_a.flags | shape_b.flags
     let both = shape_a.flags & shape_b.flags
+    if !shape_a.geometry.is_convex() {
+        flags = flags | SIM_MESH
+        w.patches.open(id)
+    }
     if either & SHAPE_CONTACT_EVENTS != 0 { flags = flags | CONTACT_ENABLE_EVENTS }
     if both & SHAPE_SPECULATIVE != 0 { flags = flags | SIM_SPECULATIVE }
     if both & SHAPE_SPECULATIVE != 0 && body_a.flags & body_b.flags & BODY_ENABLE_CONTACT_RECYCLING != 0 { flags = flags | CONTACT_RECYCLE }
@@ -102,6 +108,7 @@ pub fn destroy_contact(mut w: World, id: i32, wake: bool) {
     w.manifolds.release(w.contact_surfaces[at].manifold_start, w.contact_surfaces[at].manifold_count)
     w.contact_surfaces[at].manifold_start = NONE
     w.contact_surfaces[at].manifold_count = 0
+    if sim.flags & SIM_MESH != 0 { w.patches.close(id) }
 
     let touching = sim.flags & CONTACT_TOUCHING != 0
     if touching && sim.flags & CONTACT_ENABLE_EVENTS != 0 {

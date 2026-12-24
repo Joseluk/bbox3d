@@ -162,13 +162,7 @@ priv fn drop_inner_points(mut points: [FlatPoint], margin: f32) -> u64 {
 
     let kept: u64 = 0
     for i in 0..points.len {
-        let inside = true
-        for k in 0..sides {
-            if normals[k].dot(points[i].p) <= offsets[k] {
-                inside = false
-                break
-            }
-        }
+        let inside = for k in 0..sides { if normals[k].dot(points[i].p) <= offsets[k] { break false } } else { true }
         if !inside {
             points[kept] = points[i]
             kept += 1

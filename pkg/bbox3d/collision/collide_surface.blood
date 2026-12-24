@@ -333,10 +333,9 @@ priv fn make_clusters(mut s: SurfaceScratch, made: u64, xf: Transform, capacity:
         for j in 0..m.count.to_u64() { s.cluster_points[to + j] = s.points[m.start.to_u64() + j] }
         s.clusters[c].count += m.count
     }
-    for i in 0..s.clusters.len() {
-        let c = s.clusters[i]
+    for c in mut s.clusters {
         let from = c.start.to_u64()
-        s.clusters[i].count = reduce_cluster(mut s.cluster_points[from..from + c.count.to_u64()], mut s.flat, c.triangle_normal).to_u32()
+        c.count = reduce_cluster(mut s.cluster_points[from..from + c.count.to_u64()], mut s.flat, c.triangle_normal).to_u32()
     }
     s.clusters.len()
 }

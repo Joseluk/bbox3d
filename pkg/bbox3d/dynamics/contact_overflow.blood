@@ -131,9 +131,8 @@ pub fn prepare_overflow(mut cs: Vec<OverflowContact>, mut ms: Vec<OverflowManifo
         if !(bounces || hits) { pair = Pair { v_a: Vec3.ZERO, w_a: Vec3.ZERO, v_b: Vec3.ZERO, w_b: Vec3.ZERO, ..pair } }
         any_restitution = any_restitution || bounces
 
-        let k = (surface.manifold_count - 1).to_u64()
         for i in 0..surface.manifold_count {
-            ms.push(prepare_manifold(c, surface.tangent_velocity, mut pool.runs[k][(surface.manifold_start + i).to_u64()], pair, floor, warm, bounces || hits, hits))
+            ms.push(prepare_manifold(c, surface.tangent_velocity, mut pool.all[(surface.manifold_start + i).to_u64()], pair, floor, warm, bounces || hits, hits))
         }
         cs.push(c)
     }
@@ -358,19 +357,18 @@ pub fn store_overflow(cs: [OverflowContact], ms: [OverflowManifold], surfaces: [
     let any = false
     for c in cs {
         let start = surfaces[c.contact.to_u64()].manifold_start
-        let k = (c.count - 1).to_u64()
         let fast = false
         for i in 0..c.count {
             let at = (start + i).to_u64()
             let m = ms[(c.start + i).to_u64()]
-            pool.runs[k][at].twist_impulse = m.twist_impulse
-            pool.runs[k][at].friction_impulse = blend2(m.friction_impulse.x, m.tangent1, m.friction_impulse.y, m.tangent2)
-            pool.runs[k][at].rolling_impulse = m.rolling_impulse
+            pool.all[at].twist_impulse = m.twist_impulse
+            pool.all[at].friction_impulse = blend2(m.friction_impulse.x, m.tangent1, m.friction_impulse.y, m.tangent2)
+            pool.all[at].rolling_impulse = m.rolling_impulse
             for j in 0..m.point_count.to_u64() {
-                pool.runs[k][at].points[j].normal_impulse = m.points[j].normal_impulse
-                pool.runs[k][at].points[j].total_normal_impulse = m.points[j].total_normal_impulse
+                pool.all[at].points[j].normal_impulse = m.points[j].normal_impulse
+                pool.all[at].points[j].total_normal_impulse = m.points[j].total_normal_impulse
             }
-            fast = fast || hits_faster_than(pool.runs[k][at], hit_threshold)
+            fast = fast || hits_faster_than(pool.all[at], hit_threshold)
         }
         if fast && contact_sims[c.contact.to_u64()].flags & SIM_ENABLE_HIT_EVENT != 0 {
             hits.set(c.contact)

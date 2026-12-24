@@ -27,7 +27,7 @@ priv struct Pushed { sim: BodySim, linear_velocity: Vec3, angular_velocity: Vec3
 pub fn World.apply_wind(mut w: World, id: ShapeId, wind: Vec3, drag: f32, lift: f32, wake: bool) fails { WorldError } {
     if !wind.is_valid() || !drag.is_finite() || !lift.is_finite() { fail .InvalidInput }
     let shape = w.shapes[w.shape_index(id)?.to_u64()]
-    if w.inv_dt == 0.0 || w.bodies[shape.body.to_u64()].body_type != .Dynamic { return }
+    if w.inv_dt == 0.0 || w.bodies[shape.body.to_u64()].body_type != .Dynamic || !shape.geometry.is_convex() { return }
     let .Some(i) = awake_place(mut w, shape.body, wake) else { return }
     let body = pushed_body(w, i)
     let sim = body.sim
@@ -52,6 +52,7 @@ pub fn World.apply_wind(mut w: World, id: ShapeId, wind: Vec3, drag: f32, lift: 
             Push { force: force, torque: lever.mul_add(capsule.radius, normal).cross(force) }
         }
         .Hull { hull } => wind_on_hull(w.solids.hulls.items[hull.to_u64()], body, wind, drag, lift, density),
+        .Mesh { .. } => Push {},
     }
 
     if drag > 0.0 {

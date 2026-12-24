@@ -19,9 +19,14 @@ pub struct ManifoldPoint {
     pub base_separation: f32 = 0.0,
     /// Which features of the shapes made the point. Finds it again in the next step.
     pub feature_id: u32 = 0,
+    /// The triangle of a mesh that it is on, or `NONE`.
     pub triangle_index: i32 = 0,
     /// It was there in the last step.
     pub persisted: bool = false,
+    /// The part of the triangle that it is on.
+    pub triangle_feature: TriangleFeature = .None,
+    /// Bits like `MESH_CONTACT_SNAPPED`: how it was made.
+    pub mesh_flags: u8 = 0,
 }
 
 /// Up to four points with one normal.
@@ -37,27 +42,23 @@ pub struct Manifold {
     pub point_count: i32 = 0,
 }
 
-/// One list for each length of run, so that a freed run always fits the next contact that needs one as long.
-/// Runs of `n` manifolds start at multiples of `n` in list `n - 1`.
+/// One list for all, and a list of free runs for each length, so that a freed run always fits the next contact that needs one as long.
 pub struct ManifoldPool {
-    pub runs: [Vec<Manifold>; 8]
+    pub all: Vec<Manifold>
     priv free: [Vec<i32>; 8]
 }
 
-pub fn ManifoldPool.new() -> ManifoldPool {
-    ManifoldPool { runs: [[], [], [], [], [], [], [], []], free: [[], [], [], [], [], [], [], []] }
-}
+pub fn ManifoldPool.new() -> ManifoldPool { ManifoldPool { all: [], free: [[], [], [], [], [], [], [], []] } }
 
 /// A run of `count` manifolds, all zero, and where it starts. `NONE` if the count is 0.
 pub fn ManifoldPool.alloc(mut pool: ManifoldPool, count: i32) -> i32 {
     if count == 0 { return NONE }
-    let k = (count - 1).to_u64()
-    if pool.free[k].try_pop() is .Some(start) {
-        for i in 0..count { pool.runs[k][(start + i).to_u64()] = Manifold {} }
+    if pool.free[(count - 1).to_u64()].try_pop() is .Some(start) {
+        for i in 0..count { pool.all[(start + i).to_u64()] = Manifold {} }
         return start
     }
-    let start = count_of(pool.runs[k])
-    for _i in 0..count { pool.runs[k].push(Manifold {}) }
+    let start = count_of(pool.all)
+    for _i in 0..count { pool.all.push(Manifold {}) }
     start
 }
 
@@ -69,6 +70,6 @@ pub fn ManifoldPool.release(mut pool: ManifoldPool, start: i32, count: i32) {
 /// The manifolds of a run.
 @inline
 pub fn ManifoldPool.run(pool: ManifoldPool, start: i32, count: i32) -> [Manifold] {
-    if count == 0 { return pool.runs[0][0..0] }
-    pool.runs[(count - 1).to_u64()][start.to_u64()..(start + count).to_u64()]
+    if count == 0 { return pool.all[0..0] }
+    pool.all[start.to_u64()..(start + count).to_u64()]
 }

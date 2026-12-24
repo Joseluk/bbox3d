@@ -79,7 +79,7 @@ priv fn prepare_colors(mut w: World, warm: f32) -> bool {
             for lane in 0..std.num.min(8u64, ids.len - first) { lanes[lane] = ids[first + lane] }
             let wanted = outdated_lanes(w.step.wide_rest[i], lanes, w.step.outdated)
             if wanted != 0 {
-                load_lanes(mut w.step.wide[i], mut w.step.wide_rest[i], lanes, wanted, w.contact_surfaces, w.contact_sims, w.manifolds.runs[0])
+                load_lanes(mut w.step.wide[i], mut w.step.wide_rest[i], lanes, wanted, w.contact_surfaces, w.contact_sims, w.manifolds.all)
             }
             if prepare_wide_contact(mut w.step.wide[i], mut w.step.wide_rest[i], mut w.step.warm_starts[i], w.step.solver_bodies, w.sets[fixed].sims,
                 w.sets[awake].states, warm) { any = true }
@@ -158,7 +158,7 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
     let slow = store_overflow(w.step.overflow, w.step.overflow_manifolds, w.contact_surfaces, w.contact_sims, mut w.manifolds, w.hit_event_threshold, mut w.step.hits)
     w.step.any_hits = slow
     for c in w.step.colors {
-        if store_wide(w.step.wide[c.start..c.end], mut w.step.wide_rest[c.start..c.end], mut w.manifolds.runs[0], w.hit_event_threshold,
+        if store_wide(w.step.wide[c.start..c.end], mut w.step.wide_rest[c.start..c.end], mut w.manifolds.all, w.hit_event_threshold,
             mut w.step.hits) { w.step.any_hits = true }
     }
 }

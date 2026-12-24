@@ -19,12 +19,13 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
         graph: ConstraintGraph.new(16),
         bodies: Vec.with_capacity<Body>(body_count), body_ids: IdPool.new(), body_names: [],
         sets: move sets, set_ids: move set_ids,
-        shapes: Vec.with_capacity<Shape>(shape_count), shape_ids: IdPool.new(), shape_names: [], fat_aabbs: Vec.with_capacity<AABB>(shape_count),
+        shapes: Vec.with_capacity<Shape>(shape_count), shape_ids: IdPool.new(), shape_names: [], shape_materials: [], fat_aabbs: Vec.with_capacity<AABB>(shape_count),
         solids: Solids.new(), sensors: [], nobody: [],
         contacts: Vec.with_capacity<Contact>(at_least(16, c.contact_count)),
         contact_sims: Vec.with_capacity<ContactSim>(at_least(16, c.contact_count)),
         contact_surfaces: Vec.with_capacity<ContactSurface>(at_least(16, c.contact_count)),
         contact_gaps: Vec.with_capacity<ContactGap>(at_least(16, c.contact_count)), contact_ids: IdPool.new(), manifolds: ManifoldPool.new(),
+        patches: PatchPool {},
         islands: [], island_ids: IdPool.new(), joints: JointStore.new(),
         body_events: [], begin_events: [], end_events: [[], []], end_event_index: 0, hit_events: [],
         sensor_begin_events: [], sensor_end_events: [[], []],
@@ -185,8 +186,23 @@ pub fn World.create_transformed_hull(
     w.create_hull(body, def, made)?
 }
 
+/// Puts a mesh on a body, at a scale that can be another along each axis, and below zero to mirror it. Its front stops what is convex, and two meshes do not
+/// touch. A mesh has no mass. The world keeps one copy of each mesh, however many shapes have it.
+pub fn World.create_mesh(mut w: World, body: BodyId, def: ShapeDef, mesh: Mesh, scale: Vec3) -> ShapeId fails { WorldError } {
+    if mesh.triangle_count() == 0 || !scale.is_valid() { fail .InvalidInput }
+    let id = w.solids.meshes.add(mesh)
+    match try { w.create_shape(body, def, .Mesh { mesh: id, scale: scale.safe_scale() })? } {
+        .Ok(shape) => shape,
+        .Err(e) => {
+            w.solids.meshes.remove(id)
+            fail e
+        }
+    }
+}
+
 priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometry: Geometry) -> ShapeId fails { WorldError } {
     if !def.density.is_finite() || def.density < 0.0 || !def.material.is_valid() { fail .InvalidInput }
+    for material in def.materials { if !material.is_valid() { fail .InvalidInput } }
     let body = w.body_index(body_id)?
     if w.shape_ids.count() >= MAX_SHAPES.to_i32() { fail .TooManyShapes }
 
@@ -195,6 +211,7 @@ priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometr
         w.shapes.push(Shape {})
         w.fat_aabbs.push(AABB {})
         w.shape_names.push("")
+        w.shape_materials.push([])
     }
     let at = id.to_u64()
     let flags: u32 = 0
@@ -209,9 +226,12 @@ priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometr
     let head = w.bodies[b].head_shape
     w.shape_names[at] = def.name.clone()
     w.fat_aabbs[at] = AABB {}
+    w.shape_materials[at].clear()
+    if def.materials.len() > 1 { w.shape_materials[at].append_copy(def.materials) }
     w.shapes[at] = Shape {
         id: id, generation: w.shapes[at].generation.wrapping_add(1), body: body, next_shape: head, flags: flags, density: def.density,
-        explosion_scale: def.explosion_scale, filter: def.filter, material: def.material, geometry: geometry, user_data: def.user_data,
+        explosion_scale: def.explosion_scale, filter: def.filter, geometry: geometry, user_data: def.user_data,
+        material: if def.materials.is_empty() { def.material } else { def.materials[0] }, material_count: std.num.max(count_of(def.materials), 1),
         local_centroid: geometry.centroid(w.solids), aabb_margin: geometry.aabb_margin(w.solids),
     }
     if w.bodies[b].set_index != DISABLED_SET { create_proxy(mut w, id, w.bodies[b].body_type, def.invoke_contact_creation) }
@@ -245,16 +265,20 @@ pub fn World.destroy_shape(mut w: World, shape: ShapeId, update_body_mass: bool)
     if update_body_mass { bbox3d.update_body_mass(mut w, s.body) }
 }
 
-/// Gives back the place of a shape, and its hull. Its links stay, for who is walking through them.
+/// Gives back the place of a shape, and what it is made of. Its links stay, for who is walking through them.
 priv fn release_shape(mut w: World, id: i32) {
-    release_hull(mut w, id)
+    release_geometry(mut w, id)
     w.shapes[id.to_u64()].id = NONE
     w.shape_ids.release(id)
 }
 
-/// Gives up the hull of a shape, if it has one.
-pub fn release_hull(mut w: World, shape: i32) {
-    if w.shapes[shape.to_u64()].geometry is .Hull { hull } { w.solids.hulls.remove(hull) }
+/// Gives up the hull or the mesh of a shape, if it has one.
+pub fn release_geometry(mut w: World, shape: i32) {
+    match w.shapes[shape.to_u64()].geometry {
+        .Hull { hull } => w.solids.hulls.remove(hull),
+        .Mesh { mesh, .. } => w.solids.meshes.remove(mesh),
+        .Sphere { .. } | .Capsule { .. } => (),
+    }
 }
 
 /// Computes the box of a shape, and the fat one for a tree.
