@@ -95,6 +95,9 @@ pub struct StepBuffers {
     pub colors: Vec<ColorRange>
     /// Which groups each color can have.
     pub places: Vec<ColorRange>
+    /// The contacts with surfaces, which can have several manifolds, and which runs of them each color has.
+    pub runs: RunBuffers
+    pub run_ranges: Vec<RunRange>
     /// Contacts of which the solver has to read the points again, by id: since it last ran, their points were computed anew, or they
     /// came into the graph, or one of their bodies changed its place in the awake set.
     pub outdated: BitSet
@@ -132,15 +135,15 @@ pub struct StepBuffers {
     pub toi: ToiIterations
 }
 
-/// Which groups of `StepBuffers.wide` have a color, and which runs of joints.
+/// Which groups of `StepBuffers.wide` have a color, and which runs of joints and of contacts with surfaces.
 @derive(Copy)
-pub struct ColorRange { pub color: i32 = NONE, pub start: u64 = 0, pub end: u64 = 0, pub first_run: u64 = 0, pub last_run: u64 = 0 }
+pub struct ColorRange { pub color: i32 = NONE, pub start: u64 = 0, pub end: u64 = 0, pub first_run: u64 = 0, pub last_run: u64 = 0, pub contact_runs: RunRange = RunRange {} }
 
 pub fn StepBuffers.new() -> StepBuffers {
     StepBuffers {
         poses: [], grown: BitSet.new(1024), awake: BitSet.new(1024), changed: BitSet.new(1024), hits: BitSet.new(1024), any_hits: false,
         awake_islands: BitSet.new(256),
-        wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], outdated: BitSet.new(1024), joints: JointBuffers.new(), overflow: [],
+        wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], runs: RunBuffers {}, run_ranges: [], outdated: BitSet.new(1024), joints: JointBuffers.new(), overflow: [],
         overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
         masses: [], collide: [CollideScratch.new()], surfaces: [SurfaceScratch.new()], local: LocalManifold {}, shapes: [], visitor_points: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0, toi: ToiIterations {},

@@ -25,9 +25,9 @@ priv fn update_surface_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32
     let shape_a = w.shapes[c.shape_a.to_u64()]
     let shape_b = w.shapes[c.shape_b.to_u64()]
     let toucher: Toucher = match shape_b.geometry {
-        .Sphere { sphere } => .Sphere { sphere: sphere },
-        .Capsule { capsule } => .Capsule { capsule: capsule },
-        .Hull { hull } => .Hull { hull: w.solids.hulls.items[hull.to_u64()] },
+        .Sphere { sphere } => Toucher { kind: .Sphere { sphere: sphere }, hull: w.solids.no_hull },
+        .Capsule { capsule } => Toucher { kind: .Capsule { capsule: capsule }, hull: w.solids.no_hull },
+        .Hull { hull } => Toucher { kind: .Hull, hull: w.solids.hulls.items[hull.to_u64()] },
         .Mesh { .. } => return false,
     }
     let one: [SurfaceMaterial; 1] = [shape_a.material]
@@ -39,6 +39,10 @@ priv fn update_surface_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32
             MeshSurface.of(w.solids.meshes.items[mesh.to_u64()], scale), materials, shape_b, toucher, sides, options),
         .Sphere { .. } | .Capsule { .. } | .Hull { .. } => false,
     }
+    w.step.sat_calls += w.step.surfaces[0].sat_calls
+    w.step.sat_cache_hits += w.step.surfaces[0].sat_cache_hits
+    w.step.surfaces[0].sat_calls = 0
+    w.step.surfaces[0].sat_cache_hits = 0
     let hits = touching && (shape_a.flags | shape_b.flags) & SHAPE_HIT_EVENTS != 0
     w.contact_sims[at].flags = if hits { w.contact_sims[at].flags | SIM_ENABLE_HIT_EVENT } else { w.contact_sims[at].flags & ~SIM_ENABLE_HIT_EVENT }
     touching
@@ -155,10 +159,10 @@ priv fn mix_materials<H: StepHooks, S: TriangleSurface>(
     record.friction = inverse * friction
     record.restitution = inverse * restitution
     record.tangent_velocity = sides.xf_a.q.rotate(velocity.scale(inverse)).sub(sides.xf_b.q.rotate(mb.tangent_velocity))
-    let radius = match toucher {
+    let radius = match toucher.kind {
         .Sphere { sphere } => sphere.radius,
         .Capsule { capsule } => capsule.radius,
-        .Hull { hull } => hull.inner_radius,
+        .Hull => toucher.hull.inner_radius,
     }
     record.rolling_resistance = mb.rolling_resistance * radius
 }

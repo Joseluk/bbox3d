@@ -110,9 +110,9 @@ pub fn outdated_lanes(rest: WideRest, ids: [i32; 8], outdated: BitSet) -> u32 {
     lanes
 }
 
-/// Reads contacts, which have one manifold each, and their manifolds into those lanes whose bit in `wanted` is set. A lane of
-/// `NONE` does nothing. The others keep what they have.
-pub fn load_lanes(mut c: WideContact, mut rest: WideRest, ids: [i32; 8], wanted: u32, surfaces: [ContactSurface], contact_sims: [ContactSim],
+/// Reads contacts, and of each the manifold `k`, into those lanes whose bit in `wanted` is set. A lane of `NONE` does nothing, and one of a contact
+/// with fewer manifolds only has its bodies. The others keep what they have.
+pub fn load_lanes(mut c: WideContact, mut rest: WideRest, ids: [i32; 8], k: i32, wanted: u32, surfaces: [ContactSurface], contact_sims: [ContactSim],
     manifolds: [Manifold]) {
     let zero = splat_x8(0.0)
     let cached: [simd<f32, 8>; 8] = [zero; 8]
@@ -145,9 +145,10 @@ pub fn load_lanes(mut c: WideContact, mut rest: WideRest, ids: [i32; 8], wanted:
         let own = surfaces[at]
         let slip = own.tangent_velocity
         materials[lane] = std.simd.f32x8.from_array([own.friction, own.restitution, own.rolling_resistance, slip.x, slip.y, slip.z, 0.0, 0.0])
-        rest.manifolds[lane] = own.manifold_start
+        if k >= own.manifold_count { continue }
+        rest.manifolds[lane] = own.manifold_start + k
 
-        let m = manifolds[own.manifold_start.to_u64()]
+        let m = manifolds[(own.manifold_start + k).to_u64()]
         heads[lane] = std.simd.f32x8.from_array([m.normal.x, m.normal.y, m.normal.z, m.twist_impulse,
             m.friction_impulse.x, m.friction_impulse.y, m.friction_impulse.z, m.rolling_impulse.x])
         rolling_y[lane] = m.rolling_impulse.y
@@ -202,10 +203,42 @@ pub fn load_lanes(mut c: WideContact, mut rest: WideRest, ids: [i32; 8], wanted:
 /// Gets a group ready for the sub-steps, once its lanes are loaded. Says whether any of its contacts can bounce.
 pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_start: WarmStart, bodies: [SolverBody], static_sims: [BodySim],
     states: [BodyState], warm_start_scale: f32) -> bool {
-    let zero = splat_x8(0.0)
-    let one = splat_x8(1.0)
-    let warm = splat_x8(warm_start_scale)
+    let sides = read_bodies(mut c, rest, bodies, static_sims)
+    prepare_manifold_x8(mut c, mut rest, sides, splat_x8(warm_start_scale))
+    warm_start.index_a = c.index_a
+    warm_start.index_b = c.index_b
+    prepare_warm_start(mut warm_start, c, rest)
 
+    // The velocity before the step is only read if somebody needs it.
+    let have_restitution = (rest.restitution > splat_x8(0.0)).any()
+    if rest.hit_lanes != 0 || have_restitution {
+        note_approach(c, mut rest, gather_velocities(states, c.index_a), gather_velocities(states, c.index_b))
+    }
+    have_restitution
+}
+
+/// Notes how fast the bodies part at each point.
+@inline(always)
+priv fn note_approach(c: WideContact, mut rest: WideRest, body_a: Velocityx8, body_b: Velocityx8) {
+    let normal = c.normal
+    for j in 0..c.point_count.to_u64() {
+        let vr_a = body_a.v.add(body_a.w.cross(c.points[j].anchor_a))
+        let vr_b = body_b.v.add(body_b.w.cross(c.points[j].anchor_b))
+        rest.relative_velocity[j] = normal.dot(vr_b.sub(vr_a))
+    }
+}
+
+/// The bodies of eight contacts, as all their manifolds see them.
+@derive(Copy)
+priv struct WideSides {
+    mass_a: WideMass, mass_b: WideMass,
+    /// How the bodies turned since the points were computed. Only filled if those of any lane are of an earlier step.
+    turn_a: WideTurn, turn_b: WideTurn,
+}
+
+@inline(always)
+priv fn read_bodies(mut c: WideContact, rest: WideRest, bodies: [SolverBody], static_sims: [BodySim]) -> WideSides {
+    let zero = splat_x8(0.0)
     let masses_a: [simd<f32, 8>; 8] = [zero; 8]
     let masses_b: [simd<f32, 8>; 8] = [zero; 8]
     let poses_a: [simd<f32, 8>; 8] = [zero; 8]
@@ -223,8 +256,23 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
         poses_a[lane] = body_a.pose
         poses_b[lane] = body_b.pose
     }
-    let mass_a = wide_mass(masses_a)
-    let mass_b = wide_mass(masses_b)
+    let none = Vec3x8.zero()
+    let turn_a = WideTurn { turned: Matrix3x8 { cx: none, cy: none, cz: none }, center: none }
+    let turn_b = turn_a
+    if rest.recycled_lanes != 0 {
+        turn_a = wide_turn(poses_a, rest.cached_a)
+        turn_b = wide_turn(poses_b, rest.cached_b)
+    }
+    WideSides { mass_a: wide_mass(masses_a), mass_b: wide_mass(masses_b), turn_a: turn_a, turn_b: turn_b }
+}
+
+@inline(always)
+priv fn prepare_manifold_x8(mut c: WideContact, mut rest: WideRest, sides: WideSides, warm: simd<f32, 8>) {
+    let zero = splat_x8(0.0)
+    let one = splat_x8(1.0)
+    let none = Vec3x8.zero()
+    let (mass_a, mass_b) = (sides.mass_a, sides.mass_b)
+    let (turn_a, turn_b) = (sides.turn_a, sides.turn_b)
     let m_a = mass_a.inv_mass
     let m_b = mass_b.inv_mass
     let i_a = mass_a.inv_inertia
@@ -244,18 +292,10 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     c.friction_impulse_x = warm * rest.friction_impulse.dot(tangent1)
     c.friction_impulse_y = warm * rest.friction_impulse.dot(tangent2)
     let point_counts = std.simd.i32x8.from_array(rest.point_counts)
-    rest.rolling_mask = (rest.rolling_resistance > zero) & (std.simd.i32x8.from_array(rest.contacts) != std.simd.i32x8.splat(NONE))
+    rest.rolling_mask = (rest.rolling_resistance > zero) & (std.simd.i32x8.from_array(rest.manifolds) != std.simd.i32x8.splat(NONE))
     rest.rolling_impulse = keep3_x8(rest.rolling_impulse.scale(warm), rest.rolling_mask)
     rest.rolling_mass = if c.rolls { i_ab.invert() } else { SymMatrix3x8.zero() }
 
-    // How the bodies turned since the points were computed. Only read if they are of an earlier step.
-    let none = Vec3x8.zero()
-    let turn_a = WideTurn { turned: Matrix3x8 { cx: none, cy: none, cz: none }, center: none }
-    let turn_b = turn_a
-    if rest.recycled_lanes != 0 {
-        turn_a = wide_turn(poses_a, rest.cached_a)
-        turn_b = wide_turn(poses_b, rest.cached_b)
-    }
     let dc = turn_b.center.sub(turn_a.center)
     let recycled = lanes_of(rest.recycled_lanes)
 
@@ -279,12 +319,12 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
 
         // Points that are far count less for the friction center, down to nearly nothing, so that it never jumps.
         let near = splat_x8(2.0) - separation * splat_x8(1.0 / SPECULATIVE_DISTANCE)
-        let weight = keep_x8(std.simd.f32x8.min(std.simd.f32x8.max(near, splat_x8(MIN_FRICTION_WEIGHT)), one), present)
+        let weight = keep_x8(min_x8(max_x8(near, splat_x8(MIN_FRICTION_WEIGHT)), one), present)
         center_a = center_a.mul_add(weight, r_a)
         center_b = center_b.mul_add(weight, r_b)
         total_weight = total_weight + weight
 
-        let lifted = blend_x8(separation, std.simd.f32x8.max(separation, floor), separation > splat_x8(TOI_RIGID_SEPARATION_LIMIT))
+        let lifted = blend_x8(separation, max_x8(separation, floor), separation > splat_x8(TOI_RIGID_SEPARATION_LIMIT))
         let rn_a = r_a.cross(normal)
         let rn_b = r_b.cross(normal)
         let k_normal = m_a + m_b + rn_a.dot(i_a.mul_vec(rn_a)) + rn_b.dot(i_b.mul_vec(rn_b))
@@ -329,21 +369,4 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
 
     let k_twist = normal.dot(i_ab.mul_vec(normal))
     c.twist_mass = keep_x8(one / k_twist, k_twist > zero)
-
-    warm_start.index_a = c.index_a
-    warm_start.index_b = c.index_b
-    prepare_warm_start(mut warm_start, c, rest)
-
-    // The velocity before the step is only read if somebody needs it.
-    let have_restitution = (rest.restitution > zero).any()
-    if rest.hit_lanes != 0 || have_restitution {
-        let body_a = gather_velocities(states, c.index_a)
-        let body_b = gather_velocities(states, c.index_b)
-        for j in 0..c.point_count.to_u64() {
-            let vr_a = body_a.v.add(body_a.w.cross(c.points[j].anchor_a))
-            let vr_b = body_b.v.add(body_b.w.cross(c.points[j].anchor_b))
-            rest.relative_velocity[j] = normal.dot(vr_b.sub(vr_a))
-        }
-    }
-    have_restitution
 }

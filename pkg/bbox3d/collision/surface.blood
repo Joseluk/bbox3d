@@ -70,8 +70,16 @@ impl TriangleSurface for MeshSurface {
 
 /// What touches a surface.
 @derive(Copy)
-pub enum Toucher {
+pub struct Toucher {
+    pub kind: ToucherKind
+    /// Which one, if it is a hull, and else any. It is not in `ToucherKind` so that there always is one: the compiler can read what is behind it
+    /// before it knows what kind this is.
+    pub hull: view Hull
+}
+
+@derive(Copy)
+pub enum ToucherKind {
     Sphere { sphere: Sphere }
     Capsule { capsule: Capsule }
-    Hull { hull: view Hull }
+    Hull
 }

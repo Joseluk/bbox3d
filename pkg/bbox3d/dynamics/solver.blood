@@ -1,5 +1,5 @@
 /// Solves the joints and contacts of all awake bodies, in sub-steps. The order of what is done here is the order that gives the bits: for
-/// each stage first the overflow and then color by color, and in each of these first the joints and then the contacts.
+/// each stage first the overflow and then color by color, and in each of these first the joints and then the contacts, those with surfaces last.
 namespace bbox3d
 
 /// The times of a step.
@@ -57,9 +57,14 @@ priv fn lay_out_colors(mut w: World) {
     }
 
     w.step.colors.clear()
+    lay_out_runs(mut w.step.runs, mut w.step.run_ranges, w.graph.colors, w.contact_surfaces)
     for i in 0..OVERFLOW_COLOR.to_u64() {
         let n = group_count(w, i)
-        if n > 0 || !w.graph.colors[i].joints.is_empty() { w.step.colors.push(ColorRange { color: i.to_i32(), start: w.step.places[i].start, end: w.step.places[i].start + n }) }
+        let runs = w.step.run_ranges[i]
+        if n > 0 || runs.start < runs.end || !w.graph.colors[i].joints.is_empty() {
+            let start = w.step.places[i].start
+            w.step.colors.push(ColorRange { color: i.to_i32(), start: start, end: start + n, contact_runs: runs })
+        }
     }
 }
 
@@ -79,12 +84,17 @@ priv fn prepare_colors(mut w: World, warm: f32) -> bool {
             for lane in 0..std.num.min(8u64, ids.len - first) { lanes[lane] = ids[first + lane] }
             let wanted = outdated_lanes(w.step.wide_rest[i], lanes, w.step.outdated)
             if wanted != 0 {
-                load_lanes(mut w.step.wide[i], mut w.step.wide_rest[i], lanes, wanted, w.contact_surfaces, w.contact_sims, w.manifolds.all)
+                load_lanes(mut w.step.wide[i], mut w.step.wide_rest[i], lanes, 0, wanted, w.contact_surfaces, w.contact_sims, w.manifolds.all)
             }
             if prepare_wide_contact(mut w.step.wide[i], mut w.step.wide_rest[i], mut w.step.warm_starts[i], w.step.solver_bodies, w.sets[fixed].sims,
                 w.sets[awake].states, warm) { any = true }
         }
     }
+    let sources = RunSources {
+        surfaces: w.contact_surfaces[..], contact_sims: w.contact_sims[..], manifolds: w.manifolds.all[..], bodies: w.step.solver_bodies[..],
+        static_sims: w.sets[fixed].sims[..], states: w.sets[awake].states[..],
+    }
+    if prepare_runs(mut w.step.runs, sources, w.step.outdated, warm) { any = true }
     w.step.outdated.reset(w.contact_ids.capacity().to_u64())
     any
 }
@@ -119,6 +129,7 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
         for c in w.step.colors {
             warm_start_joints(w.step.joints, mut w.sets[awake].states, c)
             warm_start_wide(mut w.sets[awake].states, w.step.warm_starts[c.start..c.end])
+            warm_start_wide(mut w.sets[awake].states, w.step.runs.warm[c.contact_runs.start..c.contact_runs.end])
         }
 
         hooks.phase(.Solve)
@@ -128,6 +139,7 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
             solve_joints(mut w.step.joints, mut w.sets[awake].states, c, joint_step, true)
             note_loud_joints(mut w.step.joints, w.joints.sims, c, t.inv_h)
             push_wide(mut w.sets[awake].states, mut w.step.wide[c.start..c.end], k)
+            push_runs(mut w.sets[awake].states, mut w.step.runs, c.contact_runs, k)
         }
 
         hooks.phase(.IntegratePositions)
@@ -141,6 +153,7 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
             solve_joints(mut w.step.joints, mut w.sets[awake].states, c, joint_step, false)
             solve_wide(mut w.sets[awake].states, mut w.step.wide[c.start..c.end], mut w.step.wide_rest[c.start..c.end],
                 mut w.step.warm_starts[c.start..c.end], k, last)
+            solve_runs(mut w.sets[awake].states, mut w.step.runs, c.contact_runs, k, last)
         }
     }
 
@@ -148,7 +161,10 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
     if any_restitution {
         for _round in 0..w.restitution_iterations {
             restitution_overflow(mut w.sets[awake].states, w.step.overflow, mut w.step.overflow_manifolds, k)
-            for c in w.step.colors { restitution_wide(mut w.sets[awake].states, mut w.step.wide[c.start..c.end], mut w.step.wide_rest[c.start..c.end], k) }
+            for c in w.step.colors {
+                restitution_wide(mut w.sets[awake].states, mut w.step.wide[c.start..c.end], mut w.step.wide_rest[c.start..c.end], k)
+                restitution_runs(mut w.sets[awake].states, mut w.step.runs, c.contact_runs, k)
+            }
         }
     }
 
@@ -161,4 +177,5 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
         if store_wide(w.step.wide[c.start..c.end], mut w.step.wide_rest[c.start..c.end], mut w.manifolds.all, w.hit_event_threshold,
             mut w.step.hits) { w.step.any_hits = true }
     }
+    if store_runs(mut w.step.runs, mut w.manifolds.all, w.hit_event_threshold, mut w.step.hits) { w.step.any_hits = true }
 }

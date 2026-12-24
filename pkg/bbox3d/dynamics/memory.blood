@@ -61,6 +61,10 @@ priv fn SurfaceScratch.byte_count(s: SurfaceScratch) -> u64 {
     bytes_of(s.found) + bytes_of(s.survivors) + bytes_of(s.points) + bytes_of(s.manifolds) + bytes_of(s.clusters) + bytes_of(s.cluster_points) + bytes_of(s.flat)
 }
 
+priv fn RunBuffers.byte_count(r: RunBuffers) -> u64 {
+    bytes_of(r.wide) + bytes_of(r.rest) + bytes_of(r.warm) + bytes_of(r.runs) + bytes_of(r.ids) + bytes_of(r.places)
+}
+
 priv fn PatchPool.byte_count(pool: PatchPool) -> u64 {
     let runs = bytes_of(pool.free)
     for f in pool.free { runs += bytes_of(f) }
@@ -100,7 +104,7 @@ pub fn World.memory_use(w: World) -> MemoryUse {
 
 priv fn StepBuffers.byte_count(s: StepBuffers) -> u64 {
     let marks = s.grown.byte_count() + s.awake.byte_count() + s.changed.byte_count() + s.hits.byte_count() + s.awake_islands.byte_count() + s.outdated.byte_count()
-    let solver = bytes_of(s.wide) + bytes_of(s.wide_rest) + bytes_of(s.warm_starts) + bytes_of(s.colors) + bytes_of(s.places) + bytes_of(s.overflow) +
+    let solver = bytes_of(s.wide) + bytes_of(s.wide_rest) + bytes_of(s.warm_starts) + bytes_of(s.colors) + bytes_of(s.places) + s.runs.byte_count() + bytes_of(s.run_ranges) + bytes_of(s.overflow) +
         bytes_of(s.overflow_manifolds) + bytes_of(s.solver_bodies) + bytes_of(s.motions) + bytes_of(s.gyroscopes) + bytes_of(s.velocities)
     let pairs = bytes_of(s.pairs.keys) + bytes_of(s.pairs.meetings) + bytes_of(s.pairs.candidates)
     let split = bytes_of(s.split.parents) + bytes_of(s.split.ranks) + bytes_of(s.split.root_map) + bytes_of(s.split.contact_places) + bytes_of(s.split.joint_places) + bytes_of(s.split.body_totals) +

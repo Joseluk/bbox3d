@@ -19,6 +19,8 @@ pub struct PatchPool {
     /// By the ids of the contacts, as long as the greatest one with a surface.
     pub patches: Vec<Patch> = [],
     pub caches: TriangleCaches = TriangleCaches {},
+    /// How much of the lists is in runs, free or not. They can be longer.
+    priv used: u64 = 0,
     priv free: Vec<Vec<i32>> = [],
 }
 
@@ -45,8 +47,9 @@ priv fn alloc_run(mut pool: PatchPool, count: i32) -> (i32, i32) {
     }
     while count_of(pool.free) <= size { pool.free.push([]) }
     if pool.free[size.to_u64()].try_pop() is .Some(start) { return (start, size) }
-    let start = pool.caches.triangles.len()
+    let start = pool.used
     let end = start + room.to_u64()
+    pool.used = end
     grow_to(mut pool.caches.triangles, end, 0)
     grow_to(mut pool.caches.sat, end, SatCache {})
     grow_to(mut pool.caches.simplex, end, SimplexCache {})

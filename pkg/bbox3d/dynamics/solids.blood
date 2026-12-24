@@ -1,9 +1,14 @@
 /// What the shapes of a world are made of and share. A shape has only a place in here.
 namespace bbox3d
 
-pub struct Solids { pub hulls: SharedTable<Hull>, pub meshes: SharedTable<Mesh> }
+pub struct Solids {
+    pub hulls: SharedTable<Hull>
+    pub meshes: SharedTable<Mesh>
+    /// Always empty, for who has to name a hull and has none.
+    pub no_hull: Hull
+}
 
-pub fn Solids.new() -> Solids { Solids { hulls: SharedTable.new<Hull>(), meshes: SharedTable.new<Mesh>() } }
+pub fn Solids.new() -> Solids { Solids { hulls: SharedTable.new<Hull>(), meshes: SharedTable.new<Mesh>(), no_hull: Hull {} } }
 
 impl Shareable for Hull {
     fn content_hash(self_: Self) -> u64 { self_.hash }

@@ -170,7 +170,7 @@ pub fn collide_surface<S: TriangleSurface>(
 ) -> u64 {
     let end = start + count
     let reach = triangle_reach(options.speculative)
-    let bounds: Option<AABB> = if toucher is .Hull { hull } { .Some(hull.aabb) } else { .None }
+    let bounds: Option<AABB> = if toucher.kind is .Hull { .Some(toucher.hull.aabb) } else { .None }
     let survivor_count = find_survivors(mut s.survivors, surface, caches.triangles[start..end], mut caches.sat[start..end], bounds, xf, reach)
     if survivor_count == 0 { return 0 }
 
@@ -186,10 +186,10 @@ pub fn collide_surface<S: TriangleSurface>(
         let room = std.num.min(capacity - total, MOST_TRIANGLE_POINTS)
         grow_to(mut s.points, total + room, LocalManifoldPoint {})
         let corners = s.survivors[i].corners
-        let m = match toucher {
-            .Hull { hull } => {
+        let m = match toucher.kind {
+            .Hull => {
                 if options.is_fast && caches.sat[at].kind == .EdgePair { caches.sat[at] = SatCache {} }
-                let found = collide_triangle_and_hull(mut s.points[total..total + room], mut caches.sat[at], mut s.hulls, corners, hull, options.speculative)
+                let found = collide_triangle_and_hull(mut s.points[total..total + room], mut caches.sat[at], mut s.hulls, corners, toucher.hull, options.speculative)
                 s.sat_calls += 1
                 if caches.sat[at].hit { s.sat_cache_hits += 1 }
                 found
@@ -218,7 +218,7 @@ pub fn collide_surface<S: TriangleSurface>(
         made += 1
         total += m.point_count
     }
-    if options.handle_ghosts && toucher is .Hull { hull } { drop_what_is_below(mut s, survivor_count, made, hull) }
+    if options.handle_ghosts && toucher.kind is .Hull { drop_what_is_below(mut s, survivor_count, made, toucher.hull) }
     make_clusters(mut s, made, xf, options.capacity)
 }
 
@@ -237,7 +237,7 @@ priv fn handle_ghost<S: TriangleSurface>(
     if verdict == .Skip && least < -2.0 * LINEAR_SLOP {
         // Deep inside, the neighbor may be seen from behind, and then nobody would have it.
         mesh_flags = mesh_flags | MESH_CONTACT_DEEP
-        if toucher is .Sphere { sphere } {
+        if toucher.kind is .Sphere { sphere } {
             let normal = Vec3.ZERO
             if owner is .Some(edge) && surface.neighbor_normal(t.index, edge, mut normal) &&
                 t.turn.mul_vec(normal).dot(sphere.center.sub(t.corners[edge])) < 0.0 { verdict = .Admit }
@@ -248,14 +248,14 @@ priv fn handle_ghost<S: TriangleSurface>(
     if verdict != .Admit {
         m.point_count = 0
         if verdict == .Snap {
-            match toucher {
+            match toucher.kind {
                 .Capsule { capsule } => {
                     let plane = Plane.from_points(t.corners[0], t.corners[1], t.corners[2])
                     m = capsule_on_triangle_face(mut s.points[start..start + room], t.corners, plane, capsule)
                 }
-                .Hull { hull } => {
-                    m = snap_hull_to_triangle(mut s.points[start..start + room], mut sat, mut s.hulls, t.corners, hull, speculative)
-                    if least > 0.0 { touch_boundary(surface, mut m, mut s.points[start..start + room], t, hull, triangle_reach(speculative)) }
+                .Hull => {
+                    m = snap_hull_to_triangle(mut s.points[start..start + room], mut sat, mut s.hulls, t.corners, toucher.hull, speculative)
+                    if least > 0.0 { touch_boundary(surface, mut m, mut s.points[start..start + room], t, toucher.hull, triangle_reach(speculative)) }
                 }
                 // Off the face there is nothing to snap it to.
                 .Sphere { sphere: _ } => ()

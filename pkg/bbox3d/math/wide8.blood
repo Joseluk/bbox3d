@@ -81,6 +81,14 @@ pub fn keep_x8(a: simd<f32, 8>, mask: simd<bool, 8>) -> simd<f32, 8> { std.simd.
 @inline(always)
 pub fn blend_x8(a: simd<f32, 8>, b: simd<f32, 8>, mask: simd<bool, 8>) -> simd<f32, 8> { std.simd.f32x8.select(mask, b, a) }
 
+/// The greater of each lane, and `b` if they are equal. That of the standard library is sometimes a call.
+@inline(always)
+pub fn max_x8(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.select(a > b, a, b) }
+
+/// The smaller of each lane, and `b` if they are equal.
+@inline(always)
+pub fn min_x8(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.select(a < b, a, b) }
+
 /// The greatest lane, in every lane.
 @inline(always)
 pub fn max_lane_x8(a: simd<f32, 8>) -> simd<f32, 8> {
