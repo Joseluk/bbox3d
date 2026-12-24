@@ -2,7 +2,7 @@
 // Box3D and writing down its calls. So a scene is written once, in C, and those of Box3D itself are used as they are.
 //
 // Words are separated by one space. A float is the eight hexadecimal digits of its bits, and all else is decimal. Bodies, shapes, joints,
-// hulls and meshes are numbered from 0 in the order in which they are made. KEYS are pairs of a name and its values, only for what is not
+// hulls, meshes, height fields and compounds are numbered from 0 in the order in which they are made. KEYS are pairs of a name and its values, only for what is not
 // as in the default definition: scene_keys.c has their names.
 //
 //   # ANYTHING                                     a comment
@@ -11,6 +11,7 @@
 //   rock RADIUS                                    another
 //   complex RADIUS                                 another
 //   cylinder HEIGHT RADIUS Y SIDES                 another
+//   cone HEIGHT RADIUS RADIUS SIDES                another
 //   points MAX N X Y Z ...                         another, of N points, with at most MAX vertices
 //   grid NX NZ CELL MATERIALS 0|1                  makes a mesh. The last says whether to look at its edges
 //   wave NX NZ CELL AMPLITUDE ROWS COLUMNS         another
@@ -20,11 +21,20 @@
 //   platform X Y Z HEIGHT TOP BOTTOM               another
 //   triangles WELD TOLERANCE MEDIAN EDGES CLOCKWISE N COUNT MATERIALS X Y Z ... A B C ... M ...
 //                                                  another, of N points. MATERIALS says whether there is an M for each triangle
+//   field NX NZ SX SY SZ LOWEST HIGHEST CLOCKWISE MATERIALS H ... M ...
+//                                                  makes a height field. MATERIALS says whether there is an M for each cell
+//   wave-field ROWS COLUMNS SX SY SZ FREQUENCY FREQUENCY 0|1
+//                                                  another, of waves along rows and columns. The last says whether it has holes
+//   flat-field ROWS COLUMNS SX SY SZ 0|1           another
+//   compound K MATERIAL ... N X Y Z X Y Z RADIUS M ... N HULL PX PY PZ QX QY QZ QS M ... N MESH PX PY PZ QX QY QZ QS SX SY SZ COUNT M ... N X Y Z RADIUS M ...
+//                                                  makes a compound, of capsules, hulls, meshes and spheres. M is one of the K materials
 //   body KEYS                                      makes a body
 //   sphere BODY X Y Z RADIUS KEYS                  makes a shape
 //   capsule BODY X Y Z X Y Z RADIUS KEYS           another
 //   hull BODY HULL KEYS                            another
 //   mesh BODY MESH SX SY SZ KEYS                   another, at a scale
+//   field-shape BODY FIELD KEYS                    another
+//   compound-shape BODY COMPOUND KEYS              another
 //   mass-from-shapes BODY                          computes its mass from its shapes
 //   destroy BODY
 //   destroy-shape SHAPE UPDATE-MASS

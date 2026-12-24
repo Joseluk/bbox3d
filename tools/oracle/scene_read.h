@@ -17,3 +17,6 @@ void ReadKeys( const Key* keys, const Key* more, void* def );
 // Makes a hull or a mesh, if that is what the line that begins with `word` asks for, or else null.
 b3HullData* ReadHull( const char* word );
 b3MeshData* ReadMesh( const char* word );
+b3HeightFieldData* ReadField( const char* word );
+// Of hulls and meshes that were made before.
+b3CompoundData* ReadCompound( const char* word, b3HullData* const* hulls, b3MeshData* const* meshes );

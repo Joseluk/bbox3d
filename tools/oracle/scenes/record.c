@@ -19,6 +19,11 @@ static int s_hullCount;
 static int s_jointCount;
 static uint64_t* s_meshes;
 static int s_meshCount;
+static uint64_t* s_fields;
+static int s_fieldCount;
+// Compounds have no hash. These stay where they are until the scene is over.
+static const b3CompoundData** s_compounds;
+static int s_compoundCount;
 
 void StartRecording( const char* path, const char* name )
 {
@@ -32,6 +37,8 @@ void StartRecording( const char* path, const char* name )
 	s_jointCount = 0;
 	s_hullCount = 0;
 	s_meshCount = 0;
+	s_fieldCount = 0;
+	s_compoundCount = 0;
 	fprintf( s_file, "# %s\n", name );
 }
 
@@ -227,6 +234,11 @@ b3BoxHull Record_MakeBoxHull( float hx, float hy, float hz )
 	return Record_MakeTransformedBoxHull( hx, hy, hz, b3Transform_identity );
 }
 
+b3BoxHull Record_MakeCubeHull( float halfWidth )
+{
+	return Record_MakeBoxHull( halfWidth, halfWidth, halfWidth );
+}
+
 b3HullData* Record_CreateRock( float radius )
 {
 	b3HullData* hull = b3CreateRock( radius );
@@ -258,6 +270,18 @@ b3HullData* Record_CreateCylinder( float height, float radius, float yOffset, in
 	{
 		fprintf( s_file, "cylinder" );
 		Vec( (b3Vec3){ height, radius, yOffset } );
+		fprintf( s_file, " %d\n", sides );
+	}
+	return hull;
+}
+
+b3HullData* Record_CreateCone( float height, float radius1, float radius2, int sides )
+{
+	b3HullData* hull = b3CreateCone( height, radius1, radius2, sides );
+	if ( AddHull( hull ) )
+	{
+		fprintf( s_file, "cone" );
+		Vec( (b3Vec3){ height, radius1, radius2 } );
 		fprintf( s_file, " %d\n", sides );
 	}
 	return hull;
@@ -381,6 +405,173 @@ b3MeshData* Record_CreateMesh( const b3MeshDef* def, int* degenerates, int capac
 	return mesh;
 }
 
+static bool AddField( const b3HeightFieldData* field )
+{
+	if ( field == NULL || Find( s_fields, s_fieldCount, field->hash ) >= 0 )
+	{
+		return false;
+	}
+	s_fields = realloc( s_fields, ( s_fieldCount + 1 ) * sizeof( uint64_t ) );
+	s_fields[s_fieldCount++] = field->hash;
+	return true;
+}
+
+b3HeightFieldData* Record_CreateHeightField( const b3HeightFieldDef* def )
+{
+	b3HeightFieldData* field = b3CreateHeightField( def );
+	if ( AddField( field ) )
+	{
+		fprintf( s_file, "field %d %d", def->countX, def->countZ );
+		Vec( def->scale );
+		Floats( &def->globalMinimumHeight, 1 );
+		Floats( &def->globalMaximumHeight, 1 );
+		fprintf( s_file, " %d %d", def->clockwiseWinding, def->materialIndices != NULL );
+		Floats( def->heights, def->countX * def->countZ );
+		for ( int i = 0; def->materialIndices != NULL && i < ( def->countX - 1 ) * ( def->countZ - 1 ); ++i )
+		{
+			fprintf( s_file, " %d", def->materialIndices[i] );
+		}
+		Line();
+	}
+	return field;
+}
+
+b3HeightFieldData* Record_CreateWave( int rows, int columns, b3Vec3 scale, float rowFrequency, float columnFrequency, bool holes )
+{
+	b3HeightFieldData* field = b3CreateWave( rows, columns, scale, rowFrequency, columnFrequency, holes );
+	if ( AddField( field ) )
+	{
+		fprintf( s_file, "wave-field %d %d", rows, columns );
+		Vec( scale );
+		Floats( &rowFrequency, 1 );
+		Floats( &columnFrequency, 1 );
+		fprintf( s_file, " %d", holes );
+		Line();
+	}
+	return field;
+}
+
+b3HeightFieldData* Record_CreateGrid( int rows, int columns, b3Vec3 scale, bool holes )
+{
+	b3HeightFieldData* field = b3CreateGrid( rows, columns, scale, holes );
+	if ( AddField( field ) )
+	{
+		fprintf( s_file, "flat-field %d %d", rows, columns );
+		Vec( scale );
+		fprintf( s_file, " %d", holes );
+		Line();
+	}
+	return field;
+}
+
+// The materials of a compound, each once. A scene does not say their colors, which change nothing in a step.
+static b3SurfaceMaterial* s_materials;
+static int s_materialCount;
+
+static int MaterialNumber( const b3SurfaceMaterial* material )
+{
+	for ( int i = 0; i < s_materialCount; ++i )
+	{
+		if ( memcmp( s_materials + i, material, sizeof( b3SurfaceMaterial ) ) == 0 )
+		{
+			return i;
+		}
+	}
+	s_materials = realloc( s_materials, ( s_materialCount + 1 ) * sizeof( b3SurfaceMaterial ) );
+	s_materials[s_materialCount] = *material;
+	return s_materialCount++;
+}
+
+b3CompoundData* Record_CreateCompound( const b3CompoundDef* def )
+{
+	b3CompoundData* compound = b3CreateCompound( def );
+	s_compounds = realloc( s_compounds, ( s_compoundCount + 1 ) * sizeof( b3CompoundData* ) );
+	s_compounds[s_compoundCount++] = compound;
+
+	s_materialCount = 0;
+	for ( int i = 0; i < def->capsuleCount; ++i )
+	{
+		MaterialNumber( &def->capsules[i].material );
+	}
+	for ( int i = 0; i < def->hullCount; ++i )
+	{
+		MaterialNumber( &def->hulls[i].material );
+	}
+	for ( int i = 0; i < def->meshCount; ++i )
+	{
+		for ( int k = 0; k < def->meshes[i].materialCount; ++k )
+		{
+			MaterialNumber( def->meshes[i].materials + k );
+		}
+	}
+	for ( int i = 0; i < def->sphereCount; ++i )
+	{
+		MaterialNumber( &def->spheres[i].material );
+	}
+	fprintf( s_file, "compound %d", s_materialCount );
+	for ( int i = 0; i < s_materialCount; ++i )
+	{
+		const b3SurfaceMaterial* m = s_materials + i;
+		Floats( &m->friction, 1 );
+		Floats( &m->restitution, 1 );
+		Floats( &m->rollingResistance, 1 );
+		Vec( m->tangentVelocity );
+		fprintf( s_file, " %" PRIu64, m->userMaterialId );
+	}
+	fprintf( s_file, " %d", def->capsuleCount );
+	for ( int i = 0; i < def->capsuleCount; ++i )
+	{
+		const b3CompoundCapsuleDef* c = def->capsules + i;
+		Vec( c->capsule.center1 );
+		Vec( c->capsule.center2 );
+		Floats( &c->capsule.radius, 1 );
+		fprintf( s_file, " %d", MaterialNumber( &c->material ) );
+	}
+	fprintf( s_file, " %d", def->hullCount );
+	for ( int i = 0; i < def->hullCount; ++i )
+	{
+		const b3CompoundHullDef* h = def->hulls + i;
+		int number = Find( s_hulls, s_hullCount, h->hull->hash );
+		if ( number < 0 )
+		{
+			Fail( "a hull that was not made in a way that a scene can say" );
+		}
+		fprintf( s_file, " %d", number );
+		Vec( h->transform.p );
+		Quat( h->transform.q );
+		fprintf( s_file, " %d", MaterialNumber( &h->material ) );
+	}
+	fprintf( s_file, " %d", def->meshCount );
+	for ( int i = 0; i < def->meshCount; ++i )
+	{
+		const b3CompoundMeshDef* m = def->meshes + i;
+		int number = Find( s_meshes, s_meshCount, m->meshData->hash );
+		if ( number < 0 )
+		{
+			Fail( "a mesh that was not made in a way that a scene can say" );
+		}
+		fprintf( s_file, " %d", number );
+		Vec( m->transform.p );
+		Quat( m->transform.q );
+		Vec( m->scale );
+		fprintf( s_file, " %d", m->materialCount );
+		for ( int k = 0; k < m->materialCount; ++k )
+		{
+			fprintf( s_file, " %d", MaterialNumber( m->materials + k ) );
+		}
+	}
+	fprintf( s_file, " %d", def->sphereCount );
+	for ( int i = 0; i < def->sphereCount; ++i )
+	{
+		const b3CompoundSphereDef* c = def->spheres + i;
+		Vec( c->sphere.center );
+		Floats( &c->sphere.radius, 1 );
+		fprintf( s_file, " %d", MaterialNumber( &c->material ) );
+	}
+	Line();
+	return compound;
+}
+
 b3BodyId Record_CreateBody( b3WorldId world, const b3BodyDef* def )
 {
 	b3BodyDef defaults = b3DefaultBodyDef();
@@ -451,6 +642,34 @@ b3ShapeId Record_CreateMeshShape( b3BodyId body, const b3ShapeDef* def, const b3
 	Vec( scale );
 	b3ShapeDef own = ShapeDef( def );
 	return b3CreateMeshShape( body, &own, mesh, scale );
+}
+
+b3ShapeId Record_CreateHeightFieldShape( b3BodyId body, const b3ShapeDef* def, const b3HeightFieldData* field )
+{
+	int number = Find( s_fields, s_fieldCount, field->hash );
+	if ( number < 0 )
+	{
+		Fail( "a height field that was not made in a way that a scene can say" );
+	}
+	fprintf( s_file, "field-shape %d %d", BodyNumber( body ), number );
+	b3ShapeDef own = ShapeDef( def );
+	return b3CreateHeightFieldShape( body, &own, field );
+}
+
+b3ShapeId Record_CreateBakedCompoundShape( b3BodyId body, b3ShapeDef* def, const b3CompoundData* compound )
+{
+	int number = s_compoundCount - 1;
+	while ( number >= 0 && s_compounds[number] != compound )
+	{
+		number -= 1;
+	}
+	if ( number < 0 )
+	{
+		Fail( "a compound that was not made in a way that a scene can say" );
+	}
+	fprintf( s_file, "compound-shape %d %d", BodyNumber( body ), number );
+	b3ShapeDef own = ShapeDef( def );
+	return b3CreateBakedCompoundShape( body, &own, compound );
 }
 
 void Record_ApplyMassFromShapes( b3BodyId body )

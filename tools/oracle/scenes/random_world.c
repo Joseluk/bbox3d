@@ -2,6 +2,7 @@
 #include "scenes.h"
 
 #include "../meshes.h"
+#include "../terrain.h"
 
 #include "box3d/collision.h"
 
@@ -18,6 +19,7 @@ static Live s_live[MOST];
 static int s_count;
 static bool s_sensors;
 static bool s_meshes;
+static bool s_terrain;
 
 #define MOST_JOINTS 200
 
@@ -41,6 +43,101 @@ static void AddMesh( b3BodyId body, Random* r, const b3ShapeDef* def )
 	}
 	// The mesh has to stay as long as the shape.
 	b3CreateMeshShape( body, def, mesh, scale );
+}
+
+static void SetMaterials( Random* r, b3ShapeDef* def );
+
+// Slopes and steps with a height field over them or not, all in one compound, or a height field alone, and something in the air of each kind.
+static void AddTerrain( b3WorldId world, Random* r )
+{
+	b3BodyDef bodyDef = b3DefaultBodyDef();
+	b3ShapeDef def = b3DefaultShapeDef();
+	def.enableHitEvents = Chance( r, 1, 2 );
+	def.enableContactEvents = Chance( r, 1, 2 );
+	bool field = Chance( r, 1, 2 );
+	if ( field )
+	{
+		int cells = 8 + (int)RandomBelow( r, 24 );
+		float size = 10.0f / (float)cells;
+		float rows = RandomRange( r, 0.01f, 0.15f );
+		float columns = RandomRange( r, 0.01f, 0.15f );
+		b3Vec3 scale = { size, RandomRange( r, 0.05f, 0.6f ), size };
+		bodyDef.position = (b3Vec3){ -5.0f, 0.0f, -5.0f };
+		SetMaterials( r, &def );
+		b3HeightFieldData* data = b3CreateWave( cells + 1, cells + 1, scale, rows, columns, Chance( r, 1, 4 ) );
+		b3CreateHeightFieldShape( b3CreateBody( world, &bodyDef ), &def, data );
+	}
+	if ( field == false || Chance( r, 1, 4 ) )
+	{
+		b3CompoundHullDef hulls[12];
+		b3SurfaceMaterial materials[4];
+		for ( int i = 0; i < 4; ++i )
+		{
+			materials[i] = b3DefaultSurfaceMaterial();
+			materials[i].friction = 0.3f * (float)i;
+			materials[i].restitution = i == 1 ? 0.4f : 0.0f;
+			materials[i].userMaterialId = 50 + i;
+		}
+		b3BoxHull boxes[12];
+		boxes[0] = b3MakeBoxHull( 5.0f, 0.5f, 5.0f );
+		hulls[0] = (b3CompoundHullDef){ &boxes[0].base, { { 0.0f, field ? -0.9f : -0.5f, 0.0f }, b3Quat_identity }, materials[2] };
+		int count = 1 + (int)RandomBelow( r, 11 );
+		for ( int i = 1; i < count; ++i )
+		{
+			float hx = RandomRange( r, 0.1f, 1.2f );
+			float hy = RandomRange( r, 0.05f, 0.5f );
+			boxes[i] = b3MakeBoxHull( hx, hy, RandomRange( r, 0.1f, 1.2f ) );
+			b3Vec3 p = RandomVec3In( r, -3.0f, 3.0f );
+			p.y *= 0.1f;
+			b3Quat q = RandomRotation( r );
+			hulls[i] = (b3CompoundHullDef){ &boxes[i].base, { p, Chance( r, 1, 2 ) ? b3Quat_identity : q }, materials[RandomBelow( r, 4 )] };
+		}
+		b3CompoundSphereDef spheres[4];
+		int sphereCount = (int)RandomBelow( r, 5 );
+		for ( int i = 0; i < sphereCount; ++i )
+		{
+			b3Vec3 p = RandomVec3In( r, -3.0f, 3.0f );
+			p.y *= 0.1f;
+			spheres[i] = (b3CompoundSphereDef){ { p, RandomRange( r, 0.1f, 0.6f ) }, materials[RandomBelow( r, 4 )] };
+		}
+		b3CompoundCapsuleDef capsules[4];
+		int capsuleCount = (int)RandomBelow( r, 5 );
+		for ( int i = 0; i < capsuleCount; ++i )
+		{
+			b3Vec3 p = RandomVec3In( r, -3.0f, 3.0f );
+			b3Vec3 q = RandomVec3In( r, -3.0f, 3.0f );
+			p.y *= 0.1f;
+			q.y *= 0.2f;
+			capsules[i] = (b3CompoundCapsuleDef){ { p, q, RandomRange( r, 0.05f, 0.4f ) }, materials[RandomBelow( r, 4 )] };
+		}
+		b3CompoundMeshDef mesh;
+		int meshCount = (int)RandomBelow( r, 2 );
+		if ( meshCount > 0 )
+		{
+			b3Vec3 p = RandomVec3In( r, -1.0f, 1.0f );
+			p.y = 0.1f;
+			mesh = (b3CompoundMeshDef){ b3CreateWaveMesh( 8, 8, 0.4f, 0.2f, 0.3f, 0.3f ), { p, b3Quat_identity }, b3Vec3_one, materials, 1 };
+		}
+		b3CompoundDef compound = { capsules, capsuleCount, hulls, count, &mesh, meshCount, spheres, sphereCount };
+		bodyDef = b3DefaultBodyDef();
+		b3CreateBakedCompoundShape( b3CreateBody( world, &bodyDef ), &def, b3CreateCompound( &compound ) );
+	}
+	for ( int i = 0; i < 2; ++i )
+	{
+		bodyDef.position = RandomVec3In( r, -2.0f, 2.0f );
+		bodyDef.position.y += 2.0f;
+		bodyDef.rotation = RandomRotation( r );
+		b3BodyId body = b3CreateBody( world, &bodyDef );
+		SetMaterials( r, &def );
+		if ( i == 0 )
+		{
+			b3CreateHeightFieldShape( body, &def, RandomField( r ) );
+		}
+		else
+		{
+			b3CreateBakedCompoundShape( body, &def, RandomCompound( r ) );
+		}
+	}
 }
 
 static void SetMaterials( Random* r, b3ShapeDef* def )
@@ -191,6 +288,13 @@ static void CreateWorld( b3WorldId world, Random* r )
 			AddMesh( body, r, &groundShape );
 		}
 	}
+	else if ( s_terrain )
+	{
+		AddTerrain( world, r );
+		// Only for the walls.
+		b3BodyDef groundDef = b3DefaultBodyDef();
+		ground = b3CreateBody( world, &groundDef );
+	}
 	else
 	{
 		ground = AddGround( world, 20.0f );
@@ -222,6 +326,7 @@ void CreateRandomWorld( b3WorldId world, Random* r )
 {
 	s_sensors = false;
 	s_meshes = false;
+	s_terrain = false;
 	CreateWorld( world, r );
 }
 
@@ -229,6 +334,15 @@ void CreateMeshWorld( b3WorldId world, Random* r )
 {
 	s_sensors = Chance( r, 1, 4 );
 	s_meshes = true;
+	s_terrain = false;
+	CreateWorld( world, r );
+}
+
+void CreateTerrainWorld( b3WorldId world, Random* r )
+{
+	s_sensors = Chance( r, 1, 4 );
+	s_meshes = false;
+	s_terrain = true;
 	CreateWorld( world, r );
 }
 
@@ -236,6 +350,7 @@ void CreateSensorWorld( b3WorldId world, Random* r )
 {
 	s_sensors = true;
 	s_meshes = false;
+	s_terrain = false;
 	CreateWorld( world, r );
 	// Some that stay where they are: a large one, and thin ones that the fast go through.
 	b3BodyDef bodyDef = b3DefaultBodyDef();

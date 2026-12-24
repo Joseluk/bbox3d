@@ -49,10 +49,13 @@ PLAIN( CreateWagonHill )
 PLAIN( CreateWagonLedge )
 PLAIN( CreateWagonCurb )
 PLAIN( CreateTrees25 )
+PLAIN( CreateTrees25HeightField )
+PLAIN( CreateVillage )
 PLAIN( CreateMeshDropBenchmark )
 PLAIN( CreateRain )
 PLAIN( CreateSpinner )
 PLAIN_STEP( StepRain )
+PLAIN_STEP( StepVillage )
 PLAIN_STEP( StepWagon )
 PLAIN_STEP( StepWagonCurb )
 PLAIN_STEP( StepJunkyard )
@@ -164,6 +167,15 @@ static const SceneCode s_scenes[] = {
 	{ "mesh-drops", 8, 300, NULL, CreateMeshDrops },
 	{ "mesh-mix", 4, 180, NULL, CreateMeshMix },
 	{ "ghosts", 90, 240, NULL, CreateGhosts, NULL, AfterGhosts },
+#endif
+	{ "trees-on-field", 1, STEPS( 200, 500 ), NULL, CreateTrees25HeightField_ },
+	{ "village", 1, STEPS( 300, 600 ), GetVillageCapacity, CreateVillage_, StepVillage_ },
+#ifndef SCENES_LARGE
+	// This ends when all sleep.
+	{ "wave-pile", 1, 400, NULL, CreateWavePile_, NULL, AfterWavePile },
+	{ "terrain-tiles", 4, 240, NULL, CreateTerrainTiles },
+	{ "terrain-world", 40, 300, NULL, CreateTerrainWorld, StepRandomWorld, RunsAway },
+	{ "field-ghosts", 45, 240, NULL, CreateFieldGhosts, NULL, AfterFieldGhosts },
 #endif
 };
 

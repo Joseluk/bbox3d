@@ -19,6 +19,8 @@ pub struct Player {
     pub found: Vec<Found>
     priv hulls: Vec<bbox3d.Hull>
     priv meshes: Vec<bbox3d.Mesh>
+    priv fields: Vec<bbox3d.HeightField>
+    priv compounds: Vec<bbox3d.Compound>
     /// The next command.
     priv next: u64
 }
@@ -31,9 +33,14 @@ pub fn Player.new(s: Scene) -> Player fails { Refused } {
     for h in s.hulls { hulls.push(make_hull(h)?) }
     let meshes: Vec<bbox3d.Mesh> = []
     for m in s.meshes { meshes.push(make_mesh(m)?) }
+    let fields: Vec<bbox3d.HeightField> = []
+    for f in s.fields { fields.push(make_field(f)?) }
+    let compounds: Vec<bbox3d.Compound> = []
+    for c in s.compounds { compounds.push(make_compound(c, hulls, meshes)?) }
     let world = try { bbox3d.World.new(s.world)? } catch { _ => fail Refused { command: 0 } }
     Player {
-        world, bodies: Vec.with_capacity(s.bodies.len()), shapes: Vec.with_capacity(s.shapes.len()), joints: Vec.with_capacity(s.joints.len()), found: [], hulls, meshes, next: 0,
+        world, bodies: Vec.with_capacity(s.bodies.len()), shapes: Vec.with_capacity(s.shapes.len()), joints: Vec.with_capacity(s.joints.len()), found: [], hulls, meshes, fields, compounds,
+        next: 0,
     }
 }
 
@@ -43,6 +50,7 @@ priv fn make_hull(h: HullSource) -> bbox3d.Hull fails { Refused } {
         .Rock { radius } => bbox3d.Hull.from_rock(radius)
         .Complex { radius } => bbox3d.Hull.from_complex(radius)
         .Cylinder { height, radius, y, sides } => bbox3d.Hull.from_cylinder(height, radius, y, sides)
+        .Cone { height, radius1, radius2, sides } => bbox3d.Hull.from_cone(height, radius1, radius2, sides)
         .Points { most, points } => bbox3d.Hull.from_points(points, most)
     }
     match move made {
@@ -71,6 +79,8 @@ priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldErr
         .Capsule { body, center1, center2, radius, def } => p.shapes.push(p.world.create_capsule(p.bodies[body], s.shapes[def], bbox3d.Capsule { center1, center2, radius })?)
         .Hull { body, hull, def } => p.shapes.push(p.world.create_hull(p.bodies[body], s.shapes[def], p.hulls[hull])?)
         .Mesh { body, mesh, scale, def } => p.shapes.push(p.world.create_mesh(p.bodies[body], s.shapes[def], p.meshes[mesh], scale)?)
+        .Field { body, field, def } => p.shapes.push(p.world.create_height_field(p.bodies[body], s.shapes[def], p.fields[field])?)
+        .Compound { body, compound, def } => p.shapes.push(p.world.create_compound(p.bodies[body], s.shapes[def], p.compounds[compound])?)
         .ShapesMass { body } => p.world.apply_mass_from_shapes(p.bodies[body])?
         .Destroy { body } => p.world.destroy_body(p.bodies[body])?
         .DestroyShape { shape, update_mass } => p.world.destroy_shape(p.shapes[shape], update_mass)?

@@ -75,6 +75,16 @@ void CreateMeshMix( b3WorldId world, Random* r );
 void CreateGhosts( b3WorldId world, Random* r );
 bool AfterGhosts( b3WorldId world );
 
+// The same on height fields and compounds.
+void CreateTerrainWorld( b3WorldId world, Random* r );
+
+// on_terrain.c
+void CreateWavePile_( b3WorldId world, Random* r );
+bool AfterWavePile( b3WorldId world );
+void CreateFieldGhosts( b3WorldId world, Random* r );
+bool AfterFieldGhosts( b3WorldId world );
+void CreateTerrainTiles( b3WorldId world, Random* r );
+
 // own.c, for the others too.
 b3BodyId AddGround( b3WorldId world, float halfWidth );
 // A body of any of the shapes there are, about as large as `size`.

@@ -13,7 +13,7 @@ typedef enum Op
 {
 	opBody, opSphere, opCapsule, opHull, opDestroy, opDestroyShape, opGravity, opSleeping, opHitThreshold, opMove, opTarget,
 	opVelocity, opSpin, opForce, opTorque, opImpulse, opCenterImpulse, opAngularImpulse, opAwake, opEnable, opType, opRay,
-	opOverlap, opCast, opSensorEvents, opMesh, opShapesMass, opMass, opJoint, opSetJoint, opDestroyJoint, opStep, opCount,
+	opOverlap, opCast, opSensorEvents, opMesh, opFieldShape, opCompoundShape, opShapesMass, opMass, opJoint, opSetJoint, opDestroyJoint, opStep, opCount,
 } Op;
 
 // How many of each kind of number a command has: first whole ones, then floats, then whole ones again.
@@ -48,6 +48,8 @@ static const struct
 	[opCast] = { "cast", 0, 7 },
 	[opSensorEvents] = { "sensor-events", 2 },
 	[opMesh] = { "mesh", 2, 3 },
+	[opFieldShape] = { "field-shape", 2 },
+	[opCompoundShape] = { "compound-shape", 2 },
 	[opShapesMass] = { "mass-from-shapes", 1 },
 	[opMass] = { "mass", 1, 13 },
 	[opJoint] = { "joint" },
@@ -88,6 +90,10 @@ struct Scene
 	int hullCount;
 	b3MeshData** meshes;
 	int meshCount;
+	b3HeightFieldData** fields;
+	int fieldCount;
+	b3CompoundData** compounds;
+	int compoundCount;
 	int stepCount;
 	uint32_t hash;
 };
@@ -162,6 +168,18 @@ Scene* LoadScene( const char* path )
 			PUSH( s->meshes, s->meshCount, mesh );
 			continue;
 		}
+		b3HeightFieldData* field = ReadField( word );
+		if ( field != NULL )
+		{
+			PUSH( s->fields, s->fieldCount, field );
+			continue;
+		}
+		b3CompoundData* compound = ReadCompound( word, s->hulls, s->meshes );
+		if ( compound != NULL )
+		{
+			PUSH( s->compounds, s->compoundCount, compound );
+			continue;
+		}
 		Command c = { .op = opBody };
 		while ( c.op < opCount && strcmp( s_ops[c.op].name, word ) != 0 )
 		{
@@ -191,7 +209,7 @@ Scene* LoadScene( const char* path )
 			c.def = s->bodyCount;
 			PUSH( s->bodies, s->bodyCount, def );
 		}
-		else if ( c.op == opSphere || c.op == opCapsule || c.op == opHull || c.op == opMesh )
+		else if ( c.op == opSphere || c.op == opCapsule || c.op == opHull || c.op == opMesh || c.op == opFieldShape || c.op == opCompoundShape )
 		{
 			b3ShapeDef def = b3DefaultShapeDef();
 			ReadKeys( g_shapeKeys, NULL, &def );
@@ -482,6 +500,12 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 				break;
 			case opMesh:
 				shapes[shapeCount++] = b3CreateMeshShape( body, s->shapes + c->def, s->meshes[c->n[1]], v );
+				break;
+			case opFieldShape:
+				shapes[shapeCount++] = b3CreateHeightFieldShape( body, s->shapes + c->def, s->fields[c->n[1]] );
+				break;
+			case opCompoundShape:
+				shapes[shapeCount++] = b3CreateBakedCompoundShape( body, s->shapes + c->def, s->compounds[c->n[1]] );
 				break;
 			case opShapesMass:
 				b3Body_ApplyMassFromShapes( body );

@@ -1,0 +1,131 @@
+/// Height fields and compounds in a scene. `tools/oracle/scene.h` says what they are made of.
+namespace bbox3d_scene
+
+/// How a height field is made.
+pub enum FieldSource {
+    Heights { def: bbox3d.HeightFieldDef },
+    Wave { rows: i32, columns: i32, scale: bbox3d.Vec3, row_frequency: f32, column_frequency: f32, holes: bool },
+    Flat { rows: i32, columns: i32, scale: bbox3d.Vec3, holes: bool },
+}
+
+/// A hull or a mesh of a compound, which are numbers of the scene. A hull has no scale and one material.
+pub struct PlacedPart { pub part: u64, pub transform: bbox3d.Transform, pub scale: bbox3d.Vec3, pub materials: Vec<u64> }
+
+/// How a compound is made. The materials of its children are places in its list.
+pub struct CompoundSource {
+    pub materials: Vec<bbox3d.SurfaceMaterial> = []
+    pub capsules: Vec<(bbox3d.Capsule, u64)> = []
+    pub hulls: Vec<PlacedPart> = []
+    pub meshes: Vec<PlacedPart> = []
+    pub spheres: Vec<(bbox3d.Sphere, u64)> = []
+}
+
+priv fn make_field(f: FieldSource) -> bbox3d.HeightField fails { Refused } {
+    let made: Option<bbox3d.HeightField> = match f {
+        .Heights { def } => bbox3d.HeightField.new(def)
+        .Wave { rows, columns, scale, row_frequency, column_frequency, holes } => bbox3d.HeightField.from_wave(rows, columns, scale, row_frequency, column_frequency, holes)
+        .Flat { rows, columns, scale, holes } => bbox3d.HeightField.from_grid(rows, columns, scale, holes)
+    }
+    match move made {
+        .Some(field) => field
+        .None => fail Refused { command: 0 }
+    }
+}
+
+priv fn make_compound(c: CompoundSource, hulls: [bbox3d.Hull], meshes: [bbox3d.Mesh]) -> bbox3d.Compound fails { Refused } {
+    let b = bbox3d.CompoundBuilder.new()
+    for (capsule, material) in c.capsules { b.add_capsule(capsule, c.materials[material]) }
+    for h in c.hulls { b.add_hull(hulls[h.part], h.transform, c.materials[h.materials[0]]) }
+    for m in c.meshes {
+        let materials = [c.materials[i] for i in m.materials]
+        b.add_mesh(meshes[m.part], m.transform, m.scale, materials)
+    }
+    for (sphere, material) in c.spheres { b.add_sphere(sphere, c.materials[material]) }
+    match (move b).build() {
+        .Some(compound) => compound
+        .None => fail Refused { command: 0 }
+    }
+}
+
+/// The height field that a line with this name makes, or none if it makes something else.
+priv fn field_source(name: str, text: str, mut w: Words) -> Option<FieldSource> fails { BadScene } {
+    match name {
+        "field" => {
+            let def = bbox3d.HeightFieldDef {}
+            def.count_x = whole(text, mut w)?.to_i32()
+            def.count_z = whole(text, mut w)?.to_i32()
+            def.scale = vec3(text, mut w)?
+            def.min_height = float(text, mut w)?
+            def.max_height = float(text, mut w)?
+            def.is_clockwise = flag(text, mut w)?
+            let has_materials = flag(text, mut w)?
+            for _ in 0..def.count_x * def.count_z { def.heights.push(float(text, mut w)?) }
+            if has_materials { for _ in 0..(def.count_x - 1) * (def.count_z - 1) { def.material_indices.push(whole(text, mut w)?.to_u8()) } }
+            .Some(.Heights { def: move def })
+        }
+        "wave-field" => {
+            let rows = whole(text, mut w)?.to_i32()
+            let columns = whole(text, mut w)?.to_i32()
+            let scale = vec3(text, mut w)?
+            let row_frequency = float(text, mut w)?
+            let column_frequency = float(text, mut w)?
+            let holes = flag(text, mut w)?
+            .Some(.Wave { rows, columns, scale, row_frequency, column_frequency, holes })
+        }
+        "flat-field" => {
+            let rows = whole(text, mut w)?.to_i32()
+            let columns = whole(text, mut w)?.to_i32()
+            let scale = vec3(text, mut w)?
+            let holes = flag(text, mut w)?
+            .Some(.Flat { rows, columns, scale, holes })
+        }
+        _ => .None
+    }
+}
+
+/// What follows the name of a line that makes a compound.
+priv fn compound_source(text: str, mut w: Words) -> CompoundSource fails { BadScene } {
+    let c = CompoundSource { materials: materials(text, mut w)? }
+    for _ in 0..whole(text, mut w)? {
+        let center1 = vec3(text, mut w)?
+        let center2 = vec3(text, mut w)?
+        let radius = float(text, mut w)?
+        c.capsules.push((bbox3d.Capsule { center1, center2, radius }, whole(text, mut w)?))
+    }
+    for _ in 0..whole(text, mut w)? {
+        let part = whole(text, mut w)?
+        let transform = place(text, mut w)?
+        c.hulls.push(PlacedPart { part, transform, scale: bbox3d.Vec3.ONE, materials: [whole(text, mut w)?] })
+    }
+    for _ in 0..whole(text, mut w)? {
+        let part = whole(text, mut w)?
+        let transform = place(text, mut w)?
+        let scale = vec3(text, mut w)?
+        let own: Vec<u64> = []
+        for _ in 0..whole(text, mut w)? { own.push(whole(text, mut w)?) }
+        c.meshes.push(PlacedPart { part, transform, scale, materials: move own })
+    }
+    for _ in 0..whole(text, mut w)? {
+        let center = vec3(text, mut w)?
+        let radius = float(text, mut w)?
+        c.spheres.push((bbox3d.Sphere { center, radius }, whole(text, mut w)?))
+    }
+    c
+}
+
+priv fn place(text: str, mut w: Words) -> bbox3d.Transform fails { BadScene } {
+    let p = vec3(text, mut w)?
+    let v = vec3(text, mut w)?
+    bbox3d.Transform { p, q: bbox3d.Quat { v, s: float(text, mut w)? } }
+}
+
+test "a height field and a compound are read, and made" {
+    let text = "world\nfield 2 2 3f800000 3f800000 3f800000 bf800000 3f800000 0 1 00000000 00000000 3f000000 00000000 3\nbox 3f000000 3f000000 3f000000 00000000 00000000 00000000 00000000 00000000 00000000 3f800000\ncompound 1 3f000000 00000000 00000000 00000000 00000000 00000000 7 0 1 0 40400000 00000000 00000000 00000000 00000000 00000000 3f800000 0 0 1 00000000 00000000 00000000 3f800000 0\nbody\nfield-shape 0 0\ncompound-shape 0 0\nstep 3c888889 4\nend 00000000\n"
+    let s = try { Scene.parse(text)? } catch { BadScene { .. } => Scene {} }
+    assert s.fields.len() == 1 && s.compounds.len() == 1 && s.shapes.len() == 2
+    let field = try { make_field(s.fields[0])? } catch { Refused { .. } => bbox3d.HeightField {} }
+    assert field.triangle_count() == 2 && field.material_indices[0] == 3
+    let hulls = [bbox3d.Hull.from_cube(0.5)]
+    let compound = try { make_compound(s.compounds[0], hulls, [])? } catch { Refused { .. } => bbox3d.Compound {} }
+    assert compound.child_count() == 2 && compound.materials[0].user_material_id == 7 && compound.hulls[0].transform.p.x == 3.0
+}

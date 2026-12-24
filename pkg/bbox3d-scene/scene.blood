@@ -5,6 +5,8 @@ pub struct Scene {
     pub world: bbox3d.WorldDef = bbox3d.WorldDef {}
     pub hulls: Vec<HullSource> = []
     pub meshes: Vec<MeshSource> = []
+    pub fields: Vec<FieldSource> = []
+    pub compounds: Vec<CompoundSource> = []
     pub bodies: Vec<bbox3d.BodyDef> = []
     pub shapes: Vec<bbox3d.ShapeDef> = []
     pub joints: Vec<JointSource> = []
@@ -20,10 +22,11 @@ pub enum HullSource {
     Rock { radius: f32 },
     Complex { radius: f32 },
     Cylinder { height: f32, radius: f32, y: f32, sides: u64 },
+    Cone { height: f32, radius1: f32, radius2: f32, sides: u64 },
     Points { most: u64, points: Vec<bbox3d.Vec3> },
 }
 
-/// Bodies, shapes, joints, hulls and meshes are numbers from 0, in the order in which they are made. `def` is a place in `Scene.shapes`, or in
+/// Bodies, shapes, joints, hulls, meshes, height fields and compounds are numbers from 0, in the order in which they are made. `def` is a place in `Scene.shapes`, or in
 /// `Scene.joints`.
 @derive(Copy)
 pub enum Command {
@@ -32,6 +35,8 @@ pub enum Command {
     Capsule { body: u64, center1: bbox3d.Vec3, center2: bbox3d.Vec3, radius: f32, def: u64 },
     Hull { body: u64, hull: u64, def: u64 },
     Mesh { body: u64, mesh: u64, scale: bbox3d.Vec3, def: u64 },
+    Field { body: u64, field: u64, def: u64 },
+    Compound { body: u64, compound: u64, def: u64 },
     ShapesMass { body: u64 },
     Destroy { body: u64 },
     DestroyShape { shape: u64, update_mass: bool },
@@ -272,6 +277,13 @@ priv fn line(mut s: Scene, name: str, text: str, mut w: Words) fails { BadScene 
             let sides = whole(text, mut w)?
             s.hulls.push(.Cylinder { height, radius, y, sides })
         }
+        "cone" => {
+            let height = float(text, mut w)?
+            let radius1 = float(text, mut w)?
+            let radius2 = float(text, mut w)?
+            let sides = whole(text, mut w)?
+            s.hulls.push(.Cone { height, radius1, radius2, sides })
+        }
         "points" => {
             let most = whole(text, mut w)?
             let count = whole(text, mut w)?
@@ -315,9 +327,26 @@ priv fn line(mut s: Scene, name: str, text: str, mut w: Words) fails { BadScene 
             s.commands.push(.Mesh { body, mesh, scale, def: s.shapes.len() })
             s.shapes.push(shape_def(text, mut w)?)
         }
+        "field-shape" => {
+            let body = whole(text, mut w)?
+            let field = whole(text, mut w)?
+            s.commands.push(.Field { body, field, def: s.shapes.len() })
+            s.shapes.push(shape_def(text, mut w)?)
+        }
+        "compound-shape" => {
+            let body = whole(text, mut w)?
+            let compound = whole(text, mut w)?
+            s.commands.push(.Compound { body, compound, def: s.shapes.len() })
+            s.shapes.push(shape_def(text, mut w)?)
+        }
+        "compound" => s.compounds.push(compound_source(text, mut w)?)
         _ => {
             if mesh_source(name, text, mut w)? is .Some(mesh) {
                 s.meshes.push(mesh)
+                return
+            }
+            if field_source(name, text, mut w)? is .Some(field) {
+                s.fields.push(field)
                 return
             }
             let c = command(name, text, mut w)?

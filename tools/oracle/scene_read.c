@@ -149,6 +149,13 @@ b3HullData* ReadHull( const char* word )
 		float y = Float();
 		hull = b3CreateCylinder( height, radius, y, (int)Whole( 10 ) );
 	}
+	else if ( strcmp( word, "cone" ) == 0 )
+	{
+		float height = Float();
+		float radius1 = Float();
+		float radius2 = Float();
+		hull = b3CreateCone( height, radius1, radius2, (int)Whole( 10 ) );
+	}
 	else if ( strcmp( word, "points" ) == 0 )
 	{
 		int most = (int)Whole( 10 );
@@ -262,4 +269,135 @@ b3MeshData* ReadMesh( const char* word )
 		Fail( "line %d of the scene: Box3D makes no mesh of this", s_line );
 	}
 	return mesh;
+}
+
+b3HeightFieldData* ReadField( const char* word )
+{
+	b3HeightFieldData* field = NULL;
+	if ( strcmp( word, "field" ) == 0 )
+	{
+		b3HeightFieldDef def = { 0 };
+		def.countX = (int)Whole( 10 );
+		def.countZ = (int)Whole( 10 );
+		def.scale = Vec3();
+		def.globalMinimumHeight = Float();
+		def.globalMaximumHeight = Float();
+		def.clockwiseWinding = Whole( 10 ) != 0;
+		bool materials = Whole( 10 ) != 0;
+		int points = def.countX * def.countZ;
+		int cells = ( def.countX - 1 ) * ( def.countZ - 1 );
+		def.heights = malloc( points * sizeof( float ) );
+		def.materialIndices = materials ? malloc( cells ) : NULL;
+		for ( int i = 0; i < points; ++i )
+		{
+			def.heights[i] = Float();
+		}
+		for ( int i = 0; materials && i < cells; ++i )
+		{
+			def.materialIndices[i] = (uint8_t)Whole( 10 );
+		}
+		field = b3CreateHeightField( &def );
+		free( def.heights );
+		free( def.materialIndices );
+	}
+	else if ( strcmp( word, "wave-field" ) == 0 )
+	{
+		int rows = (int)Whole( 10 );
+		int columns = (int)Whole( 10 );
+		b3Vec3 scale = Vec3();
+		float rowFrequency = Float();
+		float columnFrequency = Float();
+		field = b3CreateWave( rows, columns, scale, rowFrequency, columnFrequency, Whole( 10 ) != 0 );
+	}
+	else if ( strcmp( word, "flat-field" ) == 0 )
+	{
+		int rows = (int)Whole( 10 );
+		int columns = (int)Whole( 10 );
+		b3Vec3 scale = Vec3();
+		field = b3CreateGrid( rows, columns, scale, Whole( 10 ) != 0 );
+	}
+	return field;
+}
+
+static b3Transform Place( void )
+{
+	b3Transform t;
+	t.p = Vec3();
+	t.q.v = Vec3();
+	t.q.s = Float();
+	return t;
+}
+
+b3CompoundData* ReadCompound( const char* word, b3HullData* const* hulls, b3MeshData* const* meshes )
+{
+	if ( strcmp( word, "compound" ) != 0 )
+	{
+		return NULL;
+	}
+	int materialCount = (int)Whole( 10 );
+	b3SurfaceMaterial* materials = calloc( materialCount, sizeof( b3SurfaceMaterial ) );
+	for ( int i = 0; i < materialCount; ++i )
+	{
+		b3SurfaceMaterial* m = materials + i;
+		m->friction = Float();
+		m->restitution = Float();
+		m->rollingResistance = Float();
+		m->tangentVelocity = Vec3();
+		m->userMaterialId = Whole( 10 );
+	}
+	b3CompoundDef def = { 0 };
+	def.capsuleCount = (int)Whole( 10 );
+	def.capsules = calloc( def.capsuleCount + 1, sizeof( b3CompoundCapsuleDef ) );
+	for ( int i = 0; i < def.capsuleCount; ++i )
+	{
+		def.capsules[i].capsule.center1 = Vec3();
+		def.capsules[i].capsule.center2 = Vec3();
+		def.capsules[i].capsule.radius = Float();
+		def.capsules[i].material = materials[Whole( 10 )];
+	}
+	def.hullCount = (int)Whole( 10 );
+	def.hulls = calloc( def.hullCount + 1, sizeof( b3CompoundHullDef ) );
+	for ( int i = 0; i < def.hullCount; ++i )
+	{
+		def.hulls[i].hull = hulls[Whole( 10 )];
+		def.hulls[i].transform = Place();
+		def.hulls[i].material = materials[Whole( 10 )];
+	}
+	def.meshCount = (int)Whole( 10 );
+	def.meshes = calloc( def.meshCount + 1, sizeof( b3CompoundMeshDef ) );
+	b3SurfaceMaterial** own = calloc( def.meshCount + 1, sizeof( b3SurfaceMaterial* ) );
+	for ( int i = 0; i < def.meshCount; ++i )
+	{
+		def.meshes[i].meshData = meshes[Whole( 10 )];
+		def.meshes[i].transform = Place();
+		def.meshes[i].scale = Vec3();
+		int count = (int)Whole( 10 );
+		own[i] = calloc( count + 1, sizeof( b3SurfaceMaterial ) );
+		for ( int k = 0; k < count; ++k )
+		{
+			own[i][k] = materials[Whole( 10 )];
+		}
+		def.meshes[i].materials = own[i];
+		def.meshes[i].materialCount = count;
+	}
+	def.sphereCount = (int)Whole( 10 );
+	def.spheres = calloc( def.sphereCount + 1, sizeof( b3CompoundSphereDef ) );
+	for ( int i = 0; i < def.sphereCount; ++i )
+	{
+		def.spheres[i].sphere.center = Vec3();
+		def.spheres[i].sphere.radius = Float();
+		def.spheres[i].material = materials[Whole( 10 )];
+	}
+	b3CompoundData* compound = b3CreateCompound( &def );
+	for ( int i = 0; i < def.meshCount; ++i )
+	{
+		free( own[i] );
+	}
+	free( own );
+	free( def.capsules );
+	free( def.hulls );
+	free( def.meshes );
+	free( def.spheres );
+	free( materials );
+	return compound;
 }
