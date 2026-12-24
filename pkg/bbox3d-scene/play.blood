@@ -85,6 +85,7 @@ priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldErr
         .Awake { body, on } => p.world.set_awake(p.bodies[body], on)?
         .Enable { body, on } => if on { p.world.enable_body(p.bodies[body])? } else { p.world.disable_body(p.bodies[body])? }
         .Type { body, to } => p.world.set_body_type(p.bodies[body], to)?
+        .Mass { body, data } => p.world.set_mass_data(p.bodies[body], data)?
         .Joint { def } => {
             let source = s.joints[def]
             p.joints.push(create_joint(mut p.world, p.bodies[source.a], p.bodies[source.b], source.def)?)

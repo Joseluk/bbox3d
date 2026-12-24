@@ -34,6 +34,7 @@
 //   awake BODY 0|1
 //   enable BODY 0|1
 //   type BODY 0|1|2                                static, kinematic, dynamic
+//   mass BODY MASS X Y Z XX XY XZ YX YY YZ ZX ZY ZZ  its center, and the columns of its inertia
 //   joint KIND BODY BODY KEYS                      makes a joint. scene_joints.c has the kinds, their keys and what can be set
 //   set-joint JOINT WHAT F...                      a flag is a float too
 //   destroy-joint JOINT WAKE

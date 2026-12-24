@@ -1,5 +1,5 @@
 // Goes before the code of a scene: what it calls is not Box3D, but what writes it down and then calls Box3D (record.c).
-// What is not here is either a question, which nobody has to write down, or something that a scene cannot say yet: a scene that
+// What is not here is either a question, which nobody has to write down (as is one that a scene cannot say), or something that a scene cannot say yet: a scene that
 // needed it does not end as it did, when it is played.
 #pragma once
 
@@ -38,6 +38,7 @@
 #define b3Body_Enable Record_Enable
 #define b3Body_Disable Record_Disable
 #define b3Body_SetType Record_SetType
+#define b3Body_SetMassData Record_SetMassData
 #define b3CreateFilterJoint Record_CreateFilterJoint
 #define b3DestroyJoint Record_DestroyJoint
 #define b3CreateParallelJoint Record_CreateParallelJoint
@@ -52,6 +53,10 @@
 #define b3CreateTireJoint Record_CreateTireJoint
 #define b3CreateRevoluteJoint Record_CreateRevoluteJoint
 #define b3CreateSphericalJoint Record_CreateSphericalJoint
+#define b3Joint_SetLocalFrameA Record_SetLocalFrameA
+#define b3Joint_SetLocalFrameB Record_SetLocalFrameB
+#define b3TireJoint_SetContact Record_TireJoint_SetContact
+#define b3TireJoint_SetBrakeForce Record_TireJoint_SetBrakeForce
 #define b3RevoluteJoint_SetSpringHertz Record_RevoluteJoint_SetSpringHertz
 #define b3RevoluteJoint_SetSpringDampingRatio Record_RevoluteJoint_SetSpringDampingRatio
 #define b3RevoluteJoint_SetMaxMotorTorque Record_RevoluteJoint_SetMaxMotorTorque

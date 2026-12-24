@@ -118,48 +118,50 @@ void Record_SetHitEventThreshold( b3WorldId world, float value )
 	b3World_SetHitEventThreshold( world, value );
 }
 
-static void CheckFilter( b3QueryFilter filter )
+// A scene can say no filter for a query. One with a filter changes nothing in the world, so it is not written.
+static bool IsPlain( b3QueryFilter filter )
 {
 	b3QueryFilter defaults = b3DefaultQueryFilter();
-	if ( filter.categoryBits != defaults.categoryBits || filter.maskBits != defaults.maskBits )
-	{
-		Fail( "a scene cannot say a filter for a query" );
-	}
+	return filter.categoryBits == defaults.categoryBits && filter.maskBits == defaults.maskBits;
 }
 
 b3RayResult Record_CastRayClosest( b3WorldId world, b3Pos origin, b3Vec3 translation, b3QueryFilter filter )
 {
-	CheckFilter( filter );
-	fprintf( s_file, "ray" );
-	Vec( origin );
-	Vec( translation );
-	Line();
+	if ( IsPlain( filter ) )
+	{
+		fprintf( s_file, "ray" );
+		Vec( origin );
+		Vec( translation );
+		Line();
+	}
 	return b3World_CastRayClosest( world, origin, translation, filter );
 }
 
 b3TreeStats Record_OverlapAABB( b3WorldId world, b3AABB aabb, b3QueryFilter filter, b3OverlapResultFcn* fcn, void* context )
 {
-	CheckFilter( filter );
-	fprintf( s_file, "overlap" );
-	Vec( aabb.lowerBound );
-	Vec( aabb.upperBound );
-	Line();
+	if ( IsPlain( filter ) )
+	{
+		fprintf( s_file, "overlap" );
+		Vec( aabb.lowerBound );
+		Vec( aabb.upperBound );
+		Line();
+	}
 	return b3World_OverlapAABB( world, aabb, filter, fcn, context );
 }
 
 b3TreeStats Record_CastShape( b3WorldId world, b3Pos origin, const b3ShapeProxy* proxy, b3Vec3 translation, b3QueryFilter filter,
 							  b3CastResultFcn* fcn, void* context )
 {
-	CheckFilter( filter );
-	if ( proxy->count != 1 || proxy->points[0].x != 0.0f || proxy->points[0].y != 0.0f || proxy->points[0].z != 0.0f )
+	// Nor can it say more than a sphere.
+	bool sphere = proxy->count == 1 && b3LengthSquared( proxy->points[0] ) == 0.0f;
+	if ( sphere && IsPlain( filter ) )
 	{
-		Fail( "a scene can cast only a sphere" );
+		fprintf( s_file, "cast" );
+		Vec( origin );
+		Vec( translation );
+		Floats( &proxy->radius, 1 );
+		Line();
 	}
-	fprintf( s_file, "cast" );
-	Vec( origin );
-	Vec( translation );
-	Floats( &proxy->radius, 1 );
-	Line();
 	return b3World_CastShape( world, origin, proxy, translation, filter, fcn, context );
 }
 
@@ -440,6 +442,18 @@ void Record_SetType( b3BodyId body, b3BodyType type )
 	b3Body_SetType( body, type );
 }
 
+void Record_SetMassData( b3BodyId body, b3MassData mass )
+{
+	fprintf( s_file, "mass %d", BodyNumber( body ) );
+	Floats( &mass.mass, 1 );
+	Vec( mass.center );
+	Vec( mass.inertia.cx );
+	Vec( mass.inertia.cy );
+	Vec( mass.inertia.cz );
+	Line();
+	b3Body_SetMassData( body, mass );
+}
+
 static int JointNumber( b3JointId id )
 {
 	return (int)(intptr_t)b3Joint_GetUserData( id ) - 1;
@@ -508,3 +522,26 @@ SET_JOINT( RevoluteJoint_SetMaxMotorTorque, "revolute-torque" )
 SET_JOINT( SphericalJoint_SetSpringHertz, "spherical-hertz" )
 SET_JOINT( SphericalJoint_SetSpringDampingRatio, "spherical-damping" )
 SET_JOINT( SphericalJoint_SetMaxMotorTorque, "spherical-torque" )
+SET_JOINT( TireJoint_SetBrakeForce, "tire-brake" )
+
+static void SetFrame( b3JointId joint, const char* what, b3Transform frame )
+{
+	float f[7] = { frame.p.x, frame.p.y, frame.p.z, frame.q.v.x, frame.q.v.y, frame.q.v.z, frame.q.s };
+	SetJoint( joint, what, f );
+}
+
+void Record_SetLocalFrameA( b3JointId joint, b3Transform frame )
+{
+	SetFrame( joint, "frame-a", frame );
+}
+
+void Record_SetLocalFrameB( b3JointId joint, b3Transform frame )
+{
+	SetFrame( joint, "frame-b", frame );
+}
+
+void Record_TireJoint_SetContact( b3JointId joint, b3Vec3 point, b3Vec3 normal )
+{
+	float f[6] = { point.x, point.y, point.z, normal.x, normal.y, normal.z };
+	SetJoint( joint, "tire-contact", f );
+}

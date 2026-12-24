@@ -39,6 +39,17 @@ PLAIN( CreateSleep )
 PLAIN( CreateLargeWorld )
 PLAIN( CreateOverflowColorPile )
 PLAIN( CreateJointGrid )
+PLAIN( CreateWagonFlat )
+PLAIN( CreateWagonSlope )
+PLAIN( CreateWagonGlance )
+PLAIN( CreateWagonSwipe )
+PLAIN( CreateWagonHeadOn )
+PLAIN( CreateWagonCrash )
+PLAIN( CreateWagonHill )
+PLAIN( CreateWagonLedge )
+PLAIN( CreateWagonCurb )
+PLAIN_STEP( StepWagon )
+PLAIN_STEP( StepWagonCurb )
 PLAIN_STEP( StepJunkyard )
 PLAIN_STEP( StepSleep )
 PLAIN_STEP( StepLargeWorld )
@@ -93,6 +104,15 @@ static const SceneCode s_scenes[] = {
 	{ "joint-fan", 4, 200, NULL, CreateJointFan, NULL, RunsAway },
 	// This ends when all sleep.
 	{ "hinges", 1, 1000, NULL, CreateHinges, NULL, AfterHinges },
+	{ "wagon-flat", 1, 600, NULL, CreateWagonFlat_, StepWagon_, AfterWagon },
+	{ "wagon-slope", 1, 600, NULL, CreateWagonSlope_, StepWagon_, AfterWagon },
+	{ "wagon-glance", 1, 1500, NULL, CreateWagonGlance_, StepWagon_, AfterWagon },
+	{ "wagon-swipe", 1, 900, NULL, CreateWagonSwipe_, StepWagon_, AfterWagon },
+	{ "wagon-head-on", 1, 1500, NULL, CreateWagonHeadOn_, StepWagon_, AfterWagon },
+	{ "wagon-crash", 1, 1200, NULL, CreateWagonCrash_, StepWagon_, AfterWagon },
+	{ "wagon-hill", 1, 600, NULL, CreateWagonHill_, StepWagon_, AfterWagon },
+	{ "wagon-ledge", 1, 360, NULL, CreateWagonLedge_, StepWagon_, AfterWagon },
+	{ "wagon-curb", 1, 480, NULL, CreateWagonCurb_, StepWagonCurb_, AfterWagon },
 #endif
 	{ "large-pyramid", 1, STEPS( 200, 200 ), NULL, CreateLargePyramid_ },
 	{ "many-pyramids", 1, STEPS( 100, 100 ), NULL, CreateManyPyramids_ },

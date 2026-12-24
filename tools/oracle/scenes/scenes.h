@@ -41,6 +41,20 @@ void CreateBoxSpinner( b3WorldId world, Random* r );
 b3JointId AddAnyJoint( b3WorldId world, Random* r, b3BodyId a, b3BodyId b );
 void ChangeAnyJoint( b3JointId joint, Random* r );
 
+// drives.c
+void CreateWagonFlat( b3WorldId world );
+void CreateWagonSlope( b3WorldId world );
+void CreateWagonGlance( b3WorldId world );
+void CreateWagonSwipe( b3WorldId world );
+void CreateWagonHeadOn( b3WorldId world );
+void CreateWagonCrash( b3WorldId world );
+void CreateWagonHill( b3WorldId world );
+void CreateWagonLedge( b3WorldId world );
+void CreateWagonCurb( b3WorldId world );
+void StepWagon( b3WorldId world, int step );
+void StepWagonCurb( b3WorldId world, int step );
+bool AfterWagon( b3WorldId world );
+
 // random_world.c
 void CreateRandomWorld( b3WorldId world, Random* r );
 void StepRandomWorld( b3WorldId world, Random* r, int step );

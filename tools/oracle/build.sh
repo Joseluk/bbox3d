@@ -70,9 +70,9 @@ for size in small large; do
     flags="$plain -include $here/scenes/names.h"
     # Box3D's own scenes are smaller without NDEBUG.
     if [ $size = small ]; then flags="$flags -UNDEBUG"; else flags="$flags -DSCENES_LARGE"; fi
-    into=$own/$size compile "$here"/scenes/main.c "$here"/scenes/own.c "$here"/scenes/joints.c "$here"/scenes/random_world.c \
+    into=$own/$size compile "$here"/scenes/main.c "$here"/scenes/own.c "$here"/scenes/joints.c "$here"/scenes/random_world.c "$here"/scenes/drives.c \
         "$box3d"/shared/benchmarks.c "$box3d"/shared/determinism.c "$box3d"/shared/human.c "$box3d"/shared/overflow_color.c \
-        "$box3d"/shared/utils.c
+        "$box3d"/shared/utils.c "$box3d"/shared/wagon.c
 done
 "$cc" $plain "$objects"/*.o "$own"/*.o "$own"/small/*.o $libs -o "$out/scenes$exe"
 "$cc" $plain "$objects"/*.o "$own"/*.o "$own"/large/*.o $libs -o "$out/scenes-large$exe"

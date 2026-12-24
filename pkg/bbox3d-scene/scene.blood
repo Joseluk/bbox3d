@@ -48,6 +48,7 @@ pub enum Command {
     Awake { body: u64, on: bool },
     Enable { body: u64, on: bool },
     Type { body: u64, to: bbox3d.BodyType },
+    Mass { body: u64, data: bbox3d.MassData },
     Joint { def: u64 },
     SetJoint { change: JointChange },
     DestroyJoint { joint: u64, wake: bool },
@@ -368,6 +369,14 @@ priv fn command(name: str, text: str, mut w: Words) -> Command fails { BadScene 
             let dt = float(text, mut w)?
             let wake = flag(text, mut w)?
             .Target { body, to, dt, wake }
+        }
+        "mass" => {
+            let mass = float(text, mut w)?
+            let center = vec3(text, mut w)?
+            let cx = vec3(text, mut w)?
+            let cy = vec3(text, mut w)?
+            let cz = vec3(text, mut w)?
+            .Mass { body, data: bbox3d.MassData { mass, center, inertia: bbox3d.Matrix3 { cx, cy, cz } } }
         }
         "velocity" => .Velocity { body, v: vec3(text, mut w)? }
         "spin" => .Spin { body, v: vec3(text, mut w)? }

@@ -11,7 +11,7 @@ typedef enum Op
 {
 	opBody, opSphere, opCapsule, opHull, opDestroy, opDestroyShape, opGravity, opSleeping, opHitThreshold, opMove, opTarget,
 	opVelocity, opSpin, opForce, opTorque, opImpulse, opCenterImpulse, opAngularImpulse, opAwake, opEnable, opType, opRay,
-	opOverlap, opCast, opSensorEvents, opJoint, opSetJoint, opDestroyJoint, opStep, opCount,
+	opOverlap, opCast, opSensorEvents, opMass, opJoint, opSetJoint, opDestroyJoint, opStep, opCount,
 } Op;
 
 // How many of each kind of number a command has: first whole ones, then floats, then whole ones again.
@@ -45,6 +45,7 @@ static const struct
 	[opOverlap] = { "overlap", 0, 6 },
 	[opCast] = { "cast", 0, 7 },
 	[opSensorEvents] = { "sensor-events", 2 },
+	[opMass] = { "mass", 1, 13 },
 	[opJoint] = { "joint" },
 	[opSetJoint] = { "set-joint", 1 },
 	[opDestroyJoint] = { "destroy-joint", 2 },
@@ -55,7 +56,7 @@ typedef struct Command
 {
 	Op op;
 	int n[2];
-	float f[8];
+	float f[13];
 	// Of a body, a shape or a joint.
 	int def;
 	const JointSetting* setting;
@@ -663,6 +664,9 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 				break;
 			case opType:
 				b3Body_SetType( body, (b3BodyType)c->n[1] );
+				break;
+			case opMass:
+				b3Body_SetMassData( body, (b3MassData){ f[0], { f[1], f[2], f[3] }, { { f[4], f[5], f[6] }, { f[7], f[8], f[9] }, { f[10], f[11], f[12] } } } );
 				break;
 			case opRay:
 			{
