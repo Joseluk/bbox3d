@@ -35,13 +35,14 @@ What is here gives Box3D's bits, and its API may still change:
 - **Queries and events:** rays, overlaps and casts, of a world or of one body, and events for contacts, hits and bodies that move.
 - **Sensors and characters:** shapes that only tell what is in them, and movers that slide along what they meet.
 - **Drawing:** a trait that a program implements to see its world.
+- **Saving and replaying:** snapshots to go back to any step, for saved games and for games over a network, and recordings of all that happens, in Box3D's own format: what one records, the other plays.
 
-Snapshots, recording and threads are being written: they are what is left of Box3D.
+Threads are being written: they are what is left of Box3D.
 
 ## The same as Box3D
 
 `tools/parity.sh` gives both engines the same inputs and scenes and compares every bit that comes out: positions, rotations,
-velocities, contacts, islands, sleep and the order of events, after each step. More than 2.2 billion values are the same,
+velocities, contacts, islands, sleep and the order of events, after each step. More than 2.5 billion values are the same,
 on Windows and on Linux. CI runs it for every change.
 
 ## Performance
