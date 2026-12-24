@@ -95,6 +95,27 @@ test "what a field is made of comes back from its text, and the field from its b
     }
 }
 
+test "height fields that are different have different hashes" {
+    // From `test_hash.c`. The waves of the smallest are flat, and so the same as the grids.
+    let all: Vec<HeightField> = []
+    for rows in 2..15i32 {
+        for columns in 2..15i32 {
+            all.push(made_field(HeightField.from_grid(rows, columns, Vec3.ONE, false)))
+            all.push(made_field(HeightField.from_wave(rows, columns, Vec3.ONE, 0.25 * rows.to_f32(), 0.125 * columns.to_f32(), false)))
+        }
+    }
+    let alike: i32 = 0
+    for i in 0..all.len() {
+        assert all[i].hash != 0
+        for j in 0..i {
+            if all[i].hash != all[j].hash { continue }
+            assert all[i].same(all[j])
+            alike += 1
+        }
+    }
+    assert all.len() == 338 && alike < 100
+}
+
 test "what is no field is refused" {
     let good = HeightFieldDef { heights: Vec.filled(4, 0.0f32), count_x: 2, count_z: 2, min_height: -1.0, max_height: 1.0 }
     assert HeightField.new(good) is .Some(_)

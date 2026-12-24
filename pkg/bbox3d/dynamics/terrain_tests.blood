@@ -1,5 +1,6 @@
 /// Shapes that are height fields and compounds, in a world. The tests for characters are those of `test_mover.c` of Box3D, that for a compound on a turned body is
-/// of `test_body_query.c`, and that of what a program is asked about a material is of `test_compound.c`.
+/// of `test_body_query.c`, that of what a program is asked about a material is of `test_compound.c`, and those of
+/// what is struck of a compound are of `test_world.c`.
 namespace bbox3d
 
 /// A field of 24 by 24 cells of half a meter, with low hills, whose middle is at the origin of a body at (-6, 0, -6).
@@ -119,6 +120,41 @@ test "the program is asked about the material of the triangle that is touched" {
         let hooks = MaterialHooks {}
         for _ in 0..120 { w.step_with(mut hooks, DT, 4)? }
         assert hooks.seen == [6] && w.find_fault() is .None && small(w.body_position(id)?.y - 0.5, 0.02)
+    }
+}
+
+/// Two children of one kind at x -3 and 3, half a meter high, with the materials 101 and 202.
+priv fn two_children(kind: i32) -> Compound {
+    let b = CompoundBuilder.new()
+    for (x, material) in [(-3.0f32, kind_of_material(0.04, 101)), (3.0, kind_of_material(0.81, 202))] {
+        match kind {
+            0 => b.add_sphere(ball(x, 0.5), material)
+            1 => b.add_capsule(Capsule { center1: Vec3.new(x, 0.0, -0.5), center2: Vec3.new(x, 0.0, 0.5), radius: 0.5 }, material)
+            _ => b.add_hull(Hull.from_cube(0.5), at(x, 0.0, 0.0), material)
+        }
+    }
+    built(move b)
+}
+
+test "a compound is struck with the material of the child that is struck" {
+    for kind in 0..3i32 {
+        for (x, expected) in [(-3.0f32, 101u64), (3.0, 202)] {
+            let w = World.new(WorldDef { hit_event_threshold: 1.0 })?
+            let ground = w.create_body(BodyDef {})?
+            let _ = w.create_compound(ground, ShapeDef {}, two_children(kind))?
+            let id = w.create_body(BodyDef { body_type: .Dynamic, gravity_scale: 0.0, position: Pos.new(x, 3.0, 0.0), linear_velocity: Vec3.new(0.0, -30.0, 0.0) })?
+            let _ = w.create_sphere(id, ShapeDef { enable_hit_events: true, material: kind_of_material(1.0, 999) }, Sphere { radius: 0.5 })?
+            let hooks = MaterialHooks {}
+            let hits: i32 = 0
+            for _ in 0..30 {
+                w.step_with(mut hooks, DT, 4)?
+                for e in w.contact_hit_events() {
+                    assert e.user_material_id_a == expected && e.user_material_id_b == 999
+                    hits += 1
+                }
+            }
+            assert hits >= 1 && hooks.seen == [expected] && w.find_fault() is .None
+        }
     }
 }
 
