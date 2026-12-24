@@ -29,7 +29,7 @@ It is pure Blood, with no FFI, no capabilities and no dependencies, so any proje
 What is here gives Box3D's bits, and its API may still change:
 
 - **Shapes:** spheres, capsules, convex hulls, triangle meshes, height fields for terrain, and compounds of many shapes baked into one, with materials for each of their parts.
-- **Worlds:** falling, stacking, sliding, rolling, bouncing and sleep, on one thread, with continuous collision for what is fast.
+- **Worlds:** falling, stacking, sliding, rolling, bouncing and sleep, with continuous collision for what is fast. On one thread or on several, to the same bits.
 - **Joints:** all thirteen kinds of Box3D: hinges, balls, sliders, welds, springs, motors, wheels, tires and the rest, with limits, motors and events.
 - **Forces:** impulses, torques, wind, water and explosions.
 - **Queries and events:** rays, overlaps and casts, of a world or of one body, and events for contacts, hits and bodies that move.
@@ -37,7 +37,7 @@ What is here gives Box3D's bits, and its API may still change:
 - **Drawing:** a trait that a program implements to see its world.
 - **Saving and replaying:** snapshots to go back to any step, for saved games and for games over a network, and recordings of all that happens, in Box3D's own format: what one records, the other plays.
 
-Threads are being written: they are what is left of Box3D.
+Three things of Box3D are not here yet: a step in phases for a scheduler of your own, queries of static bodies while a step runs, and double precision for very large worlds.
 
 ## The same as Box3D
 
@@ -71,6 +71,15 @@ pub fn drop_a_box() -> f32 fails { bbox3d.WorldError } {
 
     for _ in 0..90 { world.step(1.0 / 60.0, 4)? }
     world.body_position(box)?.y
+}
+```
+
+With `World.step_threads` a step uses several threads, and the result is the same whatever their number. Only the root of a program can
+give threads: `provide { std.tasks.PoolTasks } { .. }` in `main`, and the package needs `caps: [.Scheduler]`.
+
+```blood
+fn step_with_threads(mut world: bbox3d.World) needs { std.tasks.Tasks } fails { bbox3d.WorldError } {
+    world.step_threads(8, 1.0 / 60.0, 4)?
 }
 ```
 

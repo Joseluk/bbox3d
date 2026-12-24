@@ -52,7 +52,7 @@
   </div>
   <div class="prose">
     <p><a href="https://github.com/erincatto/box3d">Box3D</a> is a 3D physics engine for games. <b>bbox3d</b> is a port of it from C to <a href="https://blood-lang.org">Blood</a>.</p>
-    <p>bodies made of spheres, capsules and convex hulls fall, stack, slide, roll, bounce and sleep, on one thread. there are forces, wind, water and explosions, rays, overlaps and casts, and events.</p>
+    <p>bodies made of spheres, capsules, convex hulls and meshes fall, stack, slide, roll, bounce and sleep, on any ground, held by joints or not, on one thread or on several. there are forces, wind, water and explosions, rays, overlaps and casts, and events.</p>
     <p>one package, with no FFI, no capabilities and no dependencies.</p>
   </div>
 </section>
@@ -77,11 +77,11 @@
     <p>bbox3d is new. its API may still change.</p>
   </div>
   <dl class="status">
-    <div><dt>first stage</dt><dd><b>done.</b> shapes, triangle meshes, terrain, compounds, contacts, stacking, sleep, forces, queries, events, snapshots and recordings</dd></div>
+    <div><dt>first stage</dt><dd><b>done.</b> shapes, triangle meshes, terrain, compounds, contacts, stacking, sleep, forces, queries, events, snapshots, recordings and threads</dd></div>
     <div><dt>joints</dt><dd><b>done.</b> all thirteen kinds, with sensors and characters too</dd></div>
     <div><dt>same bits</dt><dd><b>done.</b> CI compares them for every change</dd></div>
     <div><dt>speed</dt><dd><b>next.</b> beside those of Box3D, with the next version</dd></div>
-    <div><dt>after that</dt><dd>threads, which are what is left of Box3D</dd></div>
+    <div><dt>after that</dt><dd>a step in phases, queries while a step runs, and double precision</dd></div>
   </dl>
 </section>
 
