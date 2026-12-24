@@ -6,6 +6,25 @@ namespace bbox3d
 @derive(Copy)
 pub struct BodyMotion { pub scale: simd<f32, 8>, pub add: simd<f32, 8> }
 
+/// What contacts need to know of a body, in one line of memory: `BodySim` has it in four.
+@derive(Copy)
+pub struct SolverBody {
+    /// The upper triangle of the inverse inertia, row by row, then the inverse mass and the flags.
+    pub mass: simd<f32, 8>,
+    /// The rotation, and the center of mass.
+    pub pose: simd<f32, 8>,
+}
+
+/// A body that does not move for the solver, whatever its mass.
+@inline
+pub fn SolverBody.fixed(sim: BodySim) -> SolverBody { SolverBody { mass: splat_x8(0.0), pose: pose_row(sim) } }
+
+@inline(always)
+priv fn pose_row(sim: BodySim) -> simd<f32, 8> {
+    let q = sim.transform.q
+    std.simd.f32x8.from_array([q.v.x, q.v.y, q.v.z, q.s, sim.center.x, sim.center.y, sim.center.z, 0.0])
+}
+
 /// Eight bodies that are not the same about every axis.
 @derive(Copy)
 pub struct WideGyroscope {
@@ -16,20 +35,26 @@ pub struct WideGyroscope {
     pub inertia: SymMatrix3x8,
 }
 
-/// Gathers what `integrate_velocities` needs, once in each step.
-pub fn prepare_motions(mut motions: Vec<BodyMotion>, mut gyroscopes: Vec<WideGyroscope>, sims: [BodySim], gravity: Vec3, h: f32) {
+/// Gathers what the contacts and `integrate_velocities` need of the bodies, once in each step.
+pub fn prepare_bodies(mut bodies: Vec<SolverBody>, mut motions: Vec<BodyMotion>, mut gyroscopes: Vec<WideGyroscope>, sims: [BodySim], gravity: Vec3, h: f32) {
+    bodies.clear()
     motions.clear()
     gyroscopes.clear()
     let turning: [u32; 8] = [0; 8]
     let count: u64 = 0
     for i in 0..sims.len {
         let sim = sims[i]
+        let m = sim.inv_inertia_world
+        bodies.push(SolverBody {
+            mass: std.simd.f32x8.from_array([m.cx.x, m.cx.y, m.cx.z, m.cy.y, m.cy.z, m.cz.z, sim.inv_mass, std.f32.from_bits(sim.flags)]),
+            pose: pose_row(sim),
+        })
         let linear_damping = 1.0 / (1.0 + h * sim.linear_damping)
         let angular_damping = 1.0 / (1.0 + h * sim.angular_damping)
         // A kinematic body does not fall.
         let gravity_scale = if sim.inv_mass > 0.0 { sim.gravity_scale } else { 0.0 }
         let dv = blend2(h * sim.inv_mass, sim.force, h * gravity_scale, gravity)
-        let dw = sim.inv_inertia_world.mul_vec(sim.torque).scale(h)
+        let dw = m.mul_vec(sim.torque).scale(h)
         motions.push(BodyMotion {
             scale: std.simd.f32x8.from_array([
                 linear_damping, linear_damping, linear_damping, 1.0, angular_damping, angular_damping, angular_damping, 1.0,

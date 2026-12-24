@@ -62,7 +62,7 @@ priv fn prepare_colors(mut w: World, warm: f32) -> bool {
             let first = 8 * (i - range.start)
             for lane in 0..std.num.min(8u64, ids.len - first) { lanes[lane] = ids[first + lane] }
             if prepare_wide_contact(mut w.step.wide[i], mut w.step.wide_rest[i], mut w.step.warm_starts[i], lanes, mut w.contacts, mut w.manifolds.runs[0],
-                w.sets[awake].sims, w.sets[fixed].sims, w.sets[awake].states, warm) { any = true }
+                w.step.solver_bodies, w.sets[fixed].sims, w.sets[awake].states, warm) { any = true }
         }
     }
     any
@@ -77,11 +77,11 @@ pub fn solve_constraints(mut w: World, t: StepTimes) {
     let warm: f32 = if w.enable_warm_starting { 1.0 } else { 0.0 }
 
     lay_out_colors(mut w)
+    prepare_bodies(mut w.step.solver_bodies, mut w.step.motions, mut w.step.gyroscopes, w.sets[awake].sims, w.gravity, t.h)
     let any_restitution = prepare_colors(mut w, warm)
     if prepare_overflow(mut w.step.overflow, mut w.step.overflow_manifolds, w.graph.colors[overflow].others, mut w.contacts, mut w.manifolds,
         w.sets[awake].sims, w.sets[fixed].sims, w.sets[awake].states, k, warm) { any_restitution = true }
 
-    prepare_motions(mut w.step.motions, mut w.step.gyroscopes, w.sets[awake].sims, w.gravity, t.h)
     w.step.velocities.clear()
     for state in w.sets[awake].states { w.step.velocities.push(state.velocity) }
 
