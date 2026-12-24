@@ -63,32 +63,29 @@ pub fn Hull.support_vertex(h: Hull, direction: Vec3) -> u64 {
     let ys = h.soa_points[stride..2 * stride]
     let zs = h.soa_points[2 * stride..3 * stride]
     let d = Vec3x8.splat(direction)
+    let least = std.simd.f32x8.splat(-std.f32.MAX)
+    if stride == 8 {
+        // A box, or not much more. What does not compare is never the most, and if nothing is, it is the first vertex.
+        let dots = std.simd.f32x8.max(d.dot(Vec3x8.load(xs, ys, zs, 0)), least)
+        return (dots == max_lane_x8(dots)).bitmask().trailing_zeros().to_u64() & 7
+    }
     let eight = std.simd.f32x8.splat(8.0)
     let index = std.simd.f32x8.from_array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
-    let best_dot = std.simd.f32x8.splat(-std.f32.MAX)
-    let best_index = std.simd.f32x8.splat(-1.0)
+    let best_dot = least
+    let best_index = std.simd.f32x8.splat(0.0)
     let i: u64 = 0
     while i < stride {
-        let v = Vec3x8.load(xs, ys, zs, i)
-        let dot = d.dot(v)
+        let dot = d.dot(Vec3x8.load(xs, ys, zs, i))
         let better = dot > best_dot
         best_dot = blend_x8(best_dot, dot, better)
         best_index = blend_x8(best_index, index, better)
         index = index + eight
         i = i + 8
     }
-    let dots: [f32; 8] = std.simd.f32x8.to_array(best_dot)
-    let indices: [f32; 8] = std.simd.f32x8.to_array(best_index)
-    let best: f32 = -1.0
-    let most = -std.f32.MAX
-    for lane in 0..8 {
-        let at = indices[lane]
-        if at >= 0.0 && (dots[lane] > most || (dots[lane] == most && at < best)) {
-            best = at
-            most = dots[lane]
-        }
-    }
-    max_f32(best, 0.0).to_u64()
+    // Each lane has the first of its own. Of those that are alike the least index is the first of all.
+    let none = std.simd.f32x8.splat(std.f32.MAX)
+    let first = -max_lane_x8(-blend_x8(none, best_index, best_dot == max_lane_x8(best_dot)))
+    first.lane(0).to_u64()
 }
 
 /// The face whose normal goes most along a direction. The first one wins.

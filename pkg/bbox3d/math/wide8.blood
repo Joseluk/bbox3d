@@ -81,6 +81,17 @@ pub fn keep_x8(a: simd<f32, 8>, mask: simd<bool, 8>) -> simd<f32, 8> { std.simd.
 @inline(always)
 pub fn blend_x8(a: simd<f32, 8>, b: simd<f32, 8>, mask: simd<bool, 8>) -> simd<f32, 8> { std.simd.f32x8.select(mask, b, a) }
 
+/// The greatest lane, in every lane.
+@inline(always)
+pub fn max_lane_x8(a: simd<f32, 8>) -> simd<f32, 8> {
+    let v: [f32; 8] = std.simd.f32x8.to_array(a)
+    let half = std.simd.f32x4.max(std.simd.f32x4.from_array([v[0], v[1], v[2], v[3]]), std.simd.f32x4.from_array([v[4], v[5], v[6], v[7]]))
+    let h: [f32; 4] = std.simd.f32x4.to_array(half)
+    let pair = std.simd.f32x4.max(half, std.simd.f32x4.from_array([h[2], h[3], h[2], h[3]]))
+    let p: [f32; 4] = std.simd.f32x4.to_array(pair)
+    std.simd.f32x8.splat(max_f32(p[0], p[1]))
+}
+
 /// Set where either index is zero: the lanes whose contact has a side that does not move.
 @inline(always)
 pub fn soft_mask_x8(index_a: [i32], index_b: [i32], i: u64) -> simd<bool, 8> {
