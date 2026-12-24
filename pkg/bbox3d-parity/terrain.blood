@@ -1,0 +1,46 @@
+/// Height fields and compounds at random: the same as `tools/oracle/terrain.c`.
+namespace bbox3d_parity
+
+priv const MOST_POINTS: u32 = 16
+
+priv fn field_size(mut r: Random) -> f32 { if r.below(6) == 0 { r.range(0.02, 0.2) } else { r.range(0.3, 2.5) } }
+
+priv fn random_field(mut r: Random) -> bbox3d.HeightField {
+    let most_x: u32 = if r.below(4) == 0 { 2 } else { MOST_POINTS - 1 }
+    let count_x = 2 + r.below(most_x)
+    let most_z: u32 = if r.below(4) == 0 { 2 } else { MOST_POINTS - 1 }
+    let count_z = 2 + r.below(most_z)
+    let kind = r.below(6)
+    let amplitude = r.range(0.05, 1.5)
+    let row_step = r.range(0.1, 1.5)
+    let column_step = r.range(0.1, 1.5)
+    let def = bbox3d.HeightFieldDef { count_x: count_x.to_i32(), count_z: count_z.to_i32() }
+    for row in 0..count_z {
+        for column in 0..count_x {
+            def.heights.push(match kind {
+                0 => 0.0,
+                1 | 2 => amplitude * bbox3d.sin(row_step * row.to_f32()) * bbox3d.cos(column_step * column.to_f32()),
+                3 => r.range(-amplitude, amplitude),
+                4 => amplitude * ((row / 2 + column / 3) % 3).to_f32(),
+                _ => if r.below(8) == 0 { 4.0 * amplitude } else { 0.0 },
+            })
+        }
+    }
+    let holes = r.below(3)
+    let kinds = 1 + r.below(4)
+    let materials: Vec<u8> = []
+    for _ in 0..(count_x - 1) * (count_z - 1) {
+        let hole = holes > 0 && r.below(8) < holes
+        materials.push(if hole { bbox3d.HEIGHT_FIELD_HOLE } else { r.below(kinds).to_u8() })
+    }
+    if r.below(4) != 0 { def.material_indices = move materials }
+    let across = field_size(mut r)
+    let up = field_size(mut r)
+    let along = if r.below(2) == 0 { across } else { field_size(mut r) }
+    def.scale = bbox3d.Vec3.new(across, up, along)
+    let range = r.below(8)
+    def.min_height = if range == 0 { 0.0 } else if range == 1 { -0.5 * amplitude } else if range < 4 { -256.0 } else { -2.0 }
+    def.max_height = if range == 0 { 0.0 } else if range == 1 { 0.4 * amplitude } else if range < 4 { 256.0 } else { 6.0 }
+    def.is_clockwise = r.below(4) == 0
+    bbox3d.HeightField.new(def) ?? bbox3d.HeightField {}
+}

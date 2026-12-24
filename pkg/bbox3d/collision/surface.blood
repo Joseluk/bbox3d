@@ -68,6 +68,28 @@ impl TriangleSurface for MeshSurface {
     fn material_index(self_: Self, triangle: u64) -> i32 { self_.mesh.material_indices[triangle].to_i32() }
 }
 
+/// A height field, which always has the scale that it was made with.
+@derive(Copy)
+pub struct HeightSurface { pub field: view HeightField }
+
+impl TriangleSurface for HeightSurface {
+    fn triangles_in(self_: Self, bounds: AABB, mut found: Vec<i32>) { self_.field.triangles_in(bounds, mut found) }
+
+    @inline(always)
+    fn corners(self_: Self, triangle: u64) -> [Vec3; 3] { self_.field.corners(triangle) }
+
+    fn neighbor_normal(self_: Self, triangle: u64, edge: u64, mut normal: Vec3) -> bool { self_.field.neighbor_normal(triangle, edge, mut normal) }
+
+    fn is_convex_corner(self_: Self, triangle: u64, corner: u64) -> bool { self_.field.is_convex_corner(triangle, corner) }
+
+    fn is_in_corner_cone(self_: Self, triangle: u64, corner: u64, normal: Vec3, tolerance: f32) -> bool {
+        self_.field.is_in_corner_cone(triangle, corner, normal, tolerance)
+    }
+
+    @inline
+    fn material_index(self_: Self, triangle: u64) -> i32 { self_.field.material_indices[triangle >> 1].to_i32() }
+}
+
 /// What touches a surface.
 @derive(Copy)
 pub struct Toucher {

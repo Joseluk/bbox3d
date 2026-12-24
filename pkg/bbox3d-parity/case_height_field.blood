@@ -1,0 +1,159 @@
+/// A height field: the same as `tools/oracle/cases/height_field.c`.
+namespace bbox3d_parity
+
+priv fn put_field(mut w: Writer, f: bbox3d.HeightField) {
+    let bytes = std.bytes.Bytes.new()
+    f.write_bytes(mut bytes)
+    w.begin("field")
+    w.u64("hash", f.hash)
+    w.i32("bytes", bytes.len().to_i32())
+    w.aabb("bounds", f.aabb)
+    w.f32("lowest", f.min_height)
+    w.f32("highest", f.max_height)
+    w.f32("height scale", f.height_scale)
+    w.vec3("scale", f.scale)
+    w.i32("columns", f.column_count)
+    w.i32("rows", f.row_count)
+    w.bool("clockwise", f.is_clockwise)
+    w.end()
+    for h in f.heights {
+        w.begin("height")
+        w.i32("height", h.to_i32())
+        w.end()
+    }
+    for i in 0..f.triangle_count() {
+        w.begin("triangle")
+        w.i32("material", f.material_indices[i >> 1].to_i32())
+        w.i32("flags", f.flags[i].to_i32())
+        let convex: i32 = 0
+        for k in 0..3u64 { if f.is_convex_corner(i, k) { convex += 1i32 << k.to_i32() } }
+        w.i32("convex", convex)
+        w.end()
+    }
+    let read = bbox3d.HeightField.from_bytes(bytes.view_of())
+    if !(read is .Some(other) && other.same(f)) { w.wrong("a height field does not come back from its bytes") }
+}
+
+/// A place in the field or near it, now and then right on a line of the grid.
+priv fn place_near(mut r: Random, f: bbox3d.HeightField, beyond: f32) -> bbox3d.Vec3 {
+    let p = f.aabb.center().add(f.aabb.extents().mul(r.vec3_in(-beyond, beyond)))
+    let line = r.below(6)
+    if line == 0 || line == 2 { p.x = f.scale.x * r.below(f.column_count.to_u32()).to_f32() }
+    if line == 1 || line == 2 { p.z = f.scale.z * r.below(f.row_count.to_u32()).to_f32() }
+    p
+}
+
+priv fn case_height_field(mut w: Writer, mut r: Random) {
+    let f = random_field(mut r)
+    if !f.is_valid() { w.wrong("a height field is not valid") }
+    put_field(mut w, f)
+    let p = r.vec3_in(-2.0, 2.0)
+    let place = bbox3d.Transform { p: p, q: random_turn(mut r) }
+    w.begin("bounds")
+    w.aabb("bounds", f.world_aabb(place))
+    w.end()
+
+    for _ in 0..8 {
+        let triangle = r.below(f.triangle_count().to_u32()).to_u64()
+        let corner = r.below(3).to_u64()
+        if f.material_indices[triangle >> 1] == bbox3d.HEIGHT_FIELD_HOLE { continue }
+        let c = f.corner_indices(triangle)
+        let neighbor = bbox3d.Vec3.ZERO
+        w.begin("corner")
+        w.i32("triangle", triangle.to_i32())
+        w.i32("corner", corner.to_i32())
+        w.i32("a", c[0].to_i32())
+        w.i32("b", c[1].to_i32())
+        w.i32("c", c[2].to_i32())
+        w.vec3("vertex", f.corners(triangle)[corner])
+        w.bool("has neighbor", f.neighbor_normal(triangle, corner, mut neighbor))
+        w.vec3("neighbor", neighbor)
+        w.end()
+        let around: [u32; 6] = [0; 6]
+        let count = f.triangles_around(c[corner], mut around)
+        for t in around[0..count] {
+            w.begin("around")
+            w.i32("around", t.to_i32())
+            w.end()
+        }
+    }
+
+    let size = 0.5 + f.aabb.extents().length()
+    for _ in 0..6 {
+        let near = place_near(mut r, f, 1.2)
+        let from = near.mul_add(size, r.vec3_in(-1.0, 1.0))
+        let to = place_near(mut r, f, 1.0)
+        let input = bbox3d.RayCastInput { origin: from, translation: to.sub(from).scale(r.range(0.5, 3.0)) }
+        if r.below(4) == 0 { input.max_fraction = r.unit() }
+        match r.below(12) {
+            0 | 1 => {
+                input.origin = bbox3d.Vec3.new(to.x, from.y, to.z)
+                input.translation = bbox3d.Vec3.new(0.0, input.translation.y, 0.0)
+            }
+            2 => {
+                input.origin.x = to.x
+                input.translation.x = 0.0
+            }
+            3 => input.translation = input.translation.scale(1000.0)
+            4 => input.translation = bbox3d.Vec3.ZERO
+            _ => ()
+        }
+        put_mesh_cast(mut w, "ray", f.ray_cast(input))
+    }
+    for _ in 0..2 {
+        for kind in [ShapeKind.Sphere, .Capsule, .Hull] {
+            let shape = random_shape(mut r, kind)
+            let cloud = shape_cloud(shape)
+            let start = place_near(mut r, f, 1.2)
+            let from = start.mul_add(size, r.vec3_in(-1.0, 1.0))
+            let to = place_near(mut r, f, 1.0)
+            if r.below(5) == 0 { from = bbox3d.Vec3.new(to.x, from.y, to.z) }
+            let points = [v.add(from) for v in cloud.0]
+            let translation = to.sub(from).scale(r.range(0.5, 2.0))
+            let input = bbox3d.ShapeCastInput { proxy: bbox3d.ShapeProxy.new(points, cloud.1), translation: translation }
+            if r.below(4) == 0 { input.max_fraction = r.unit() }
+            input.can_encroach = r.below(2) == 0
+            put_mesh_cast(mut w, "cast", f.shape_cast(input))
+            let off = r.unit()
+            let near = to.mul_add(off, r.vec3_in(-0.5, 0.5))
+            let placed = [place.point(v.add(near)) for v in cloud.0]
+            w.begin("overlap")
+            w.bool("overlap", f.overlap(place, bbox3d.ShapeProxy.new(placed, cloud.1)))
+            w.end()
+        }
+    }
+    for i in 0..2 {
+        let at = place_near(mut r, f, 1.0)
+        let c = random_capsule(mut r)
+        let mover = bbox3d.Capsule { center1: c.center1.add(at), center2: c.center2.add(at), radius: c.radius }
+        let planes: Vec<bbox3d.PlaneResult> = []
+        f.collide_mover(mover, mut planes, if i == 0 { 64 } else { 1 + r.below(4).to_u64() })
+        for plane in planes {
+            w.begin("plane")
+            w.vec3("normal", plane.plane.normal)
+            w.f32("offset", plane.plane.offset)
+            w.vec3("point", plane.point)
+            w.i32("triangle", plane.triangle_index)
+            w.i32("material", plane.material_index)
+            w.end()
+        }
+        let lower = at.sub(r.vec3_in(0.0, 0.7))
+        let box = bbox3d.AABB { lower_bound: lower, upper_bound: at.add(r.vec3_in(0.0, 0.7)) }
+        let found: Vec<(bbox3d.Vec3, bbox3d.Vec3, bbox3d.Vec3, i32)> = []
+        f.query(box, { a, b, c, triangle =>
+            found.push((a, b, c, triangle))
+            true
+        })
+        let listed: Vec<i32> = []
+        f.triangles_in(box, mut listed)
+        if listed.len() != found.len() { w.wrong("a height field lists other triangles than it finds") }
+        for t in found {
+            w.begin("found")
+            w.i32("triangle", t.3)
+            w.vec3("a", t.0)
+            w.vec3("b", t.1)
+            w.vec3("c", t.2)
+            w.end()
+        }
+    }
+}
