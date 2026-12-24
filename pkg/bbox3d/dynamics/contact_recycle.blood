@@ -26,7 +26,7 @@ priv fn sleeping_pose(w: World, body: i32) -> BodyPose { BodyPose.of(w.sim_at(bo
 @inline(always)
 pub fn boxes_parted(w: World, c: ContactSim) -> bool {
     if c.flags & SIM_BOXES_OVERLAP != 0 && !w.step.grown.get(c.shape_a) && !w.step.grown.get(c.shape_b) { return false }
-    !w.fat_aabbs[c.shape_a.to_u64()].overlaps(w.fat_aabbs[c.shape_b.to_u64()])
+    !BoxV.from_aabb(w.fat_aabbs[c.shape_a.to_u64()]).overlaps(BoxV.from_aabb(w.fat_aabbs[c.shape_b.to_u64()]))
 }
 
 /// Updates awake contacts, the first `count` of `ids`, and marks those whose state changed.
