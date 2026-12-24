@@ -92,6 +92,14 @@ pub fn max_lane_x8(a: simd<f32, 8>) -> simd<f32, 8> {
     std.simd.f32x8.splat(max_f32(p[0], p[1]))
 }
 
+/// Of the lanes where `a` is greatest, the least index. When each lane has the first index of the most that it saw, this is the
+/// first of all.
+@inline(always)
+pub fn first_of_most_x8(a: simd<f32, 8>, index: simd<f32, 8>) -> u64 {
+    let far = std.simd.f32x8.splat(std.f32.MAX)
+    (-max_lane_x8(-blend_x8(far, index, a == max_lane_x8(a)))).lane(0).to_u64()
+}
+
 /// Set where either index is zero: the lanes whose contact has a side that does not move.
 @inline(always)
 pub fn soft_mask_x8(index_a: [i32], index_b: [i32], i: u64) -> simd<bool, 8> {

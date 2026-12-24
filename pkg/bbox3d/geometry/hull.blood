@@ -40,6 +40,19 @@ pub struct Hull {
     pub soa_normals: Vec<f32> = []
     /// For each edge, the cosine of the angle between the normals of its faces.
     pub edge_cosines: Vec<f32> = []
+    /// The edges again, eight to a group, with what tells whether one can make the axis that parts the hull from another.
+    pub edge_groups: Vec<EdgeGroup> = []
+}
+
+/// Eight edges: the planes of the two faces of each, and the cosine between them. Over the end the offsets are NaN, so that what
+/// is computed from them never compares.
+@derive(Copy)
+pub struct EdgeGroup {
+    pub normal1: Vec3x8
+    pub offset1: simd<f32, 8>
+    pub normal2: Vec3x8
+    pub offset2: simd<f32, 8>
+    pub cosine: simd<f32, 8>
 }
 
 /// How long a list for eight at a time is.
@@ -82,10 +95,7 @@ pub fn Hull.support_vertex(h: Hull, direction: Vec3) -> u64 {
         index = index + eight
         i = i + 8
     }
-    // Each lane has the first of its own. Of those that are alike the least index is the first of all.
-    let none = std.simd.f32x8.splat(std.f32.MAX)
-    let first = -max_lane_x8(-blend_x8(none, best_index, best_dot == max_lane_x8(best_dot)))
-    first.lane(0).to_u64()
+    first_of_most_x8(best_dot, best_index)
 }
 
 /// The face whose normal goes most along a direction. The first one wins.
