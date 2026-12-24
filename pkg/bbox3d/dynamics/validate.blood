@@ -9,6 +9,7 @@ pub fn World.find_fault(w: World) -> Option<str> {
     check_graph(mut fault, w)
     check_contacts(mut fault, w)
     check_islands(mut fault, w)
+    check_sensors(mut fault, w)
     if fault.len() == 0 { .None } else { Option.Some(fault) }
 }
 
@@ -22,6 +23,19 @@ priv fn check_ids(mut fault: str, w: World) {
     expect(mut fault, w.contact_ids.capacity() == count_of(w.contacts), "a contact has no id")
     expect(mut fault, w.island_ids.capacity() == count_of(w.islands), "an island has no id")
     expect(mut fault, w.set_ids.capacity() == count_of(w.sets), "a set has no id")
+}
+
+priv fn check_sensors(mut fault: str, w: World) {
+    let count: u64 = 0
+    for shape in w.shapes {
+        if shape.id == NONE { continue }
+        expect(mut fault, (shape.flags & SHAPE_SENSOR != 0) == (shape.sensor_index != NONE), "a shape is half a sensor")
+        if shape.sensor_index == NONE { continue }
+        count += 1
+        let at = shape.sensor_index.to_u64()
+        expect(mut fault, at < w.sensors.len() && w.sensors[at].shape == shape.id, "a sensor is not where its shape says")
+    }
+    expect(mut fault, count == w.sensors.len(), "a sensor has no shape")
 }
 
 priv fn check_sets(mut fault: str, w: World) {

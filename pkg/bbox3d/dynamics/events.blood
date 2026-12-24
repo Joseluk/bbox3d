@@ -30,6 +30,14 @@ pub struct ContactHitEvent {
     pub user_material_id_b: u64 = 0,
 }
 
+/// A shape is in a sensor since this step.
+@derive(Copy, Eq)
+pub struct SensorBeginEvent { pub sensor: ShapeId = ShapeId {}, pub visitor: ShapeId = ShapeId {} }
+
+/// A shape is no longer in a sensor. Either can have been destroyed, and then its id is stale.
+@derive(Copy, Eq)
+pub struct SensorEndEvent { pub sensor: ShapeId = ShapeId {}, pub visitor: ShapeId = ShapeId {} }
+
 /// A body was awake in the step, and this is where it is now.
 @derive(Copy)
 pub struct BodyMoveEvent {
@@ -49,7 +57,7 @@ pub trait StepHooks {
         max_f32(restitution_a, restitution_b)
     }
 
-    /// Whether two shapes can have a contact, if one of them asks for custom filtering. For the new pairs of a step it is asked in the order of
+    /// Whether two shapes can have a contact, or a sensor sees a shape, if one of them asks for custom filtering. For the new pairs of a step it is asked in the order of
     /// the shapes. The answer must not depend on what was asked before.
     fn should_collide(mut self_: Self, shape_a: ShapeId, shape_b: ShapeId) -> bool { true }
 

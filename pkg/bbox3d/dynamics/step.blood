@@ -14,6 +14,7 @@ pub fn World.step_with<H: StepHooks>(mut w: World, mut hooks: H, dt: f32, sub_st
     w.body_events.clear()
     w.begin_events.clear()
     w.hit_events.clear()
+    w.sensor_begin_events.clear()
     note_capacity(mut w)
 
     update_pairs(mut w, mut hooks)
@@ -42,9 +43,12 @@ pub fn World.step_with<H: StepHooks>(mut w: World, mut hooks: H, dt: f32, sub_st
         }
     }
 
+    update_sensors(mut w, mut hooks)
+
     // What ended in this step can be read until the end of the next one.
     w.end_event_index = 1 - w.end_event_index
     w.end_events[w.end_event_index].clear()
+    w.sensor_end_events[w.end_event_index].clear()
 }
 
 

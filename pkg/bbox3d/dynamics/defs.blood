@@ -138,6 +138,11 @@ pub struct ShapeDef {
     pub enable_custom_filtering: bool = false,
     pub enable_contact_events: bool = false,
     pub enable_hit_events: bool = false,
+    /// Stops nothing and tells what is in it: see `World.sensor_overlaps` and `World.sensor_begin_events`. It has a mass as any other, so give
+    /// it a density of 0 if it should have none. It is not swept: one that moves fast can pass by a shape.
+    pub is_sensor: bool = false,
+    /// Lets sensors see this shape or, if it is one, lets it see others. Both need it.
+    pub enable_sensor_events: bool = false,
     /// Asks `StepHooks.pre_solve` about this shape.
     pub enable_pre_solve_events: bool = false,
     /// Looks for contacts of a static shape as soon as it is made. Others always do.

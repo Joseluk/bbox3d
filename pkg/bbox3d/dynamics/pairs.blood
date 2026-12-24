@@ -155,7 +155,7 @@ priv fn look_up_candidates(w: World, mut found: PairBuffers, count: u64) {
 priv fn may_collide(w: World, a: i32, b: i32) -> bool {
     let shape_a = w.shapes[a.to_u64()]
     let shape_b = w.shapes[b.to_u64()]
-    shape_a.body != shape_b.body && shape_a.filter.should_collide(shape_b.filter) && should_bodies_collide(w, shape_a.body, shape_b.body)
+    shape_a.body != shape_b.body && (shape_a.flags | shape_b.flags) & SHAPE_SENSOR == 0 && shape_a.filter.should_collide(shape_b.filter) && should_bodies_collide(w, shape_a.body, shape_b.body)
 }
 
 /// What the user says about two shapes, if one of them wants the user to be asked.

@@ -20,13 +20,14 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
         bodies: Vec.with_capacity<Body>(body_count), body_ids: IdPool.new(), body_names: [],
         sets: move sets, set_ids: move set_ids,
         shapes: Vec.with_capacity<Shape>(shape_count), shape_ids: IdPool.new(), shape_names: [], fat_aabbs: Vec.with_capacity<AABB>(shape_count),
-        hulls: HullTable.new(),
+        hulls: HullTable.new(), sensors: [], nobody: [],
         contacts: Vec.with_capacity<Contact>(at_least(16, c.contact_count)),
         contact_sims: Vec.with_capacity<ContactSim>(at_least(16, c.contact_count)),
         contact_surfaces: Vec.with_capacity<ContactSurface>(at_least(16, c.contact_count)),
         contact_gaps: Vec.with_capacity<ContactGap>(at_least(16, c.contact_count)), contact_ids: IdPool.new(), manifolds: ManifoldPool.new(),
         islands: [], island_ids: IdPool.new(),
         body_events: [], begin_events: [], end_events: [[], []], end_event_index: 0, hit_events: [],
+        sensor_begin_events: [], sensor_end_events: [[], []],
         step: StepBuffers.new(), split_island: NONE,
         gravity: def.gravity,
         hit_event_threshold: def.hit_event_threshold,
@@ -128,6 +129,7 @@ pub fn World.destroy_body(mut w: World, body: BodyId) fails { WorldError } {
     let shape = w.bodies[at].head_shape
     while shape != NONE {
         let k = shape.to_u64()
+        remove_sensor(mut w, shape)
         destroy_proxy(mut w, shape)
         release_shape(mut w, shape)
         shape = w.shapes[k].next_shape
@@ -191,6 +193,7 @@ priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometr
     if def.enable_hit_events { flags = flags | SHAPE_HIT_EVENTS }
     if def.enable_pre_solve_events { flags = flags | SHAPE_PRE_SOLVE_EVENTS }
     if def.enable_speculative_contact { flags = flags | SHAPE_SPECULATIVE }
+    if def.enable_sensor_events { flags = flags | SHAPE_SENSOR_EVENTS }
 
     let b = body.to_u64()
     let head = w.bodies[b].head_shape
@@ -205,6 +208,7 @@ priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometr
     if head != NONE { w.shapes[head.to_u64()].prev_shape = id }
     w.bodies[b].head_shape = id
     w.bodies[b].shape_count += 1
+    if def.is_sensor { add_sensor(mut w, id) }
 
     if def.update_body_mass { update_body_mass(mut w, body) } else if w.bodies[b].flags & BODY_DIRTY_MASS == 0 {
         w.bodies[b].flags = w.bodies[b].flags | BODY_DIRTY_MASS
@@ -226,6 +230,7 @@ pub fn World.destroy_shape(mut w: World, shape: ShapeId, update_body_mass: bool)
     destroy_proxy(mut w, id)
     // What rested on it wakes up, also if it was static.
     destroy_contacts_of(mut w, s.body, id, true)
+    remove_sensor(mut w, id)
     release_shape(mut w, id)
     if update_body_mass { bbox3d.update_body_mass(mut w, s.body) }
 }

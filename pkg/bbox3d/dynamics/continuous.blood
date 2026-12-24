@@ -19,11 +19,13 @@ priv fn is_shape_fast(shape: Shape, hulls: [Hull], centroid1: Vec3, centroid2: V
     most > safety_factor * shape.geometry.min_extent(hulls)
 }
 
-/// When a fast shape meets another, if that is before `fraction`, or else `fraction`.
-priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, fast: i32, fast_sweep: Sweep, base: Pos, other: i32, fraction: f32) -> f32 {
+/// When a fast shape meets another, if that is before `fraction`, or else `fraction`. A sensor stops nothing and goes to `swept`.
+priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, mut swept: SweptSensors, fast: i32, fast_sweep: Sweep, base: Pos, other: i32, fraction: f32) -> f32 {
     if other == fast { return fraction }
     let shape_b = w.shapes[fast.to_u64()]
     let shape_a = w.shapes[other.to_u64()]
+    let is_sensor = shape_a.flags & SHAPE_SENSOR != 0
+    if is_sensor && !sensor_wants(shape_a, shape_b) { return fraction }
     if shape_a.body == shape_b.body || !shape_b.filter.should_collide(shape_a.filter) { return fraction }
     if w.bodies[shape_a.body.to_u64()].flags & BODY_IS_BULLET != 0 { return fraction }
     if !should_bodies_collide(w, shape_b.body, shape_a.body) { return fraction }
@@ -40,6 +42,10 @@ priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, fast: i32, fast_sw
         sweep_b: fast_sweep,
         max_fraction: fraction,
     })
+    if is_sensor {
+        swept.add(other, fast, output.fraction, fraction)
+        return fraction
+    }
     if !(0.0 < output.fraction && output.fraction < fraction) { return fraction }
     if either & SHAPE_PRE_SOLVE_EVENTS != 0 && !hooks.pre_solve(w.shape_id(other), w.shape_id(fast), base.offset(output.point), output.normal) {
         return fraction
@@ -60,6 +66,7 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
     let rotation_chord = 2.0 * sweep.q1.inv_mul(sweep.q2).v.length()
 
     let fraction: f32 = 1.0
+    let swept_sensors = SweptSensors {}
     let id = body.head_shape
     while id != NONE {
         let at = id.to_u64()
@@ -70,12 +77,13 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
         w.shapes[at].aabb = box2
         let c1 = xf1.point(shape.local_centroid)
         let c2 = xf2.point(shape.local_centroid)
-        if is_bullet || is_shape_fast(shape, w.hulls.hulls, c1, c2, rotation_chord, body.safety_factor) {
+        // A sensor goes through everything.
+        if shape.flags & SHAPE_SENSOR == 0 && (is_bullet || is_shape_fast(shape, w.hulls.hulls, c1, c2, rotation_chord, body.safety_factor)) {
             let swept = box1.union(box2)
             let kinds: u64 = if is_bullet { 3 } else { 1 }
             for kind in 0..kinds {
                 w.broad_phase.trees[kind].query(swept, DEFAULT_MASK_BITS, false, { _proxy, other =>
-                    fraction = impact_fraction(w, mut hooks, id, sweep, base, other.to_i32(), fraction)
+                    fraction = impact_fraction(w, mut hooks, mut swept_sensors, id, sweep, base, other.to_i32(), fraction)
                     true
                 })
             }
@@ -117,6 +125,7 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
         }
         id = w.shapes[at].next_shape
     }
+    report_swept(mut w, swept_sensors, fraction)
 }
 
 /// Makes the fat box of a shape anew if its box does not fit in it. Says whether it did.

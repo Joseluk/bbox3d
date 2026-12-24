@@ -120,6 +120,11 @@ pub fn World.are_contact_events_enabled(w: World, id: ShapeId) -> bool fails { W
 /// For the contacts that are made from now on.
 pub fn World.enable_contact_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } { w.set_shape_flag(id, SHAPE_CONTACT_EVENTS, on)? }
 
+pub fn World.are_sensor_events_enabled(w: World, id: ShapeId) -> bool fails { WorldError } { w.has_shape_flag(id, SHAPE_SENSOR_EVENTS)? }
+
+/// Lets a sensor see, or lets sensors see a shape, from the next step on.
+pub fn World.enable_sensor_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } { w.set_shape_flag(id, SHAPE_SENSOR_EVENTS, on)? }
+
 pub fn World.are_pre_solve_events_enabled(w: World, id: ShapeId) -> bool fails { WorldError } { w.has_shape_flag(id, SHAPE_PRE_SOLVE_EVENTS)? }
 /// For the contacts that are made from now on.
 pub fn World.enable_pre_solve_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } { w.set_shape_flag(id, SHAPE_PRE_SOLVE_EVENTS, on)? }

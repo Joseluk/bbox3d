@@ -16,6 +16,10 @@ pub struct World {
     /// The boxes of the shapes in the trees. Apart, for the narrow phase.
     priv fat_aabbs: Vec<AABB>
     priv hulls: HullTable
+    /// Of the shapes that are sensors.
+    priv sensors: Vec<Sensor>
+    /// Always empty: what `World.sensor_overlaps` gives of a shape that is no sensor.
+    priv nobody: Vec<ShapeId>
     priv contacts: Vec<Contact>
     /// By the same ids. Apart, for the narrow phase and the solver.
     priv contact_sims: Vec<ContactSim>
@@ -32,6 +36,9 @@ pub struct World {
     priv end_events: [Vec<ContactEndEvent>; 2]
     priv end_event_index: u64
     priv hit_events: Vec<ContactHitEvent>
+    priv sensor_begin_events: Vec<SensorBeginEvent>
+    /// Two lists, by the same index as those of contacts.
+    priv sensor_end_events: [Vec<SensorEndEvent>; 2]
 
     priv step: StepBuffers
     /// The island to split in the next step, or `NONE`: one whose bodies want to sleep but that lost contacts.
@@ -104,6 +111,8 @@ pub struct StepBuffers {
     /// Where the shapes of the contact that is being computed touch, in the frame of the first.
     pub local: LocalManifold
     pub shapes: Vec<i32>
+    /// The points of a shape that may be in a sensor, in the frame of the sensor.
+    pub visitor_points: Vec<Vec3>
     pub split: SplitBuffers
     /// The best island to split so far, and how long its stillest body has been still.
     pub split_island: i32
@@ -124,7 +133,7 @@ pub fn StepBuffers.new() -> StepBuffers {
         awake_islands: BitSet.new(256),
         wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], outdated: BitSet.new(1024), overflow: [],
         overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
-        masses: [], collide: [CollideScratch.new()], local: LocalManifold {}, shapes: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
+        masses: [], collide: [CollideScratch.new()], local: LocalManifold {}, shapes: [], visitor_points: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0,
     }
 }
