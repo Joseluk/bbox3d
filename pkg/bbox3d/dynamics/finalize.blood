@@ -102,10 +102,7 @@ priv fn length_x8(a: Vec3x8) -> simd<f32, 8> { std.simd.f32x8.sqrt(a.dot(a)) }
 
 /// How far a turn by `a` moves what is `extent` from the center along each axis, at most.
 @inline(always)
-priv fn reach_x8(a: Vec3x8, extent: Vec3x8) -> simd<f32, 8> {
-    let b = Vec3x8 { x: std.simd.f32x8.abs(a.x), y: std.simd.f32x8.abs(a.y), z: std.simd.f32x8.abs(a.z) }
-    length_x8(Vec3x8 { x: b.y * extent.z + b.z * extent.y, y: b.z * extent.x + b.x * extent.z, z: b.x * extent.y + b.y * extent.x })
-}
+priv fn reach_x8(a: Vec3x8, extent: Vec3x8) -> simd<f32, 8> { length_x8(a.abs().modified_cross(extent)) }
 
 priv fn finalize_body<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes, i: u64, place: NewPlace) {
     let awake = AWAKE_SET.to_u64()

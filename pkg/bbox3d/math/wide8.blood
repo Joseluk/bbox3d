@@ -64,6 +64,15 @@ pub fn Vec3x8.cross(a: Vec3x8, b: Vec3x8) -> Vec3x8 {
     Vec3x8 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
 }
 
+/// The cross product with sums where it has differences.
+@inline(always)
+pub fn Vec3x8.modified_cross(a: Vec3x8, b: Vec3x8) -> Vec3x8 {
+    Vec3x8 { x: a.y * b.z + a.z * b.y, y: a.z * b.x + a.x * b.z, z: a.x * b.y + a.y * b.x }
+}
+
+@inline(always)
+pub fn Vec3x8.abs(a: Vec3x8) -> Vec3x8 { Vec3x8 { x: std.simd.f32x8.abs(a.x), y: std.simd.f32x8.abs(a.y), z: std.simd.f32x8.abs(a.z) } }
+
 /// `a` where the mask is set, and zero elsewhere.
 @inline(always)
 pub fn keep_x8(a: simd<f32, 8>, mask: simd<bool, 8>) -> simd<f32, 8> { std.simd.f32x8.select(mask, a, std.simd.f32x8.splat(0.0)) }

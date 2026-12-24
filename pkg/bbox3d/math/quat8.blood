@@ -18,17 +18,27 @@ pub fn Quatx8.inv_rotate(q: Quatx8, a: Vec3x8) -> Vec3x8 {
     a.mul_add(std.simd.f32x8.splat(2.0), t)
 }
 
+/// As `Quat.dot`.
+@inline(always)
+pub fn Quatx8.dot(a: Quatx8, b: Quatx8) -> simd<f32, 8> { a.v.x * b.v.x + a.v.y * b.v.y + a.v.z * b.v.z + a.s * b.s }
+
 /// As `Quat.mul`.
 @inline(always)
 pub fn Quatx8.mul(a: Quatx8, b: Quatx8) -> Quatx8 {
     Quatx8 { v: a.v.cross(b.v).mul_add(a.s, b.v).mul_add(b.s, a.v), s: a.s * b.s - a.v.dot(b.v) }
 }
 
+/// As `Quat.inv_mul`.
+@inline(always)
+pub fn Quatx8.inv_mul(a: Quatx8, b: Quatx8) -> Quatx8 {
+    Quatx8 { v: b.v.cross(a.v).mul_add(a.s, b.v).mul_sub(b.s, a.v), s: a.s * b.s + a.v.dot(b.v) }
+}
+
 /// As `Quat.normalize`: the identity where there is almost no length.
 @inline(always)
 pub fn Quatx8.normalize(q: Quatx8) -> Quatx8 {
     let one = std.simd.f32x8.splat(1.0)
-    let length_sq = q.v.x * q.v.x + q.v.y * q.v.y + q.v.z * q.v.z + q.s * q.s
+    let length_sq = q.dot(q)
     let long = length_sq > std.simd.f32x8.splat(TINY)
     let s = one / std.simd.f32x8.sqrt(length_sq)
     let v = q.v.scale(s)

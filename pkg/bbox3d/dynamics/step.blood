@@ -79,14 +79,22 @@ priv fn collide<H: StepHooks>(mut w: World, mut hooks: H, will_solve: bool) {
     w.step.sat_calls = 0
     w.step.sat_cache_hits = 0
     gather_poses(mut w)
+    let ids: [i32; 8] = [NONE; 8]
+    let count: u64 = 0
     for word in 0..w.step.awake.word_len() {
         let bits = w.step.awake.word(word)
         while bits != 0 {
             let id = (64 * word + bits.trailing_zeros()).to_i32()
             bits = bits.clear_lowest()
-            update_awake_contact(mut w, mut hooks, id, will_solve)
+            ids[count] = id
+            count += 1
+            if count == 8 {
+                update_awake_contacts(mut w, mut hooks, ids, 8, will_solve)
+                count = 0
+            }
         }
     }
+    update_awake_contacts(mut w, mut hooks, ids, count, will_solve)
     w.step.grown.reset(w.shapes.len())
 
     for word in 0..w.step.changed.word_len() {
