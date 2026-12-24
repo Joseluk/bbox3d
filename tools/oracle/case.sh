@@ -47,6 +47,8 @@ same() {
             fi
             rm "$file.spoiled"
         fi
+        # Its recordings, once it is known that the scene itself is the same.
+        [ "$count" != scene ] || sh tools/oracle/recording.sh "$out" "$name" "$seed" || { failed=1; rm -f "$file.same"; }
     fi
     [ $failed = 1 ] || rm -f "$file.box3d" "$file.bbox3d" "$file.scene"
     rm -f "$file.now"

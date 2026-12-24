@@ -1,0 +1,107 @@
+/// Spoils recordings and plays them. Whatever the bytes are, they are refused or make a world that can be used: this ends by itself, or something is wrong.
+namespace bbox3d_parity
+
+/// Numbers that are at some edge.
+priv const ODD_NUMBERS: [u32; 16] = [
+    0, 1, 2, 3, 4, 100, 0xFFFFFFFF, 0xFFFFFFFE, 0x7FFFFFFF, 0x80000000, 0x40000000, 0x3FFFFFFF, 0x7FC00000, 0x7F800000, 0xFF800000, 0x7F7FFFFF,
+]
+
+/// Says which spoiled recording is played now, so that one with which the program stops can be found.
+priv fn fuzz(path: str, seed: u64, first: u64, count: u64, says_all: bool) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let good = read_file(path)?
+    let (refused, stopped, played) = (0u64, 0u64, 0u64)
+    for i in first..first + count {
+        if says_all { std.sys.Stdio.eprintln("$i") }
+        let r = Random.of(seed, i)
+        let bad = spoil(good, mut r)
+        let p = try { bbox3d.Replay.new(move bad)? } catch { bbox3d.RecordingError.NotARecording | bbox3d.RecordingError.OtherVersion | bbox3d.RecordingError.Broken | bbox3d.RecordingError.UnknownShape | bbox3d.RecordingError.OtherId => {
+            refused += 1
+            continue
+        } }
+        if use_replay(mut p, mut r) { played += 1 } else { stopped += 1 }
+        if p.world.find_fault() is .Some(fault) { return "with seed $seed and number $i leaves a world where $fault" }
+    }
+    std.sys.Stdio.eprintln("$path, seed $seed: of $count spoiled recordings $refused were refused, $stopped stopped on the way, and $played were played")
+    ""
+}
+
+/// Changes one to four things in a copy of the bytes.
+priv fn spoil(good: [u8], mut r: Random) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(good)
+    let image = 48 + std.bytes.load_u64_le(good, 24)
+    let table = std.bytes.load_u64_le(good, 32)
+    for _k in 0..1 + r.below(4) {
+        // Mostly the snapshot and the records, where most can go wrong.
+        let (from, to) = match r.below(10) {
+            0 => (0u64, 48u64)
+            1 => (table, good.len)
+            2 | 3 | 4 => (image, table)
+            _ => (48u64, image)
+        }
+        if to < from + 8 || to > b.len() { continue }
+        let at = from + r.below((to - from - 4).to_u32()).to_u64()
+        // Most fields of a snapshot are at such places.
+        if r.below(3) != 0 { at = from + ((at - from) & ~3u64) }
+        match r.below(8) {
+            0 | 1 => b.set(at, b.byte(at) ^ (1u32 << r.below(8)).to_u8())
+            2 | 3 => b.put_u32_le(at, ODD_NUMBERS[r.below(16).to_u64()])
+            // A little more or less.
+            4 => b.put_u32_le(at, std.bytes.load_u32_le(b.view_of(), at).wrapping_add(r.below(5)).wrapping_sub(2))
+            // What is somewhere else, which may well be an index that is good there.
+            5 | 6 => {
+                let other = from + (r.below((to - from - 4).to_u32()).to_u64() & ~3u64)
+                b.put_u32_le(at, std.bytes.load_u32_le(b.view_of(), other))
+            }
+            _ => if r.below(20) == 0 { b.truncate(at) } else { b.set(at, r.below(256).to_u8()) }
+        }
+    }
+    b.into_vec()
+}
+
+/// Plays some frames, goes back, asks the world this and that, and takes it apart. Says whether the recording was good as far as that.
+priv fn use_replay(mut p: bbox3d.Replay, mut r: Random) -> bool {
+    p.set_keyframe_policy(1 << 24, 4)
+    let frames = 2 + r.below(if r.below(4) == 0 { 60 } else { 8 }).to_u64()
+    let good = (try {
+        while p.frame() < frames && p.step_frame()? {}
+        p.seek(r.below(frames.to_u32() + 1).to_u64())?
+        while p.frame() < frames && p.step_frame()? {}
+    }).is_ok()
+    let drawn = Counted {}
+    p.draw_queries(mut drawn, .None, .Some(0))
+    // All of these may be refused, and none may stop the program.
+    let refused = 0u64
+    if !(try { ask_and_push(mut p.world, mut drawn)? }).is_ok() { refused += 1 }
+    for _i in 0..3 { if !(try { p.world.step(1.0 / 60.0, 4)? }).is_ok() { refused += 1 } }
+    let ids: Vec<bbox3d.BodyId> = p.bodies().to_vec()
+    for id in ids { if !(try { change_body(mut p.world, id, r.below(4))? }).is_ok() { refused += 1 } }
+    if !(try { p.world.step(1.0 / 60.0, 4)? }).is_ok() { refused += 1 }
+    for id in ids { if p.world.is_body_valid(id) && !(try { p.world.destroy_body(id)? }).is_ok() { refused += 1 } }
+    if !(try { p.world.step(1.0 / 60.0, 4)? }).is_ok() { refused += 1 }
+    good
+}
+
+priv fn ask_and_push(mut w: bbox3d.World, mut drawn: Counted) fails { bbox3d.WorldError } {
+    w.draw(mut drawn, bbox3d.DrawOptions { joints: true, joint_extras: true, contacts: true, mass: true, shape_bounds: true }, std.u64.MAX)?
+    let _ = w.cast_ray(bbox3d.Pos.new(0.0, 20.0, 0.0), bbox3d.Vec3.new(0.5, -40.0, 0.5), bbox3d.QueryFilter {}, { _hit => 1.0 })?
+    let box = bbox3d.AABB { lower_bound: bbox3d.Vec3.splat(-5.0), upper_bound: bbox3d.Vec3.splat(5.0) }
+    let _ = w.overlap_aabb(box, bbox3d.QueryFilter {}, { _shape => true })?
+    w.explode(bbox3d.ExplosionDef { radius: 10.0, impulse_per_area: 1.0 })?
+}
+
+priv fn change_body(mut w: bbox3d.World, id: bbox3d.BodyId, what: u32) fails { bbox3d.WorldError } {
+    match what {
+        0 => w.disable_body(id)?
+        1 => w.set_body_type(id, .Static)?
+        2 => w.set_awake(id, false)?
+        _ => w.destroy_body(id)?
+    }
+}
+
+/// Draws nothing.
+@derive(Copy)
+priv struct Counted { n: u64 = 0 }
+impl bbox3d.DebugDraw for Counted {
+    fn point(mut self_: Self, p: bbox3d.Pos, size: f32, color: bbox3d.Color) { self_.n = self_.n.wrapping_add(1) }
+}

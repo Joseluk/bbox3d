@@ -3,7 +3,7 @@
 #
 # Compares bbox3d with Box3D, bit for bit: builds both, gives them the same inputs, and compares all that comes out.
 # A case is a function that is called with random inputs (tools/oracle/cases.h), or a scene that is played step by step
-# (tools/oracle/scenes/main.c).
+# (tools/oracle/scenes/main.c). Each scene is also recorded by both sides, and both play both recordings (tools/oracle/recording.sh).
 # BOX3D is a checkout of the revision that pkg/bbox3d/lib.blood names. With no CASE it runs every one. Needs Clang, and
 # blood on PATH. What is written goes to target/parity: of a case that differs, it is left there.
 set -eu

@@ -5,6 +5,11 @@
 /// each of them and what comes out.
 /// `bbox3d-parity play SCENE FILE` plays a scene of `tools/oracle/scenes`, and writes what comes of each step.
 ///
+/// `bbox3d-parity record SCENE FILE FROM` plays a scene and saves a recording of it, from the end of step FROM on.
+/// `bbox3d-parity replay RECORDING FILE` plays a recording, of either side, and writes where everything is after each frame.
+/// `bbox3d-parity same RECORDING RECORDING` says whether two recordings are the same, but for what lies between the fields of a snapshot.
+/// `bbox3d-parity fuzz RECORDING SEED FIRST COUNT [each]` spoils a recording in COUNT ways and plays what comes of it. With `each` it says which one it is at.
+///
 /// To add a case: a function in a file of its own, its name here twice, and the same in `tools/oracle/cases`.
 namespace bbox3d_parity
 
@@ -83,6 +88,20 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
             }
         }
     }
+    if args.len() == 4 && args[0] == "record" {
+        let from = std.num.parse_u64(args[3]) catch { std.Malformed { .. } | std.Overflow { .. } => return usage() }
+        return on_files(args[1], args[2], from, .Record)
+    }
+    if args.len() == 3 && args[0] == "replay" { return on_files(args[1], args[2], 0, .Replay) }
+    if args.len() >= 5 && args[0] == "fuzz" {
+        let numbers: [u64; 3] = [0, 0, 0]
+        try { for i in 0..3u64 { numbers[i] = std.num.parse_u64(args[2 + i])? } } catch { std.Malformed { .. } | std.Overflow { .. } => return usage() }
+        let wrong = try { fuzz(args[1], numbers[0], numbers[1], numbers[2], args.len() > 5)? } catch { std.sys.IoError { .. } => "cannot be read" }
+        if wrong.is_empty() { return 0 }
+        std.sys.Stdio.eprintln("bbox3d-parity: ${args[1]} $wrong")
+        return 1
+    }
+    if args.len() == 3 && args[0] == "same" { return on_files(args[1], args[2], 0, .Same) }
     if args.len() < 5 || args.len() > 6 || args[0] != "run" { return usage() }
     let numbers: [u64; 3] = [0, 0, 0]
     try {
@@ -102,6 +121,10 @@ priv fn usage() -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("usage: bbox3d-parity cases")
     std.sys.Stdio.eprintln("       bbox3d-parity run CASE SEED COUNT FILE [FIRST]")
     std.sys.Stdio.eprintln("       bbox3d-parity play SCENE FILE")
+    std.sys.Stdio.eprintln("       bbox3d-parity record SCENE FILE FROM")
+    std.sys.Stdio.eprintln("       bbox3d-parity replay RECORDING FILE")
+    std.sys.Stdio.eprintln("       bbox3d-parity same RECORDING RECORDING")
+    std.sys.Stdio.eprintln("       bbox3d-parity fuzz RECORDING SEED FIRST COUNT [each]")
     2
 }
 

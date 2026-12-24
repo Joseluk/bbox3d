@@ -108,11 +108,11 @@ priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldErr
         .SetJoint { change } => change_joint(mut p.world, p.joints[change.joint], change.what, change.f)?
         .DestroyJoint { joint, wake } => p.world.destroy_joint(p.joints[joint], wake)?
         .Ray { origin, translation } => {
-            if p.world.cast_ray_closest(origin, translation, bbox3d.QueryFilter {})? is .Some(hit) { p.found.push(.Ray { hit }) }
+            if p.world.recorded_cast_ray_closest(bbox3d.QueryTag {}, origin, translation, bbox3d.QueryFilter {})? is .Some(hit) { p.found.push(.Ray { hit }) }
         }
         .Overlap { lower, upper } => {
             let found: Vec<bbox3d.ShapeId> = []
-            let _ = p.world.overlap_aabb(bbox3d.AABB { lower_bound: lower, upper_bound: upper }, bbox3d.QueryFilter {}, { shape =>
+            let _ = p.world.recorded_overlap_aabb(bbox3d.QueryTag {}, bbox3d.AABB { lower_bound: lower, upper_bound: upper }, bbox3d.QueryFilter {}, { shape =>
                 found.push(shape)
                 true
             })?
@@ -121,7 +121,7 @@ priv fn run(mut p: Player, s: Scene, c: Command) -> bool fails { bbox3d.WorldErr
         .Cast { origin, translation, radius } => {
             let found: Vec<bbox3d.RayHit> = []
             let center = [bbox3d.Vec3.ZERO]
-            let _ = p.world.cast_shape(origin, bbox3d.ShapeProxy { points: center[..], radius }, translation, bbox3d.QueryFilter {}, { hit =>
+            let _ = p.world.recorded_cast_shape(bbox3d.QueryTag {}, origin, bbox3d.ShapeProxy { points: center[..], radius }, translation, bbox3d.QueryFilter {}, { hit =>
                 found.push(hit)
                 hit.fraction
             })?

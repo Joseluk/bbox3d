@@ -1,0 +1,189 @@
+/// Recordings of scenes, and what comes of playing one, as `tools/oracle/recordings.c` does.
+namespace bbox3d_parity
+
+@derive(Copy)
+priv enum Task { Record, Replay, Same }
+
+/// Does something with a file, or with two, and says what went wrong.
+priv fn on_files(input: str, output: str, from: u64, task: Task) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let wrong = try {
+        match task {
+            .Record => record(input, output, from)?
+            .Replay => replay(input, output)?
+            .Same => compare_recordings(input, output)?
+        }
+    } catch {
+        std.sys.IoError { .. } => "cannot read or write a file"
+        std.Malformed { .. } => "is no text"
+        bbox3d_scene.BadScene { .. } | bbox3d_scene.Refused { .. } => "is no scene that can be played"
+        bbox3d.RecordingError.NotARecording => "is no recording"
+        bbox3d.RecordingError.OtherVersion => "is a recording of another version"
+        bbox3d.RecordingError.Broken => "is broken"
+        bbox3d.RecordingError.UnknownShape => "has a shape that is not known"
+        bbox3d.RecordingError.OtherId => "makes things with other ids"
+    }
+    if wrong.is_empty() { return 0 }
+    std.sys.Stdio.eprintln("bbox3d-parity: $input $wrong")
+    1
+}
+
+priv fn write_file(path: str, bytes: [u8]) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Truncate)?
+    defer close(move file)
+    std.sys.Fs.write_all(file, bytes)?
+}
+
+priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.bytes.Bytes.new()
+    std.sys.Fs.read_into(path, mut bytes)?
+    bytes.into_vec()
+}
+
+priv fn record(scene_path: str, path: str, from: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails {
+    std.sys.IoError, std.Malformed, bbox3d_scene.BadScene, bbox3d_scene.Refused,
+} {
+    let scene = bbox3d_scene.Scene.parse(std.sys.Fs.read_text(scene_path)?)?
+    let p = bbox3d_scene.Player.new(scene)?
+    if from == 0 { p.world.start_recording() }
+    let step: u64 = 0
+    while p.step(scene)? {
+        step += 1
+        if step == from { p.world.start_recording() }
+    }
+    let .Some(bytes) = p.world.stop_recording() else { return "has less steps than that" }
+    write_file(path, bytes)?
+    ""
+}
+
+priv fn kind_number(kind: bbox3d.QueryKind) -> i32 {
+    match kind {
+        .OverlapAABB => 0
+        .OverlapShape => 1
+        .CastRay => 2
+        .CastShape => 3
+        .CastRayClosest => 4
+        .CastMover => 5
+        .CollideMover => 6
+    }
+}
+
+/// How many shapes stopped touching, and how many left a sensor.
+priv fn ended(p: bbox3d.Replay) -> (u64, u64) { (p.world.contact_end_events().len, p.world.sensor_end_events().len) }
+
+/// Box3D still has the events that ended before it went back, and so these are left out then. `replay` sees for itself that ours are the right ones.
+priv fn put_frame(mut w: Writer, p: bbox3d.Replay, went_back: bool) {
+    let (parted, left) = if went_back { (0u64, 0u64) } else { ended(p) }
+    let c = p.world.counters()
+    w.begin("frame")
+    w.i32("bodies", c.body_count)
+    w.i32("shapes", c.shape_count)
+    w.i32("contacts", c.contact_count)
+    w.i32("joints", c.joint_count)
+    w.i32("islands", c.island_count)
+    w.i32("awake bodies", p.world.awake_body_count())
+    w.i32("begin events", p.world.contact_begin_events().len.to_i32())
+    w.i32("end events", parted.to_i32())
+    w.i32("hit events", p.world.contact_hit_events().len.to_i32())
+    w.i32("sensor begin events", p.world.sensor_begin_events().len.to_i32())
+    w.i32("sensor end events", left.to_i32())
+    w.i32("joint events", p.world.joint_events().len.to_i32())
+    w.i32("queries", p.queries().len.to_i32())
+    w.end()
+    for q in p.queries() {
+        let hits = p.query_hits(q)
+        w.begin("query")
+        w.i32("kind", kind_number(q.kind))
+        w.aabb("bounds", q.aabb)
+        w.i32("hits", hits.len.to_i32())
+        w.end()
+        for h in hits {
+            w.begin("query hit")
+            w.i32("shape", h.shape.index1)
+            w.xyz("point", h.point.x, h.point.y, h.point.z)
+            put_vec3(mut w, "normal", h.normal)
+            w.f32("fraction", h.fraction)
+            w.end()
+        }
+    }
+    let bodies = p.bodies()
+    for i in 0..bodies.len {
+        if bodies[i].is_null() { continue }
+        if !(try { put_played_body(mut w, p.world, i, bodies[i])? }).is_ok() { w.wrong("a body that is there cannot be read") }
+    }
+}
+
+priv fn put_played_body(mut w: Writer, world: bbox3d.World, i: u64, id: bbox3d.BodyId) fails { bbox3d.WorldError } {
+    let t = world.body_transform(id)?
+    w.begin("body")
+    w.i32("number", i.to_i32())
+    w.i32("id", id.index1)
+    w.u32("id.generation", id.generation.to_u32())
+    w.bool("awake", world.is_body_awake(id)?)
+    w.xyz("position", t.p.x, t.p.y, t.p.z)
+    w.xyzs("rotation", t.q.v.x, t.q.v.y, t.q.v.z, t.q.s)
+    put_vec3(mut w, "velocity", world.body_linear_velocity(id)?)
+    put_vec3(mut w, "spin", world.body_angular_velocity(id)?)
+    w.end()
+}
+
+priv fn replay(recording_path: str, path: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, bbox3d.RecordingError } {
+    let p = bbox3d.Replay.new(read_file(recording_path)?)?
+    let file = std.sys.Fs.open(path, .Truncate)?
+    defer close(move file)
+    let w = Writer.new()
+    w.input(0)
+    put_frame(mut w, p, false)
+    let ends: Vec<(u64, u64)> = [ended(p)]
+    let frames = p.info().frame_count
+    while p.step_frame()? {
+        w.input(p.frame())
+        put_frame(mut w, p, false)
+        ends.push(ended(p))
+        if w.out.len() > 1 << 20 {
+            std.sys.Fs.write_all(file, w.out.view_of())?
+            w.out.clear()
+        }
+    }
+    let wrong = if p.has_diverged() || p.frame() != frames { "is not played as it was recorded" } else { "" }
+    let places = [frames / 2, frames / 3, frames, 1]
+    if frames > 0 {
+        for i in 0..4u64 {
+            p.seek(places[i])?
+            w.input(frames + 1 + i)
+            put_frame(mut w, p, true)
+            if ended(p) != ends[places[i]] { wrong = "has other events after going back" }
+        }
+    }
+    if p.has_diverged() && wrong.is_empty() { wrong = "is not played as it was recorded after going back" }
+    if p.world.find_fault() is .Some(fault) { wrong = "leaves a world where ${fault}" }
+    w.finish()
+    std.sys.Fs.write_all(file, w.out.view_of())?
+    if w.mistake.len() > 0 { return w.mistake.clone() }
+    wrong
+}
+
+/// The snapshot of a recording as bbox3d writes it, whoever wrote it first: with zeros between its fields, and in what is not needed.
+priv fn plain_seed(data: [u8]) -> Vec<u8> fails { bbox3d.RecordingError } {
+    let p = bbox3d.Replay.new(data.to_vec())?
+    p.world.start_recording()
+    p.world.stop_recording() ?? []
+}
+
+/// The snapshots have to be the same field by field, and all that follows them byte by byte.
+priv fn compare_recordings(first: str, second: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, bbox3d.RecordingError } {
+    let a = read_file(first)?
+    let b = read_file(second)?
+    let (seed_a, seed_b) = (plain_seed(a)?, plain_seed(b)?)
+    if seed_a.is_empty() || seed_a != seed_b { return "begins with another world: byte ${first_difference(seed_a, seed_b)} of ${seed_a.len()} and ${seed_b.len()}" }
+    let from_a = 48 + std.bytes.load_u64_le(a, 24)
+    let from_b = 48 + std.bytes.load_u64_le(b, 24)
+    let (rest_a, rest_b): ([u8], [u8]) = (a[from_a..], b[from_b..])
+    if rest_a == rest_b { return "" }
+    "has something else than the other one from byte ${first_difference(rest_a, rest_b)} after its snapshot, of ${rest_a.len} and ${rest_b.len}"
+}
+
+priv fn first_difference(a: [u8], b: [u8]) -> u64 {
+    let at: u64 = 0
+    while at < a.len && at < b.len && a[at] == b[at] { at += 1 }
+    at
+}

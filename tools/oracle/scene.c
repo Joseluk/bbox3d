@@ -1,5 +1,7 @@
 #include "scene.h"
 
+#include "recordings.h"
+
 #include "manifolds.h"
 #include "scene_read.h"
 #include "sensors.h"
@@ -477,6 +479,11 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 	{
 		BeginInput( w, 0 );
 	}
+	b3Recording* recording = g_sceneRecording.recording;
+	if ( recording != NULL && g_sceneRecording.from == 0 )
+	{
+		b3World_StartRecording( world, recording );
+	}
 	for ( int i = 0; i < s->commandCount; ++i )
 	{
 		const Command* c = s->commands + i;
@@ -624,6 +631,10 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 					BeginInput( w, step + 1 );
 				}
 				step += 1;
+				if ( recording != NULL && step == g_sceneRecording.from )
+				{
+					b3World_StartRecording( world, recording );
+				}
 				if ( step == 1 )
 				{
 					// The first one makes everything, and Box3D's own benchmark leaves it out too.
@@ -641,6 +652,10 @@ PlayResult PlayScene( const Scene* s, Writer* w, const uint64_t* allocations )
 	if ( result.hash != s->hash )
 	{
 		Fail( "the scene does not end as where it was written: %08x, and it was %08x", result.hash, s->hash );
+	}
+	if ( recording != NULL )
+	{
+		b3World_StopRecording( world );
 	}
 	b3DestroyWorld( world );
 	free( bodies );

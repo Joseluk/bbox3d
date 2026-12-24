@@ -6,11 +6,14 @@
 //   oracle play SCENE FILE                     plays a scene (scene.h), and writes what comes of each step to FILE
 //   oracle bench SCENE...                     how long each takes to play, in nanoseconds, without its first step, and how often
 //                                             the steps asked for memory
+//   oracle record SCENE FILE FROM              plays a scene and saves a recording of it, from the end of step FROM on
+//   oracle replay RECORDING FILE               plays a recording, of either side, and writes where everything is after each frame
 //   oracle compare BOX3D BBOX3D                the first difference between two files, or how much is the same
 //   oracle spoil FILE COPY                     the same with a bit changed, which `compare` has to find
 //   oracle about                               the build of Box3D that this is
 #include "compare.h"
 #include "random.h"
+#include "recordings.h"
 #include "scene.h"
 #include "simd.h"
 #include "stream.h"
@@ -158,6 +161,16 @@ int main( int argc, char** argv )
 		CloseWriter( &w );
 		return 0;
 	}
+	if ( strcmp( command, "record" ) == 0 && argc == 5 )
+	{
+		RecordScene( argv[2], argv[3], (int)Number( argv[4] ) );
+		return 0;
+	}
+	if ( strcmp( command, "replay" ) == 0 && argc == 4 )
+	{
+		ReplayRecording( argv[2], argv[3] );
+		return 0;
+	}
 	if ( strcmp( command, "bench" ) == 0 && argc > 2 )
 	{
 		for ( int i = 2; i < argc; ++i )
@@ -188,6 +201,8 @@ int main( int argc, char** argv )
 	fprintf( stderr, "usage: oracle cases | about\n"
 					 "       oracle run CASE SEED COUNT FILE [FIRST]\n"
 					 "       oracle play SCENE FILE\n"
+					 "       oracle record SCENE FILE FROM\n"
+					 "       oracle replay RECORDING FILE\n"
 					 "       oracle bench SCENE...\n"
 					 "       oracle compare BOX3D BBOX3D\n"
 					 "       oracle spoil FILE COPY\n" );
