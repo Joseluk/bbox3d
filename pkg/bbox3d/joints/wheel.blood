@@ -65,6 +65,7 @@ pub fn World.create_wheel_joint(mut w: World, def: WheelJointDef) -> JointId fai
         target_steering_angle: def.target_steering_angle, max_steering_torque: def.max_steering_torque,
         enable_steering_limit: def.enable_steering_limit, lower_steering_limit: def.lower_steering_limit, upper_steering_limit: def.upper_steering_limit,
     })
+    note_joint(mut w, OP_CREATE_WHEEL_JOINT, id, { mut out => push_wheel_def(mut out, def) })
     joint_id(w, id)
 }
 
@@ -73,6 +74,7 @@ priv fn World.wheel(w: World, id: JointId) -> u64 fails { WorldError } { joint_s
 pub fn World.is_wheel_suspension_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].enable_suspension_spring }
 pub fn World.enable_wheel_suspension(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.wheel(id)?
+    w.note_bool(OP_WHEEL_JOINT_ENABLE_SUSPENSION, id.to_u64(), on)
     if on == w.joints.wheels.items[i].enable_suspension_spring { return }
     w.joints.wheels.items[i].enable_suspension_spring = on
     w.joints.wheels.items[i].suspension_spring_impulse = 0.0
@@ -81,16 +83,19 @@ pub fn World.enable_wheel_suspension(mut w: World, id: JointId, on: bool) fails 
 pub fn World.wheel_suspension_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].suspension_hertz }
 pub fn World.set_wheel_suspension_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
     w.joints.wheels.items[w.wheel(id)?].suspension_hertz = finite(hertz)?
+    w.note_f32(OP_WHEEL_JOINT_SET_SUSPENSION_HERTZ, id.to_u64(), hertz)
 }
 
 pub fn World.wheel_suspension_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].suspension_damping_ratio }
 pub fn World.set_wheel_suspension_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.wheels.items[w.wheel(id)?].suspension_damping_ratio = finite(damping_ratio)?
+    w.note_f32(OP_WHEEL_JOINT_SET_SUSPENSION_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 pub fn World.is_wheel_suspension_limit_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].enable_suspension_limit }
 pub fn World.enable_wheel_suspension_limit(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.wheel(id)?
+    w.note_bool(OP_WHEEL_JOINT_ENABLE_SUSPENSION_LIMIT, id.to_u64(), on)
     if on == w.joints.wheels.items[i].enable_suspension_limit { return }
     w.joints.wheels.items[i].enable_suspension_limit = on
     w.joints.wheels.items[i].lower_suspension_impulse = 0.0
@@ -103,6 +108,10 @@ pub fn World.wheel_upper_suspension_limit(w: World, id: JointId) -> f32 fails { 
 pub fn World.set_wheel_suspension_limits(mut w: World, id: JointId, lower: f32, upper: f32) fails { WorldError } {
     if !lower.is_finite() || !upper.is_finite() || !(lower <= upper) { fail .InvalidInput }
     let i = w.wheel(id)?
+    w.note(OP_WHEEL_JOINT_SET_SUSPENSION_LIMITS, id.to_u64(), { mut out =>
+        push_f32(mut out, lower)
+        push_f32(mut out, upper)
+    })
     if lower == w.joints.wheels.items[i].lower_suspension_limit && upper == w.joints.wheels.items[i].upper_suspension_limit { return }
     w.joints.wheels.items[i].lower_suspension_limit = lower
     w.joints.wheels.items[i].upper_suspension_limit = upper
@@ -113,6 +122,7 @@ pub fn World.set_wheel_suspension_limits(mut w: World, id: JointId, lower: f32, 
 pub fn World.is_wheel_spin_motor_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].enable_spin_motor }
 pub fn World.enable_wheel_spin_motor(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.wheel(id)?
+    w.note_bool(OP_WHEEL_JOINT_ENABLE_SPIN_MOTOR, id.to_u64(), on)
     if on == w.joints.wheels.items[i].enable_spin_motor { return }
     w.joints.wheels.items[i].enable_spin_motor = on
     w.joints.wheels.items[i].spin_impulse = 0.0
@@ -122,11 +132,13 @@ pub fn World.enable_wheel_spin_motor(mut w: World, id: JointId, on: bool) fails 
 pub fn World.wheel_spin_motor_speed(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].spin_speed }
 pub fn World.set_wheel_spin_motor_speed(mut w: World, id: JointId, speed: f32) fails { WorldError } {
     w.joints.wheels.items[w.wheel(id)?].spin_speed = finite(speed)?
+    w.note_f32(OP_WHEEL_JOINT_SET_SPIN_MOTOR_SPEED, id.to_u64(), speed)
 }
 
 pub fn World.max_wheel_spin_torque(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].max_spin_torque }
 pub fn World.set_max_wheel_spin_torque(mut w: World, id: JointId, torque: f32) fails { WorldError } {
     w.joints.wheels.items[w.wheel(id)?].max_spin_torque = finite(torque)?
+    w.note_f32(OP_WHEEL_JOINT_SET_MAX_SPIN_TORQUE, id.to_u64(), torque)
 }
 
 /// How fast the wheel spins against the chassis now.
@@ -147,6 +159,7 @@ pub fn World.is_wheel_steering_enabled(w: World, id: JointId) -> bool fails { Wo
 /// Without it the wheel looks ahead.
 pub fn World.enable_wheel_steering(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.wheel(id)?
+    w.note_bool(OP_WHEEL_JOINT_ENABLE_STEERING, id.to_u64(), on)
     if on == w.joints.wheels.items[i].enable_steering { return }
     w.joints.wheels.items[i].enable_steering = on
     w.joints.wheels.items[i].lean_impulse = Vec2 {}
@@ -158,27 +171,32 @@ pub fn World.enable_wheel_steering(mut w: World, id: JointId, on: bool) fails { 
 pub fn World.wheel_steering_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].steering_hertz }
 pub fn World.set_wheel_steering_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
     w.joints.wheels.items[w.wheel(id)?].steering_hertz = finite(hertz)?
+    w.note_f32(OP_WHEEL_JOINT_SET_STEERING_HERTZ, id.to_u64(), hertz)
 }
 
 pub fn World.wheel_steering_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].steering_damping_ratio }
 pub fn World.set_wheel_steering_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.wheels.items[w.wheel(id)?].steering_damping_ratio = finite(damping_ratio)?
+    w.note_f32(OP_WHEEL_JOINT_SET_STEERING_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 pub fn World.max_wheel_steering_torque(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].max_steering_torque }
 pub fn World.set_max_wheel_steering_torque(mut w: World, id: JointId, torque: f32) fails { WorldError } {
     w.joints.wheels.items[w.wheel(id)?].max_steering_torque = finite(torque)?
+    w.note_f32(OP_WHEEL_JOINT_SET_MAX_STEERING_TORQUE, id.to_u64(), torque)
 }
 
 /// In radians.
 pub fn World.wheel_target_steering_angle(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].target_steering_angle }
 pub fn World.set_wheel_target_steering_angle(mut w: World, id: JointId, radians: f32) fails { WorldError } {
     w.joints.wheels.items[w.wheel(id)?].target_steering_angle = finite(radians)?
+    w.note_f32(OP_WHEEL_JOINT_SET_TARGET_STEERING_ANGLE, id.to_u64(), radians)
 }
 
 pub fn World.is_wheel_steering_limit_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.wheels.items[w.wheel(id)?].enable_steering_limit }
 pub fn World.enable_wheel_steering_limit(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.wheel(id)?
+    w.note_bool(OP_WHEEL_JOINT_ENABLE_STEERING_LIMIT, id.to_u64(), on)
     if on == w.joints.wheels.items[i].enable_steering_limit { return }
     w.joints.wheels.items[i].enable_steering_limit = on
     w.joints.wheels.items[i].lower_steering_impulse = 0.0
@@ -191,6 +209,10 @@ pub fn World.wheel_upper_steering_limit(w: World, id: JointId) -> f32 fails { Wo
 pub fn World.set_wheel_steering_limits(mut w: World, id: JointId, lower: f32, upper: f32) fails { WorldError } {
     if !lower.is_finite() || !upper.is_finite() || !(lower <= upper) { fail .InvalidInput }
     let i = w.wheel(id)?
+    w.note(OP_WHEEL_JOINT_SET_STEERING_LIMITS, id.to_u64(), { mut out =>
+        push_f32(mut out, lower)
+        push_f32(mut out, upper)
+    })
     w.joints.wheels.items[i].lower_steering_limit = lower
     w.joints.wheels.items[i].upper_steering_limit = upper
 }

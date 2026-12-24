@@ -158,4 +158,7 @@ priv fn joint_parts_bodies(w: World, a: i32, b: i32) -> bool {
 }
 
 /// Destroys a joint. With `wake_attached` its bodies wake up.
-pub fn World.destroy_joint(mut w: World, id: JointId, wake_attached: bool) fails { WorldError } { remove_joint(mut w, joint_index(w, id)?, wake_attached) }
+pub fn World.destroy_joint(mut w: World, id: JointId, wake_attached: bool) fails { WorldError } {
+    remove_joint(mut w, joint_index(w, id)?, wake_attached)
+    w.note_bool(OP_DESTROY_JOINT, id.to_u64(), wake_attached)
+}

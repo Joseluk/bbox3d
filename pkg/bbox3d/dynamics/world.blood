@@ -71,6 +71,8 @@ pub struct World {
     priv max_capacity: Capacity
     priv world_id: u16
     priv user_data: u64
+    /// One while the world is recorded, and otherwise none.
+    priv recorder: Vec<WorldRecorder>
 }
 
 /// The lists that a step fills and nobody keeps. They grow to what a step needs and stay.

@@ -204,6 +204,8 @@ priv fn find_best_sibling(nodes: [TreeNode], box: AABB) -> i32 {
             area_base = area1
             direct_cost = direct_cost1
         } else {
+            // Only with boxes that are no numbers does it come to one that has none inside.
+            if leaf2 { return best }
             index = child2
             area_base = area2
             direct_cost = direct_cost2

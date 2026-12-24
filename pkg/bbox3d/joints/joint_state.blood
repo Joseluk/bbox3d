@@ -18,6 +18,7 @@ pub fn World.joint_local_frame_a(w: World, id: JointId) -> Transform fails { Wor
 pub fn World.set_joint_local_frame_a(mut w: World, id: JointId, frame: Transform) fails { WorldError } {
     if !frame.is_valid() { fail .InvalidInput }
     w.joints.sims[joint_index(w, id)?.to_u64()].local_frame_a = frame
+    w.note(OP_JOINT_SET_LOCAL_FRAME_A, id.to_u64(), { mut out => push_transform(mut out, frame) })
 }
 
 /// Where the joint is on its second body, from the origin of that.
@@ -25,6 +26,7 @@ pub fn World.joint_local_frame_b(w: World, id: JointId) -> Transform fails { Wor
 pub fn World.set_joint_local_frame_b(mut w: World, id: JointId, frame: Transform) fails { WorldError } {
     if !frame.is_valid() { fail .InvalidInput }
     w.joints.sims[joint_index(w, id)?.to_u64()].local_frame_b = frame
+    w.note(OP_JOINT_SET_LOCAL_FRAME_B, id.to_u64(), { mut out => push_transform(mut out, frame) })
 }
 
 /// Whether the two bodies collide with each other.
@@ -33,6 +35,7 @@ pub fn World.is_joint_collide_connected(w: World, id: JointId) -> bool fails { W
 /// Lets the two bodies collide with each other, or keeps them from it. Another joint between them can still do that.
 pub fn World.set_joint_collide_connected(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let at = joint_index(w, id)?.to_u64()
+    w.note_bool(OP_JOINT_SET_COLLIDE_CONNECTED, id.to_u64(), on)
     if w.joints.list[at].collide_connected == on { return }
     w.joints.list[at].collide_connected = on
     let a = w.joints.sims[at].body_a
@@ -56,6 +59,7 @@ pub fn World.set_joint_user_data(mut w: World, id: JointId, data: u64) fails { W
 /// Wakes both bodies, and all that sleeps with them.
 pub fn World.wake_joint_bodies(mut w: World, id: JointId) fails { WorldError } {
     let sim = w.joints.sims[joint_index(w, id)?.to_u64()]
+    w.note_only(OP_JOINT_WAKE_BODIES, id.to_u64())
     let _ = wake_body(mut w, sim.body_a)
     let _ = wake_body(mut w, sim.body_b)
 }
@@ -75,6 +79,10 @@ pub fn World.joint_constraint_tuning(w: World, id: JointId) -> JointTuning fails
 pub fn World.set_joint_constraint_tuning(mut w: World, id: JointId, hertz: f32, damping_ratio: f32) fails { WorldError } {
     let at = joint_index(w, id)?.to_u64()
     if !is_not_negative(hertz) || !is_not_negative(damping_ratio) { fail .InvalidInput }
+    w.note(OP_JOINT_SET_CONSTRAINT_TUNING, id.to_u64(), { mut out =>
+        push_f32(mut out, hertz)
+        push_f32(mut out, damping_ratio)
+    })
     w.joints.sims[at].constraint_hertz = hertz
     w.joints.sims[at].constraint_damping_ratio = damping_ratio
 }
@@ -83,12 +91,14 @@ pub fn World.joint_force_threshold(w: World, id: JointId) -> f32 fails { WorldEr
 /// A step in which the joint pulls at least as hard as this has an event for it. With 0 every step in which it is awake has one.
 pub fn World.set_joint_force_threshold(mut w: World, id: JointId, threshold: f32) fails { WorldError } {
     w.joints.sims[joint_index(w, id)?.to_u64()].force_threshold = zero_or_more(threshold)?
+    w.note_f32(OP_JOINT_SET_FORCE_THRESHOLD, id.to_u64(), threshold)
 }
 
 pub fn World.joint_torque_threshold(w: World, id: JointId) -> f32 fails { WorldError } { joint_sim_at(w, id)?.torque_threshold }
 /// The same for turning.
 pub fn World.set_joint_torque_threshold(mut w: World, id: JointId, threshold: f32) fails { WorldError } {
     w.joints.sims[joint_index(w, id)?.to_u64()].torque_threshold = zero_or_more(threshold)?
+    w.note_f32(OP_JOINT_SET_TORQUE_THRESHOLD, id.to_u64(), threshold)
 }
 
 pub fn World.joint_count(w: World, body: BodyId) -> i32 fails { WorldError } { w.bodies[w.body_index(body)?.to_u64()].joint_count }

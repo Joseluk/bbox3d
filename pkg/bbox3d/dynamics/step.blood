@@ -11,6 +11,10 @@ pub fn World.step(mut w: World, dt: f32, sub_steps: i32) fails { WorldError } {
 /// The same, asking `hooks` what the user wants to decide.
 pub fn World.step_with<H: StepHooks>(mut w: World, mut hooks: H, dt: f32, sub_steps: i32) fails { WorldError } {
     if !dt.is_finite() { fail .InvalidInput }
+    w.note_world(OP_STEP, { mut out =>
+        push_f32(mut out, dt)
+        push_i32(mut out, sub_steps)
+    })
     w.body_events.clear()
     w.begin_events.clear()
     w.hit_events.clear()
@@ -61,6 +65,7 @@ pub fn World.step_with<H: StepHooks>(mut w: World, mut hooks: H, dt: f32, sub_st
     w.end_event_index = 1 - w.end_event_index
     w.end_events[w.end_event_index].clear()
     w.sensor_end_events[w.end_event_index].clear()
+    if w.is_recording() { note_step_end(mut w) }
     hooks.phase(.Done)
 }
 

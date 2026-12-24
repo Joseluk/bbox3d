@@ -40,37 +40,65 @@ pub fn World.create_pogo_joint(mut w: World, def: PogoJointDef) -> JointId fails
         normal: def.normal, rest_length: def.rest_length, hertz: def.hertz, damping_ratio: def.damping_ratio,
         max_tension_force: def.max_tension_force, max_compression_force: def.max_compression_force, impulse: def.impulse, velocity: def.velocity,
     })
+    note_joint(mut w, OP_CREATE_POGO_JOINT, id, { mut out => push_pogo_def(mut out, def) })
     joint_id(w, id)
 }
 
 priv fn World.pogo(w: World, id: JointId) -> u64 fails { WorldError } { joint_slot(w, id, .Pogo)? }
 
 pub fn World.pogo_rest_length(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.pogos.items[w.pogo(id)?].rest_length }
-pub fn World.set_pogo_rest_length(mut w: World, id: JointId, length: f32) fails { WorldError } { w.joints.pogos.items[w.pogo(id)?].rest_length = zero_or_more(length)? }
+pub fn World.set_pogo_rest_length(mut w: World, id: JointId, length: f32) fails { WorldError } {
+    let i = w.pogo(id)?
+    let _ = zero_or_more(length)?
+    if w.joints.pogos.items[i].rest_length == length { return }
+    w.joints.pogos.items[i].rest_length = length
+    w.note_f32(OP_POGO_JOINT_SET_REST_LENGTH, id.to_u64(), length)
+}
 
 pub fn World.pogo_spring_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.pogos.items[w.pogo(id)?].hertz }
-pub fn World.set_pogo_spring_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } { w.joints.pogos.items[w.pogo(id)?].hertz = zero_or_more(hertz)? }
+pub fn World.set_pogo_spring_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
+    let i = w.pogo(id)?
+    let _ = zero_or_more(hertz)?
+    if w.joints.pogos.items[i].hertz == hertz { return }
+    w.joints.pogos.items[i].hertz = hertz
+    w.note_f32(OP_POGO_JOINT_SET_SPRING_HERTZ, id.to_u64(), hertz)
+}
 
 pub fn World.pogo_spring_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.pogos.items[w.pogo(id)?].damping_ratio }
 pub fn World.set_pogo_spring_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
-    w.joints.pogos.items[w.pogo(id)?].damping_ratio = zero_or_more(damping_ratio)?
+    let i = w.pogo(id)?
+    let _ = zero_or_more(damping_ratio)?
+    if w.joints.pogos.items[i].damping_ratio == damping_ratio { return }
+    w.joints.pogos.items[i].damping_ratio = damping_ratio
+    w.note_f32(OP_POGO_JOINT_SET_SPRING_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 pub fn World.max_pogo_tension_force(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.pogos.items[w.pogo(id)?].max_tension_force }
 pub fn World.set_max_pogo_tension_force(mut w: World, id: JointId, force: f32) fails { WorldError } {
-    w.joints.pogos.items[w.pogo(id)?].max_tension_force = zero_or_more(force)?
+    let i = w.pogo(id)?
+    let _ = zero_or_more(force)?
+    if w.joints.pogos.items[i].max_tension_force == force { return }
+    w.joints.pogos.items[i].max_tension_force = force
+    w.note_f32(OP_POGO_JOINT_SET_MAX_TENSION_FORCE, id.to_u64(), force)
 }
 
 pub fn World.max_pogo_compression_force(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.pogos.items[w.pogo(id)?].max_compression_force }
 pub fn World.set_max_pogo_compression_force(mut w: World, id: JointId, force: f32) fails { WorldError } {
-    w.joints.pogos.items[w.pogo(id)?].max_compression_force = zero_or_more(force)?
+    let i = w.pogo(id)?
+    let _ = zero_or_more(force)?
+    if w.joints.pogos.items[i].max_compression_force == force { return }
+    w.joints.pogos.items[i].max_compression_force = force
+    w.note_f32(OP_POGO_JOINT_SET_MAX_COMPRESSION_FORCE, id.to_u64(), force)
 }
 
 /// Of the ground where the pogo stands.
 pub fn World.pogo_normal(w: World, id: JointId) -> Vec3 fails { WorldError } { w.joints.pogos.items[w.pogo(id)?].normal }
 pub fn World.set_pogo_normal(mut w: World, id: JointId, normal: Vec3) fails { WorldError } {
     if !normal.is_valid() || !normal.is_normalized() { fail .InvalidInput }
-    w.joints.pogos.items[w.pogo(id)?].normal = normal
+    let i = w.pogo(id)?
+    if w.joints.pogos.items[i].normal == normal { return }
+    w.joints.pogos.items[i].normal = normal
+    w.note(OP_POGO_JOINT_SET_NORMAL, id.to_u64(), { mut out => push_vec3(mut out, normal) })
 }
 
 /// How far the character is above the ground now, along the pogo.

@@ -52,6 +52,7 @@ pub fn World.create_revolute_joint(mut w: World, def: RevoluteJointDef) -> Joint
         max_motor_torque: def.max_motor_torque, motor_speed: def.motor_speed,
         enable_spring: def.enable_spring, enable_limit: def.enable_limit, enable_motor: def.enable_motor,
     })
+    note_joint(mut w, OP_CREATE_REVOLUTE_JOINT, id, { mut out => push_revolute_def(mut out, def) })
     joint_id(w, id)
 }
 
@@ -60,6 +61,7 @@ priv fn World.revolute(w: World, id: JointId) -> u64 fails { WorldError } { join
 pub fn World.is_revolute_spring_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.revolutes.items[w.revolute(id)?].enable_spring }
 pub fn World.enable_revolute_spring(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.revolute(id)?
+    w.note_bool(OP_REVOLUTE_JOINT_ENABLE_SPRING, id.to_u64(), on)
     if on != w.joints.revolutes.items[i].enable_spring { w.joints.revolutes.items[i].spring_impulse = 0.0 }
     w.joints.revolutes.items[i].enable_spring = on
 }
@@ -67,16 +69,19 @@ pub fn World.enable_revolute_spring(mut w: World, id: JointId, on: bool) fails {
 pub fn World.revolute_spring_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.revolutes.items[w.revolute(id)?].hertz }
 pub fn World.set_revolute_spring_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
     w.joints.revolutes.items[w.revolute(id)?].hertz = zero_or_more(hertz)?
+    w.note_f32(OP_REVOLUTE_JOINT_SET_SPRING_HERTZ, id.to_u64(), hertz)
 }
 
 pub fn World.revolute_spring_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.revolutes.items[w.revolute(id)?].damping_ratio }
 pub fn World.set_revolute_spring_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.revolutes.items[w.revolute(id)?].damping_ratio = zero_or_more(damping_ratio)?
+    w.note_f32(OP_REVOLUTE_JOINT_SET_SPRING_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 pub fn World.max_revolute_spring_torque(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.revolutes.items[w.revolute(id)?].max_spring_torque }
 pub fn World.set_max_revolute_spring_torque(mut w: World, id: JointId, torque: f32) fails { WorldError } {
     w.joints.revolutes.items[w.revolute(id)?].max_spring_torque = zero_or_more(torque)?
+    w.note_f32(OP_REVOLUTE_JOINT_SET_MAX_SPRING_TORQUE, id.to_u64(), torque)
 }
 
 /// The angle that the spring turns to, in radians.
@@ -85,6 +90,7 @@ pub fn World.revolute_target_angle(w: World, id: JointId) -> f32 fails { WorldEr
 pub fn World.set_revolute_target_angle(mut w: World, id: JointId, radians: f32) fails { WorldError } {
     if !(-PI <= radians && radians <= PI) { fail .InvalidInput }
     w.joints.revolutes.items[w.revolute(id)?].target_angle = radians
+    w.note_f32(OP_REVOLUTE_JOINT_SET_TARGET_ANGLE, id.to_u64(), radians)
 }
 
 /// How far the second body is turned from the first, in radians.
@@ -96,6 +102,7 @@ pub fn World.revolute_angle(w: World, id: JointId) -> f32 fails { WorldError } {
 pub fn World.is_revolute_limit_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.revolutes.items[w.revolute(id)?].enable_limit }
 pub fn World.enable_revolute_limit(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.revolute(id)?
+    w.note_bool(OP_REVOLUTE_JOINT_ENABLE_LIMIT, id.to_u64(), on)
     if on != w.joints.revolutes.items[i].enable_limit {
         w.joints.revolutes.items[i].lower_impulse = 0.0
         w.joints.revolutes.items[i].upper_impulse = 0.0
@@ -109,6 +116,10 @@ pub fn World.revolute_upper_limit(w: World, id: JointId) -> f32 fails { WorldErr
 pub fn World.set_revolute_limits(mut w: World, id: JointId, lower: f32, upper: f32) fails { WorldError } {
     if !lower.is_finite() || !upper.is_finite() { fail .InvalidInput }
     let i = w.revolute(id)?
+    w.note(OP_REVOLUTE_JOINT_SET_LIMITS, id.to_u64(), { mut out =>
+        push_f32(mut out, lower)
+        push_f32(mut out, upper)
+    })
     w.joints.revolutes.items[i].lower_angle = clamp_f32(min_f32(lower, upper), -MAX_JOINT_ANGLE, MAX_JOINT_ANGLE)
     w.joints.revolutes.items[i].upper_angle = clamp_f32(max_f32(lower, upper), -MAX_JOINT_ANGLE, MAX_JOINT_ANGLE)
 }
@@ -116,6 +127,7 @@ pub fn World.set_revolute_limits(mut w: World, id: JointId, lower: f32, upper: f
 pub fn World.is_revolute_motor_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.revolutes.items[w.revolute(id)?].enable_motor }
 pub fn World.enable_revolute_motor(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.revolute(id)?
+    w.note_bool(OP_REVOLUTE_JOINT_ENABLE_MOTOR, id.to_u64(), on)
     if on != w.joints.revolutes.items[i].enable_motor { w.joints.revolutes.items[i].motor_impulse = 0.0 }
     w.joints.revolutes.items[i].enable_motor = on
 }
@@ -124,11 +136,13 @@ pub fn World.enable_revolute_motor(mut w: World, id: JointId, on: bool) fails { 
 pub fn World.revolute_motor_speed(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.revolutes.items[w.revolute(id)?].motor_speed }
 pub fn World.set_revolute_motor_speed(mut w: World, id: JointId, speed: f32) fails { WorldError } {
     w.joints.revolutes.items[w.revolute(id)?].motor_speed = finite(speed)?
+    w.note_f32(OP_REVOLUTE_JOINT_SET_MOTOR_SPEED, id.to_u64(), speed)
 }
 
 pub fn World.max_revolute_motor_torque(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.revolutes.items[w.revolute(id)?].max_motor_torque }
 pub fn World.set_max_revolute_motor_torque(mut w: World, id: JointId, torque: f32) fails { WorldError } {
     w.joints.revolutes.items[w.revolute(id)?].max_motor_torque = zero_or_more(torque)?
+    w.note_f32(OP_REVOLUTE_JOINT_SET_MAX_MOTOR_TORQUE, id.to_u64(), torque)
 }
 
 /// How hard the motor turned in the last step.

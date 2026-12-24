@@ -13,6 +13,8 @@ pub enum RecordingError {
     Broken,
     /// They have a shape that bbox3d does not know.
     UnknownShape,
+    /// Something that was made again got another id than it had: this is not the world that was recorded.
+    OtherId,
 }
 
 /// Goes through bytes from the start. It never gives any that are not there.

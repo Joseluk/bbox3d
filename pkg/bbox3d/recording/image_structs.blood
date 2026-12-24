@@ -170,8 +170,9 @@ priv fn read_shape(b: [u8]) -> (Shape, u32) {
 }
 
 /// What a contact of ours knows and one of Box3D does not. It is worked out again when it is missing: the boxes are looked at, and the faces that
-/// parted two hulls are found with the axis of the last step.
-priv const OWN_CONTACT_FLAGS: u32 = SIM_BOXES_OVERLAP | SIM_GAP_A | SIM_GAP_B
+/// parted two hulls are found with the axis of the last step. That a contact was used again counts only while a step runs, and Box3D has forgotten it
+/// at its end.
+priv const OWN_CONTACT_FLAGS: u32 = SIM_BOXES_OVERLAP | SIM_GAP_A | SIM_GAP_B | SIM_RECYCLED
 
 priv const FEATURE_KINDS: [SeparatingFeature; 9] = [.Invalid, .Backside, .FaceA, .FaceB, .EdgePair, .ClosestPoints, .ManualFaceA, .ManualFaceB, .ManualEdgePair]
 priv const TRIANGLE_FEATURES: [TriangleFeature; 9] = [.None, .TriangleFace, .HullFace, .Edge1, .Edge2, .Edge3, .Vertex1, .Vertex2, .Vertex3]
@@ -188,7 +189,8 @@ priv fn write_cache_bytes(mut b: [u8], sat: SatCache, simplex: SimplexCache, is_
     if is_round {
         put_f32(mut b, 0, simplex.metric)
         std.bytes.store_u16_le_slice(mut b, 4, simplex.count.to_u16())
-        for i in 0..4u64 {
+        // Past the count is what was last there.
+        for i in 0..std.num.min(simplex.count, 4).to_u64() {
             b[6 + i] = simplex.index_a[i]
             b[10 + i] = simplex.index_b[i]
         }
@@ -207,9 +209,12 @@ priv fn read_sat(b: [u8]) -> SatCache fails { RecordingError } {
 }
 
 priv fn read_simplex(b: [u8]) -> SimplexCache {
-    SimplexCache {
-        metric: f32_at(b, 0), count: std.bytes.load_u16_le(b, 4).to_u32(), index_a: [b[6], b[7], b[8], b[9]], index_b: [b[10], b[11], b[12], b[13]],
+    let c = SimplexCache { metric: f32_at(b, 0), count: std.bytes.load_u16_le(b, 4).to_u32() }
+    for i in 0..std.num.min(c.count, 4).to_u64() {
+        c.index_a[i] = b[6 + i]
+        c.index_b[i] = b[10 + i]
     }
+    c
 }
 
 /// All but its manifolds and triangles, which come after it. The box is that of its `Patch`.
@@ -224,11 +229,13 @@ priv fn write_contact(mut b: [u8], c: Contact, sim: ContactSim, surface: Contact
         put_i32(mut b, 20 + 12 * side, c.edges[side].next_key)
     }
     put_u32(mut b, 68, sim.flags & ~OWN_CONTACT_FLAGS)
-    put_quat(mut b, 84, sim.cached_rotation_a)
-    put_quat(mut b, 100, sim.cached_rotation_b)
-    put_vec3_at(mut b, 116, sim.cached_position)
-    // It follows from the other two, and Box3D keeps it too.
-    put_quat(mut b, 128, sim.cached_rotation_a.inv_mul(sim.cached_rotation_b))
+    if sim.flags & SIM_RELATIVE_TRANSFORM_VALID != 0 {
+        put_quat(mut b, 84, sim.cached_rotation_a)
+        put_quat(mut b, 100, sim.cached_rotation_b)
+        put_vec3_at(mut b, 116, sim.cached_position)
+        // It follows from the other two, and Box3D keeps it too.
+        put_quat(mut b, 128, sim.cached_rotation_a.inv_mul(sim.cached_rotation_b))
+    }
     put_f32(mut b, 144, surface.friction)
     if sim.flags & SIM_MESH != 0 { put_aabb(mut b, 168, box) } else { write_cache_bytes(mut b[152..168], c.sat_cache, c.simplex_cache, is_round) }
     put_f32(mut b, 192, surface.restitution)
@@ -250,10 +257,15 @@ priv fn read_contact(b: [u8]) -> Contact {
 }
 
 priv fn read_contact_sim(b: [u8]) -> ContactSim {
-    ContactSim {
+    let sim = ContactSim {
         shape_a: i32_at(b, 36), shape_b: i32_at(b, 40), sim_code_a: i32_at(b, 60), sim_code_b: i32_at(b, 64), flags: u32_at(b, 68) & ~OWN_CONTACT_FLAGS,
-        cached_rotation_a: quat_at(b, 84), cached_rotation_b: quat_at(b, 100), cached_position: vec3_at(b, 116),
     }
+    if sim.flags & SIM_RELATIVE_TRANSFORM_VALID != 0 {
+        sim.cached_rotation_a = quat_at(b, 84)
+        sim.cached_rotation_b = quat_at(b, 100)
+        sim.cached_position = vec3_at(b, 116)
+    }
+    sim
 }
 
 /// Without its manifolds.

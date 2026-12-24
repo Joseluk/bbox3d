@@ -53,6 +53,7 @@ pub fn World.create_spherical_joint(mut w: World, def: SphericalJointDef) -> Joi
         max_motor_torque: def.max_motor_torque, motor_velocity: def.motor_velocity,
         enable_spring: def.enable_spring, enable_motor: def.enable_motor, enable_cone_limit: def.enable_cone_limit, enable_twist_limit: def.enable_twist_limit,
     })
+    note_joint(mut w, OP_CREATE_SPHERICAL_JOINT, id, { mut out => push_spherical_def(mut out, def) })
     joint_id(w, id)
 }
 
@@ -61,6 +62,7 @@ priv fn World.spherical(w: World, id: JointId) -> u64 fails { WorldError } { joi
 pub fn World.is_spherical_cone_limit_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.sphericals.items[w.spherical(id)?].enable_cone_limit }
 pub fn World.enable_spherical_cone_limit(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.spherical(id)?
+    w.note_bool(OP_SPHERICAL_JOINT_ENABLE_CONE_LIMIT, id.to_u64(), on)
     if on != w.joints.sphericals.items[i].enable_cone_limit { w.joints.sphericals.items[i].swing_impulse = 0.0 }
     w.joints.sphericals.items[i].enable_cone_limit = on
 }
@@ -70,6 +72,7 @@ pub fn World.spherical_cone_limit(w: World, id: JointId) -> f32 fails { WorldErr
 pub fn World.set_spherical_cone_limit(mut w: World, id: JointId, radians: f32) fails { WorldError } {
     if !(0.0 <= radians && radians <= 0.5 * PI) { fail .InvalidInput }
     w.joints.sphericals.items[w.spherical(id)?].cone_angle = radians
+    w.note_f32(OP_SPHERICAL_JOINT_SET_CONE_LIMIT, id.to_u64(), radians)
 }
 
 /// How far the z axis of the second frame leans from that of the first now, in radians.
@@ -81,6 +84,7 @@ pub fn World.spherical_cone_angle(w: World, id: JointId) -> f32 fails { WorldErr
 pub fn World.is_spherical_twist_limit_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.sphericals.items[w.spherical(id)?].enable_twist_limit }
 pub fn World.enable_spherical_twist_limit(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.spherical(id)?
+    w.note_bool(OP_SPHERICAL_JOINT_ENABLE_TWIST_LIMIT, id.to_u64(), on)
     if on != w.joints.sphericals.items[i].enable_twist_limit {
         w.joints.sphericals.items[i].lower_twist_impulse = 0.0
         w.joints.sphericals.items[i].upper_twist_impulse = 0.0
@@ -94,6 +98,10 @@ pub fn World.spherical_upper_twist_limit(w: World, id: JointId) -> f32 fails { W
 pub fn World.set_spherical_twist_limits(mut w: World, id: JointId, lower: f32, upper: f32) fails { WorldError } {
     if !lower.is_finite() || !upper.is_finite() { fail .InvalidInput }
     let i = w.spherical(id)?
+    w.note(OP_SPHERICAL_JOINT_SET_TWIST_LIMITS, id.to_u64(), { mut out =>
+        push_f32(mut out, lower)
+        push_f32(mut out, upper)
+    })
     w.joints.sphericals.items[i].lower_twist_angle = clamp_f32(min_f32(lower, upper), -MAX_JOINT_ANGLE, MAX_JOINT_ANGLE)
     w.joints.sphericals.items[i].upper_twist_angle = clamp_f32(max_f32(lower, upper), -MAX_JOINT_ANGLE, MAX_JOINT_ANGLE)
 }
@@ -107,6 +115,7 @@ pub fn World.spherical_twist_angle(w: World, id: JointId) -> f32 fails { WorldEr
 pub fn World.is_spherical_spring_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.sphericals.items[w.spherical(id)?].enable_spring }
 pub fn World.enable_spherical_spring(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.spherical(id)?
+    w.note_bool(OP_SPHERICAL_JOINT_ENABLE_SPRING, id.to_u64(), on)
     if on != w.joints.sphericals.items[i].enable_spring { w.joints.sphericals.items[i].spring_impulse = Vec3.ZERO }
     w.joints.sphericals.items[i].enable_spring = on
 }
@@ -114,11 +123,13 @@ pub fn World.enable_spherical_spring(mut w: World, id: JointId, on: bool) fails 
 pub fn World.spherical_spring_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.sphericals.items[w.spherical(id)?].hertz }
 pub fn World.set_spherical_spring_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
     w.joints.sphericals.items[w.spherical(id)?].hertz = zero_or_more(hertz)?
+    w.note_f32(OP_SPHERICAL_JOINT_SET_SPRING_HERTZ, id.to_u64(), hertz)
 }
 
 pub fn World.spherical_spring_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.sphericals.items[w.spherical(id)?].damping_ratio }
 pub fn World.set_spherical_spring_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.sphericals.items[w.spherical(id)?].damping_ratio = zero_or_more(damping_ratio)?
+    w.note_f32(OP_SPHERICAL_JOINT_SET_SPRING_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 /// The rotation that the spring turns to, of the second frame seen from the first.
@@ -126,11 +137,13 @@ pub fn World.spherical_target_rotation(w: World, id: JointId) -> Quat fails { Wo
 pub fn World.set_spherical_target_rotation(mut w: World, id: JointId, rotation: Quat) fails { WorldError } {
     if !rotation.is_valid() { fail .InvalidInput }
     w.joints.sphericals.items[w.spherical(id)?].target_rotation = rotation
+    w.note(OP_SPHERICAL_JOINT_SET_TARGET_ROTATION, id.to_u64(), { mut out => push_quat(mut out, rotation) })
 }
 
 pub fn World.is_spherical_motor_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.sphericals.items[w.spherical(id)?].enable_motor }
 pub fn World.enable_spherical_motor(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.spherical(id)?
+    w.note_bool(OP_SPHERICAL_JOINT_ENABLE_MOTOR, id.to_u64(), on)
     if on != w.joints.sphericals.items[i].enable_motor { w.joints.sphericals.items[i].motor_impulse = Vec3.ZERO }
     w.joints.sphericals.items[i].enable_motor = on
 }
@@ -140,11 +153,13 @@ pub fn World.spherical_motor_velocity(w: World, id: JointId) -> Vec3 fails { Wor
 pub fn World.set_spherical_motor_velocity(mut w: World, id: JointId, velocity: Vec3) fails { WorldError } {
     if !velocity.is_valid() { fail .InvalidInput }
     w.joints.sphericals.items[w.spherical(id)?].motor_velocity = velocity
+    w.note(OP_SPHERICAL_JOINT_SET_MOTOR_VELOCITY, id.to_u64(), { mut out => push_vec3(mut out, velocity) })
 }
 
 pub fn World.max_spherical_motor_torque(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.sphericals.items[w.spherical(id)?].max_motor_torque }
 pub fn World.set_max_spherical_motor_torque(mut w: World, id: JointId, torque: f32) fails { WorldError } {
     w.joints.sphericals.items[w.spherical(id)?].max_motor_torque = zero_or_more(torque)?
+    w.note_f32(OP_SPHERICAL_JOINT_SET_MAX_MOTOR_TORQUE, id.to_u64(), torque)
 }
 
 /// How hard the motor turned in the last step.

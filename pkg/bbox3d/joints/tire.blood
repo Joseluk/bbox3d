@@ -76,6 +76,7 @@ pub fn World.create_tire_joint(mut w: World, def: TireJointDef) -> JointId fails
         suspension_impulse: max_f32(def.suspension_impulse, 0.0), stop_impulse: max_f32(def.stop_impulse, 0.0),
         lateral_impulse: def.lateral_impulse, rolling_impulse: def.rolling_impulse,
     })
+    note_joint(mut w, OP_CREATE_TIRE_JOINT, id, { mut out => push_tire_def(mut out, def) })
     joint_id(w, id)
 }
 
@@ -86,7 +87,13 @@ pub fn World.set_tire_contact(mut w: World, id: JointId, local_point_a: Vec3, no
     if !local_point_a.is_valid() || !normal.is_valid() || !normal.is_normalized() { fail .InvalidInput }
     let i = w.tire(id)?
     let joint = joint_index(w, id)?.to_u64()
-    w.joints.tires.items[i].local_normal = w.sim_at(w.joints.sims[joint].body_a).transform.q.inv_rotate(normal)
+    let local_normal = w.sim_at(w.joints.sims[joint].body_a).transform.q.inv_rotate(normal)
+    if w.joints.sims[joint].local_frame_a.p == local_point_a && w.joints.tires.items[i].local_normal == local_normal { return }
+    w.note(OP_TIRE_JOINT_SET_CONTACT, id.to_u64(), { mut out =>
+        push_vec3(mut out, local_point_a)
+        push_vec3(mut out, normal)
+    })
+    w.joints.tires.items[i].local_normal = local_normal
     w.joints.sims[joint].local_frame_a.p = local_point_a
 }
 
@@ -97,7 +104,13 @@ pub fn World.tire_normal(w: World, id: JointId) -> Vec3 fails { WorldError } {
 }
 
 pub fn World.tire_brake_force(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.tires.items[w.tire(id)?].brake_force }
-pub fn World.set_tire_brake_force(mut w: World, id: JointId, force: f32) fails { WorldError } { w.joints.tires.items[w.tire(id)?].brake_force = zero_or_more(force)? }
+pub fn World.set_tire_brake_force(mut w: World, id: JointId, force: f32) fails { WorldError } {
+    let i = w.tire(id)?
+    let _ = zero_or_more(force)?
+    if w.joints.tires.items[i].brake_force == force { return }
+    w.joints.tires.items[i].brake_force = force
+    w.note_f32(OP_TIRE_JOINT_SET_BRAKE_FORCE, id.to_u64(), force)
+}
 
 /// How far out the suspension is now.
 pub fn World.tire_suspension_length(w: World, id: JointId) -> f32 fails { WorldError } {

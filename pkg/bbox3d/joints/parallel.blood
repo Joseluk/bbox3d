@@ -22,6 +22,7 @@ pub fn World.create_parallel_joint(mut w: World, def: ParallelJointDef) -> Joint
     if !(is_not_negative(def.hertz) && is_not_negative(def.damping_ratio) && is_not_negative(def.max_torque)) { fail .InvalidInput }
     let id = create_joint(mut w, def.base, .Parallel)?
     w.joints.sims[id.to_u64()].slot = w.joints.parallels.add(ParallelJoint { hertz: def.hertz, damping_ratio: def.damping_ratio, max_torque: def.max_torque })
+    note_joint(mut w, OP_CREATE_PARALLEL_JOINT, id, { mut out => push_parallel_def(mut out, def) })
     joint_id(w, id)
 }
 
@@ -30,16 +31,19 @@ priv fn World.parallel(w: World, id: JointId) -> u64 fails { WorldError } { join
 pub fn World.parallel_spring_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.parallels.items[w.parallel(id)?].hertz }
 pub fn World.set_parallel_spring_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
     w.joints.parallels.items[w.parallel(id)?].hertz = zero_or_more(hertz)?
+    w.note_f32(OP_PARALLEL_JOINT_SET_SPRING_HERTZ, id.to_u64(), hertz)
 }
 
 pub fn World.parallel_spring_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.parallels.items[w.parallel(id)?].damping_ratio }
 pub fn World.set_parallel_spring_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.parallels.items[w.parallel(id)?].damping_ratio = zero_or_more(damping_ratio)?
+    w.note_f32(OP_PARALLEL_JOINT_SET_SPRING_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 pub fn World.max_parallel_torque(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.parallels.items[w.parallel(id)?].max_torque }
 pub fn World.set_max_parallel_torque(mut w: World, id: JointId, torque: f32) fails { WorldError } {
     w.joints.parallels.items[w.parallel(id)?].max_torque = zero_or_more(torque)?
+    w.note_f32(OP_PARALLEL_JOINT_SET_MAX_TORQUE, id.to_u64(), torque)
 }
 
 /// One in the solver.

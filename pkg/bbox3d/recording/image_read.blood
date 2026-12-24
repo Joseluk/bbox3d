@@ -291,11 +291,13 @@ priv fn read_patch(mut w: World, mut r: ByteReader, contact: i32, box: AABB, a: 
                 if !has_known_features(sat, 1, 3, w.solids.hulls.items[hull.to_u64()]) { fail .Broken }
                 w.patches.caches.sat[start + k] = sat
             }
-            .Sphere { .. } | .Capsule { .. } | .Mesh { .. } => {
+            .Capsule { .. } => {
                 let simplex = read_simplex(cache)
                 if !has_known_points(simplex, 3, 2) { fail .Broken }
                 w.patches.caches.simplex[start + k] = simplex
             }
+            // Nothing is searched for a sphere, and what Box3D has there is whatever that memory had before.
+            .Sphere { .. } | .Mesh { .. } => (),
         }
     }
 }
@@ -363,7 +365,23 @@ priv fn read_tree(mut r: ByteReader) -> DynamicTree fails { RecordingError } {
         t.proxies.push(TreeProxy { user_data: u64_at(b, 0), category_bits: u64_at(b, 8), node: i32_at(b, 16), next: i32_at(b, 20) })
     }
     if !is_sound_tree(t, false) { fail .Broken }
+    drop_unused_proxies(mut t)
     t
+}
+
+/// Box3D has free proxies for those that may come, in their order, and we make each when it comes. They would get the same numbers.
+priv fn drop_unused_proxies(mut t: DynamicTree) {
+    let free: Vec<i32> = []
+    let at = t.free_proxy
+    while at != -1 {
+        free.push(at)
+        at = t.proxies[at.to_u64()].next
+    }
+    while !free.is_empty() && free[free.len() - 1] == count_of(t.proxies) - 1 {
+        free.truncate(free.len() - 1)
+        t.proxies.truncate(t.proxies.len() - 1)
+    }
+    if free.is_empty() { t.free_proxy = -1 } else { t.proxies[free[free.len() - 1].to_u64()].next = -1 }
 }
 
 /// The pairs follow from the contacts. What the bytes have must be the same ones.

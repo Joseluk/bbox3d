@@ -108,6 +108,7 @@ priv fn is_sound_tree(t: DynamicTree, boxes: bool) -> bool {
         pairs = pairs + 1
     }
     let proxies = t.proxies.len().to_i32()
+    if t.count < 0 || t.count > proxies { return false }
     let free: i32 = 0
     let proxy = t.free_proxy
     while proxy != -1 {
@@ -138,7 +139,8 @@ priv fn is_sound_tree(t: DynamicTree, boxes: bool) -> bool {
         if t.parents[inside.to_u64()] != index || t.parents[inside.to_u64() + 1] != index { return false }
         if boxes && (!node.aabb.contains(c1.aabb) || !node.aabb.contains(c2.aabb)) { return false }
         if node.is_moved() != (c1.is_moved() || c2.is_moved()) { return false }
-        if node.height != 1 + std.num.max(node_height(c1), node_height(c2)) { return false }
+        // None has more levels than there are nodes.
+        if node_height(c1) >= end || node_height(c2) >= end || node.height != 1 + std.num.max(node_height(c1), node_height(c2)) { return false }
         push_node(mut stack, inside)
         push_node(mut stack, inside + 1)
     }

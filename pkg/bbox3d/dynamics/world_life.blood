@@ -42,7 +42,7 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
         contact_damping_ratio: def.contact_damping_ratio,
         contact_recycle_distance: CONTACT_RECYCLE_DISTANCE,
         enable_sleep: def.enable_sleep, enable_warm_starting: true, enable_continuous: def.enable_continuous,
-        step_index: 0, inv_dt: 0.0, inv_h: 0.0, max_capacity: Capacity {}, world_id: def.world, user_data: def.user_data,
+        step_index: 0, inv_dt: 0.0, inv_h: 0.0, max_capacity: Capacity {}, world_id: def.world, user_data: def.user_data, recorder: [],
     }
 }
 
@@ -118,12 +118,18 @@ pub fn World.create_body(mut w: World, def: BodyDef) -> BodyId fails { WorldErro
         sleep_threshold: def.sleep_threshold, safety_factor: def.safety_factor, body_type: def.body_type, flags: flags,
     }
     if set_index >= AWAKE_SET { create_island_for_body(mut w, set_index, id) }
-    w.body_id(id)
+    let made = w.body_id(id)
+    w.note_world(OP_CREATE_BODY, { mut out =>
+        push_body_def(mut out, def)
+        out.push_u64_le(made.to_u64())
+    })
+    made
 }
 
 /// Destroys a body with its shapes, contacts and joints. Wakes what touched it and what was joined to it.
 pub fn World.destroy_body(mut w: World, body: BodyId) fails { WorldError } {
     let id = w.body_index(body)?
+    w.note(OP_DESTROY_BODY, body.to_u64(), { mut _out => () })
     let at = id.to_u64()
     destroy_joints_of(mut w, id)
     destroy_contacts_of(mut w, id, NONE, true)
@@ -151,7 +157,13 @@ pub fn World.destroy_body(mut w: World, body: BodyId) fails { WorldError } {
 /// Puts a sphere on a body.
 pub fn World.create_sphere(mut w: World, body: BodyId, def: ShapeDef, sphere: Sphere) -> ShapeId fails { WorldError } {
     if !sphere.center.is_valid() || !sphere.radius.is_finite() || sphere.radius < 0.0 { fail .InvalidInput }
-    w.create_shape(body, def, .Sphere { sphere: sphere })?
+    let made = w.create_shape(body, def, .Sphere { sphere: sphere })?
+    w.note(OP_CREATE_SPHERE_SHAPE, body.to_u64(), { mut out =>
+        push_shape_def(mut out, def)
+        push_sphere(mut out, sphere)
+        out.push_u64_le(made.to_u64())
+    })
+    made
 }
 
 /// Puts a capsule on a body. One that is nearly a sphere becomes one.
@@ -159,9 +171,15 @@ pub fn World.create_capsule(mut w: World, body: BodyId, def: ShapeDef, capsule: 
     if !capsule.center1.is_valid() || !capsule.center2.is_valid() || !capsule.radius.is_finite() || capsule.radius < 0.0 { fail .InvalidInput }
     if capsule.center1.distance_squared(capsule.center2) <= LINEAR_SLOP * LINEAR_SLOP {
         let sphere = Sphere { center: capsule.center1.lerp(capsule.center2, 0.5), radius: capsule.radius }
-        return w.create_shape(body, def, .Sphere { sphere: sphere })?
+        return w.create_sphere(body, def, sphere)?
     }
-    w.create_shape(body, def, .Capsule { capsule: capsule })?
+    let made = w.create_shape(body, def, .Capsule { capsule: capsule })?
+    w.note(OP_CREATE_CAPSULE_SHAPE, body.to_u64(), { mut out =>
+        push_shape_def(mut out, def)
+        push_capsule(mut out, capsule)
+        out.push_u64_le(made.to_u64())
+    })
+    made
 }
 
 /// Puts a hull on a body. The world keeps one copy of each hull, however many shapes have it.
@@ -169,7 +187,15 @@ pub fn World.create_hull(mut w: World, body: BodyId, def: ShapeDef, hull: Hull) 
     if hull.vertex_count() == 0 { fail .InvalidInput }
     let id = w.solids.hulls.add(hull)
     match try { w.create_shape(body, def, .Hull { hull: id })? } {
-        .Ok(shape) => shape,
+        .Ok(shape) => {
+            let number = number_of_hull(mut w, hull)
+            w.note(OP_CREATE_HULL_SHAPE, body.to_u64(), { mut out =>
+                push_shape_def(mut out, def)
+                out.push_u32_le(number)
+                out.push_u64_le(shape.to_u64())
+            })
+            shape
+        }
         .Err(e) => {
             w.solids.hulls.remove(id)
             fail e
@@ -192,7 +218,16 @@ pub fn World.create_mesh(mut w: World, body: BodyId, def: ShapeDef, mesh: Mesh, 
     if mesh.triangle_count() == 0 || !scale.is_valid() { fail .InvalidInput }
     let id = w.solids.meshes.add(mesh)
     match try { w.create_shape(body, def, .Mesh { mesh: id, scale: scale.safe_scale() })? } {
-        .Ok(shape) => shape,
+        .Ok(shape) => {
+            let number = number_of_mesh(mut w, mesh)
+            w.note(OP_CREATE_MESH_SHAPE, body.to_u64(), { mut out =>
+                push_shape_def(mut out, def)
+                out.push_u32_le(number)
+                push_vec3(mut out, scale)
+                out.push_u64_le(shape.to_u64())
+            })
+            shape
+        }
         .Err(e) => {
             w.solids.meshes.remove(id)
             fail e
@@ -286,6 +321,7 @@ priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometr
 /// Destroys a shape and its contacts. With `update_body_mass` the mass of its body is computed again.
 pub fn World.destroy_shape(mut w: World, shape: ShapeId, update_body_mass: bool) fails { WorldError } {
     let id = w.shape_index(shape)?
+    w.note_bool(OP_DESTROY_SHAPE, shape.to_u64(), update_body_mass)
     let s = w.shapes[id.to_u64()]
     let b = s.body.to_u64()
     if s.prev_shape != NONE { w.shapes[s.prev_shape.to_u64()].next_shape = s.next_shape }

@@ -20,6 +20,7 @@ pub fn World.create_mover_joint(mut w: World, def: MoverJointDef) -> JointId fai
     if !def.linear_velocity.is_valid() || !is_not_negative(def.max_force) { fail .InvalidInput }
     let id = create_joint(mut w, def.base, .Mover)?
     w.joints.sims[id.to_u64()].slot = w.joints.movers.add(MoverJoint { linear_velocity: def.linear_velocity, max_force: def.max_force })
+    note_joint(mut w, OP_CREATE_MOVER_JOINT, id, { mut out => push_mover_def(mut out, def) })
     joint_id(w, id)
 }
 
@@ -29,10 +30,14 @@ pub fn World.mover_linear_velocity(w: World, id: JointId) -> Vec3 fails { WorldE
 pub fn World.set_mover_linear_velocity(mut w: World, id: JointId, velocity: Vec3) fails { WorldError } {
     if !velocity.is_valid() { fail .InvalidInput }
     w.joints.movers.items[w.mover(id)?].linear_velocity = velocity
+    w.note(OP_MOVER_JOINT_SET_LINEAR_VELOCITY, id.to_u64(), { mut out => push_vec3(mut out, velocity) })
 }
 
 pub fn World.max_mover_velocity_force(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.movers.items[w.mover(id)?].max_force }
-pub fn World.set_max_mover_velocity_force(mut w: World, id: JointId, force: f32) fails { WorldError } { w.joints.movers.items[w.mover(id)?].max_force = zero_or_more(force)? }
+pub fn World.set_max_mover_velocity_force(mut w: World, id: JointId, force: f32) fails { WorldError } {
+    w.joints.movers.items[w.mover(id)?].max_force = zero_or_more(force)?
+    w.note_f32(OP_MOVER_JOINT_SET_MAX_VELOCITY_FORCE, id.to_u64(), force)
+}
 
 /// One in the solver.
 @derive(Copy)

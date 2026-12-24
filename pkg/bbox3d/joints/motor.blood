@@ -41,6 +41,7 @@ pub fn World.create_motor_joint(mut w: World, def: MotorJointDef) -> JointId fai
         linear_hertz: def.linear_hertz, linear_damping_ratio: def.linear_damping_ratio, max_spring_force: def.max_spring_force,
         angular_hertz: def.angular_hertz, angular_damping_ratio: def.angular_damping_ratio, max_spring_torque: def.max_spring_torque,
     })
+    note_joint(mut w, OP_CREATE_MOTOR_JOINT, id, { mut out => push_motor_def(mut out, def) })
     joint_id(w, id)
 }
 
@@ -50,48 +51,64 @@ pub fn World.motor_linear_velocity(w: World, id: JointId) -> Vec3 fails { WorldE
 pub fn World.set_motor_linear_velocity(mut w: World, id: JointId, velocity: Vec3) fails { WorldError } {
     if !velocity.is_valid() { fail .InvalidInput }
     w.joints.motors.items[w.motor(id)?].linear_velocity = velocity
+    w.note(OP_MOTOR_JOINT_SET_LINEAR_VELOCITY, id.to_u64(), { mut out => push_vec3(mut out, velocity) })
 }
 
 pub fn World.motor_angular_velocity(w: World, id: JointId) -> Vec3 fails { WorldError } { w.joints.motors.items[w.motor(id)?].angular_velocity }
 pub fn World.set_motor_angular_velocity(mut w: World, id: JointId, velocity: Vec3) fails { WorldError } {
     if !velocity.is_valid() { fail .InvalidInput }
     w.joints.motors.items[w.motor(id)?].angular_velocity = velocity
+    w.note(OP_MOTOR_JOINT_SET_ANGULAR_VELOCITY, id.to_u64(), { mut out => push_vec3(mut out, velocity) })
 }
 
 pub fn World.max_motor_velocity_force(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.motors.items[w.motor(id)?].max_velocity_force }
-pub fn World.set_max_motor_velocity_force(mut w: World, id: JointId, force: f32) fails { WorldError } { w.joints.motors.items[w.motor(id)?].max_velocity_force = finite(force)? }
+pub fn World.set_max_motor_velocity_force(mut w: World, id: JointId, force: f32) fails { WorldError } {
+    w.joints.motors.items[w.motor(id)?].max_velocity_force = finite(force)?
+    w.note_f32(OP_MOTOR_JOINT_SET_MAX_VELOCITY_FORCE, id.to_u64(), force)
+}
 
 pub fn World.max_motor_velocity_torque(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.motors.items[w.motor(id)?].max_velocity_torque }
 pub fn World.set_max_motor_velocity_torque(mut w: World, id: JointId, torque: f32) fails { WorldError } {
     w.joints.motors.items[w.motor(id)?].max_velocity_torque = finite(torque)?
+    w.note_f32(OP_MOTOR_JOINT_SET_MAX_VELOCITY_TORQUE, id.to_u64(), torque)
 }
 
 pub fn World.motor_linear_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.motors.items[w.motor(id)?].linear_hertz }
-pub fn World.set_motor_linear_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } { w.joints.motors.items[w.motor(id)?].linear_hertz = finite(hertz)? }
+pub fn World.set_motor_linear_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
+    w.joints.motors.items[w.motor(id)?].linear_hertz = finite(hertz)?
+    w.note_f32(OP_MOTOR_JOINT_SET_LINEAR_HERTZ, id.to_u64(), hertz)
+}
 
 pub fn World.motor_linear_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.motors.items[w.motor(id)?].linear_damping_ratio }
 pub fn World.set_motor_linear_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.motors.items[w.motor(id)?].linear_damping_ratio = finite(damping_ratio)?
+    w.note_f32(OP_MOTOR_JOINT_SET_LINEAR_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 pub fn World.motor_angular_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.motors.items[w.motor(id)?].angular_hertz }
-pub fn World.set_motor_angular_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } { w.joints.motors.items[w.motor(id)?].angular_hertz = finite(hertz)? }
+pub fn World.set_motor_angular_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
+    w.joints.motors.items[w.motor(id)?].angular_hertz = finite(hertz)?
+    w.note_f32(OP_MOTOR_JOINT_SET_ANGULAR_HERTZ, id.to_u64(), hertz)
+}
 
 pub fn World.motor_angular_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.motors.items[w.motor(id)?].angular_damping_ratio }
 pub fn World.set_motor_angular_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.motors.items[w.motor(id)?].angular_damping_ratio = finite(damping_ratio)?
+    w.note_f32(OP_MOTOR_JOINT_SET_ANGULAR_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 pub fn World.max_motor_spring_force(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.motors.items[w.motor(id)?].max_spring_force }
 /// One below 0 is 0.
 pub fn World.set_max_motor_spring_force(mut w: World, id: JointId, force: f32) fails { WorldError } {
     w.joints.motors.items[w.motor(id)?].max_spring_force = max_f32(0.0, finite(force)?)
+    w.note_f32(OP_MOTOR_JOINT_SET_MAX_SPRING_FORCE, id.to_u64(), force)
 }
 
 pub fn World.max_motor_spring_torque(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.motors.items[w.motor(id)?].max_spring_torque }
 /// One below 0 is 0.
 pub fn World.set_max_motor_spring_torque(mut w: World, id: JointId, torque: f32) fails { WorldError } {
     w.joints.motors.items[w.motor(id)?].max_spring_torque = max_f32(0.0, finite(torque)?)
+    w.note_f32(OP_MOTOR_JOINT_SET_MAX_SPRING_TORQUE, id.to_u64(), torque)
 }
 
 /// One in the solver.

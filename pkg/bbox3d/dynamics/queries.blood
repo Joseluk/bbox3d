@@ -134,6 +134,7 @@ pub fn World.cast_shape(w: World, origin: Pos, proxy: ShapeProxy, translation: V
 pub fn World.explode(mut w: World, def: ExplosionDef) fails { WorldError } {
     if !def.position.is_valid() || !def.radius.is_finite() || def.radius < 0.0 || !def.falloff.is_finite() || def.falloff < 0.0 ||
         !def.impulse_per_area.is_finite() { fail .InvalidInput }
+    w.note_world(OP_WORLD_EXPLODE, { mut out => push_explosion(mut out, def) })
     let reach = def.radius + def.falloff
     let box = AABB { lower_bound: Vec3.splat(-reach), upper_bound: Vec3.splat(reach) }.offset(def.position)
     let found = std.mem.take(mut w.step.shapes)

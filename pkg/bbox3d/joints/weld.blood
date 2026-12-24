@@ -27,25 +27,34 @@ pub fn World.create_weld_joint(mut w: World, def: WeldJointDef) -> JointId fails
         linear_hertz: def.linear_hertz, linear_damping_ratio: def.linear_damping_ratio,
         angular_hertz: def.angular_hertz, angular_damping_ratio: def.angular_damping_ratio,
     })
+    note_joint(mut w, OP_CREATE_WELD_JOINT, id, { mut out => push_weld_def(mut out, def) })
     joint_id(w, id)
 }
 
 priv fn World.weld(w: World, id: JointId) -> u64 fails { WorldError } { joint_slot(w, id, .Weld)? }
 
 pub fn World.weld_linear_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.welds.items[w.weld(id)?].linear_hertz }
-pub fn World.set_weld_linear_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } { w.joints.welds.items[w.weld(id)?].linear_hertz = zero_or_more(hertz)? }
+pub fn World.set_weld_linear_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
+    w.joints.welds.items[w.weld(id)?].linear_hertz = zero_or_more(hertz)?
+    w.note_f32(OP_WELD_JOINT_SET_LINEAR_HERTZ, id.to_u64(), hertz)
+}
 
 pub fn World.weld_linear_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.welds.items[w.weld(id)?].linear_damping_ratio }
 pub fn World.set_weld_linear_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.welds.items[w.weld(id)?].linear_damping_ratio = zero_or_more(damping_ratio)?
+    w.note_f32(OP_WELD_JOINT_SET_LINEAR_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 pub fn World.weld_angular_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.welds.items[w.weld(id)?].angular_hertz }
-pub fn World.set_weld_angular_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } { w.joints.welds.items[w.weld(id)?].angular_hertz = zero_or_more(hertz)? }
+pub fn World.set_weld_angular_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
+    w.joints.welds.items[w.weld(id)?].angular_hertz = zero_or_more(hertz)?
+    w.note_f32(OP_WELD_JOINT_SET_ANGULAR_HERTZ, id.to_u64(), hertz)
+}
 
 pub fn World.weld_angular_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.welds.items[w.weld(id)?].angular_damping_ratio }
 pub fn World.set_weld_angular_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.welds.items[w.weld(id)?].angular_damping_ratio = zero_or_more(damping_ratio)?
+    w.note_f32(OP_WELD_JOINT_SET_ANGULAR_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 /// One in the solver.

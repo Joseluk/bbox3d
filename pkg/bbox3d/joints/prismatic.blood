@@ -42,6 +42,7 @@ pub fn World.create_prismatic_joint(mut w: World, def: PrismaticJointDef) -> Joi
         lower_translation: def.lower_translation, upper_translation: def.upper_translation, max_motor_force: def.max_motor_force, motor_speed: def.motor_speed,
         enable_spring: def.enable_spring, enable_limit: def.enable_limit, enable_motor: def.enable_motor,
     })
+    note_joint(mut w, OP_CREATE_PRISMATIC_JOINT, id, { mut out => push_prismatic_def(mut out, def) })
     joint_id(w, id)
 }
 
@@ -50,6 +51,7 @@ priv fn World.prismatic(w: World, id: JointId) -> u64 fails { WorldError } { joi
 pub fn World.is_prismatic_spring_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.prismatics.items[w.prismatic(id)?].enable_spring }
 pub fn World.enable_prismatic_spring(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.prismatic(id)?
+    w.note_bool(OP_PRISMATIC_JOINT_ENABLE_SPRING, id.to_u64(), on)
     if on != w.joints.prismatics.items[i].enable_spring { w.joints.prismatics.items[i].spring_impulse = 0.0 }
     w.joints.prismatics.items[i].enable_spring = on
 }
@@ -57,22 +59,26 @@ pub fn World.enable_prismatic_spring(mut w: World, id: JointId, on: bool) fails 
 pub fn World.prismatic_spring_hertz(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.prismatics.items[w.prismatic(id)?].hertz }
 pub fn World.set_prismatic_spring_hertz(mut w: World, id: JointId, hertz: f32) fails { WorldError } {
     w.joints.prismatics.items[w.prismatic(id)?].hertz = zero_or_more(hertz)?
+    w.note_f32(OP_PRISMATIC_JOINT_SET_SPRING_HERTZ, id.to_u64(), hertz)
 }
 
 pub fn World.prismatic_spring_damping_ratio(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.prismatics.items[w.prismatic(id)?].damping_ratio }
 pub fn World.set_prismatic_spring_damping_ratio(mut w: World, id: JointId, damping_ratio: f32) fails { WorldError } {
     w.joints.prismatics.items[w.prismatic(id)?].damping_ratio = zero_or_more(damping_ratio)?
+    w.note_f32(OP_PRISMATIC_JOINT_SET_SPRING_DAMPING_RATIO, id.to_u64(), damping_ratio)
 }
 
 /// Where the spring pulls to, in meters.
 pub fn World.prismatic_target_translation(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.prismatics.items[w.prismatic(id)?].target_translation }
 pub fn World.set_prismatic_target_translation(mut w: World, id: JointId, translation: f32) fails { WorldError } {
     w.joints.prismatics.items[w.prismatic(id)?].target_translation = finite(translation)?
+    w.note_f32(OP_PRISMATIC_JOINT_SET_TARGET_TRANSLATION, id.to_u64(), translation)
 }
 
 pub fn World.is_prismatic_limit_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.prismatics.items[w.prismatic(id)?].enable_limit }
 pub fn World.enable_prismatic_limit(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.prismatic(id)?
+    w.note_bool(OP_PRISMATIC_JOINT_ENABLE_LIMIT, id.to_u64(), on)
     if on != w.joints.prismatics.items[i].enable_limit {
         w.joints.prismatics.items[i].lower_impulse = 0.0
         w.joints.prismatics.items[i].upper_impulse = 0.0
@@ -85,6 +91,10 @@ pub fn World.prismatic_upper_limit(w: World, id: JointId) -> f32 fails { WorldEr
 pub fn World.set_prismatic_limits(mut w: World, id: JointId, lower: f32, upper: f32) fails { WorldError } {
     if !lower.is_finite() || !upper.is_finite() { fail .InvalidInput }
     let i = w.prismatic(id)?
+    w.note(OP_PRISMATIC_JOINT_SET_LIMITS, id.to_u64(), { mut out =>
+        push_f32(mut out, lower)
+        push_f32(mut out, upper)
+    })
     w.joints.prismatics.items[i].lower_translation = min_f32(lower, upper)
     w.joints.prismatics.items[i].upper_translation = max_f32(lower, upper)
 }
@@ -92,6 +102,7 @@ pub fn World.set_prismatic_limits(mut w: World, id: JointId, lower: f32, upper: 
 pub fn World.is_prismatic_motor_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.prismatics.items[w.prismatic(id)?].enable_motor }
 pub fn World.enable_prismatic_motor(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.prismatic(id)?
+    w.note_bool(OP_PRISMATIC_JOINT_ENABLE_MOTOR, id.to_u64(), on)
     if on != w.joints.prismatics.items[i].enable_motor { w.joints.prismatics.items[i].motor_impulse = 0.0 }
     w.joints.prismatics.items[i].enable_motor = on
 }
@@ -100,11 +111,13 @@ pub fn World.enable_prismatic_motor(mut w: World, id: JointId, on: bool) fails {
 pub fn World.prismatic_motor_speed(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.prismatics.items[w.prismatic(id)?].motor_speed }
 pub fn World.set_prismatic_motor_speed(mut w: World, id: JointId, speed: f32) fails { WorldError } {
     w.joints.prismatics.items[w.prismatic(id)?].motor_speed = finite(speed)?
+    w.note_f32(OP_PRISMATIC_JOINT_SET_MOTOR_SPEED, id.to_u64(), speed)
 }
 
 pub fn World.max_prismatic_motor_force(w: World, id: JointId) -> f32 fails { WorldError } { w.joints.prismatics.items[w.prismatic(id)?].max_motor_force }
 pub fn World.set_max_prismatic_motor_force(mut w: World, id: JointId, force: f32) fails { WorldError } {
     w.joints.prismatics.items[w.prismatic(id)?].max_motor_force = zero_or_more(force)?
+    w.note_f32(OP_PRISMATIC_JOINT_SET_MAX_MOTOR_FORCE, id.to_u64(), force)
 }
 
 /// How hard the motor pushed in the last step.

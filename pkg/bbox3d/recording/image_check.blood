@@ -68,7 +68,7 @@ priv fn has_sound_places(w: World) -> bool {
         if b.head_contact_key != NONE && !is_live_contact(w, b.head_contact_key >> 1) { return false }
         if b.head_joint_key != NONE && !is_live_joint(w, b.head_joint_key >> 1) { return false }
         // What moves and is enabled is in an island, and nothing else.
-        if (b.island != NONE) != (b.set_index >= AWAKE_SET) || (b.island != NONE && !is_live_island(w, b.island)) { return false }
+        if (b.island != NONE) != (b.set_index >= AWAKE_SET) || (b.island != NONE && !is_live_island(w, b.island)) || (b.island == NONE && b.island_index != NONE) { return false }
     }
     for k in 0..w.sets.len() {
         for sim in w.sets[k].sims { if !is_live_body(w, sim.body) { return false } }
@@ -103,7 +103,7 @@ priv fn has_sound_contacts(w: World) -> bool {
                 (edge.next_key != NONE && !is_live_contact(w, edge.next_key >> 1)) { return false }
         }
         if w.shapes[sim.shape_a.to_u64()].body != c.edges[0].body || w.shapes[sim.shape_b.to_u64()].body != c.edges[1].body || c.edges[0].body == c.edges[1].body { return false }
-        if c.island != NONE && !is_live_island(w, c.island) { return false }
+        if (c.island != NONE && !is_live_island(w, c.island)) || (c.island == NONE && c.island_index != NONE) { return false }
         // One in an island is where it says there. Those in none are looked at by `find_fault`.
         if c.island != NONE && (c.island_index < 0 || c.island_index >= count_of(w.islands[c.island.to_u64()].contacts) ||
             w.islands[c.island.to_u64()].contacts[c.island_index.to_u64()].contact != c.id) { return false }
@@ -128,6 +128,7 @@ priv fn has_sound_joints(w: World) -> bool {
             if !is_live_body(w, edge.body) || (edge.prev_key != NONE && !is_live_joint(w, edge.prev_key >> 1)) ||
                 (edge.next_key != NONE && !is_live_joint(w, edge.next_key >> 1)) { return false }
         }
+        if j.island == NONE && j.island_index != NONE { return false }
         if j.island != NONE && (!is_live_island(w, j.island) || j.island_index < 0 || j.island_index >= count_of(w.islands[j.island.to_u64()].joints)) { return false }
     }
     true

@@ -45,7 +45,10 @@ pub fn World.shape_compound(w: World, id: ShapeId) -> Option<view Compound> fail
 pub fn World.shape_user_data(w: World, id: ShapeId) -> u64 fails { WorldError } { w.shapes[w.shape_index(id)?.to_u64()].user_data }
 pub fn World.set_shape_user_data(mut w: World, id: ShapeId, data: u64) fails { WorldError } { w.shapes[w.shape_index(id)?.to_u64()].user_data = data }
 pub fn World.shape_name(w: World, id: ShapeId) -> str fails { WorldError } { w.shape_names[w.shape_index(id)?.to_u64()].clone() }
-pub fn World.set_shape_name(mut w: World, id: ShapeId, name: str) fails { WorldError } { w.shape_names[w.shape_index(id)?.to_u64()] = name.clone() }
+pub fn World.set_shape_name(mut w: World, id: ShapeId, name: str) fails { WorldError } {
+    w.shape_names[w.shape_index(id)?.to_u64()] = name.clone()
+    w.note(OP_SHAPE_SET_NAME, id.to_u64(), { mut out => push_name(mut out, name) })
+}
 
 pub fn World.shape_density(w: World, id: ShapeId) -> f32 fails { WorldError } { w.shapes[w.shape_index(id)?.to_u64()].density }
 
@@ -53,6 +56,10 @@ pub fn World.shape_density(w: World, id: ShapeId) -> f32 fails { WorldError } { 
 pub fn World.set_density(mut w: World, id: ShapeId, density: f32, update_mass: bool) fails { WorldError } {
     if !density.is_finite() || density < 0.0 { fail .InvalidInput }
     let shape = w.shape_index(id)?.to_u64()
+    w.note(OP_SHAPE_SET_DENSITY, id.to_u64(), { mut out =>
+        push_f32(mut out, density)
+        push_bool(mut out, update_mass)
+    })
     if w.shapes[shape].density == density { return }
     w.shapes[shape].density = density
     if update_mass { update_body_mass(mut w, w.shapes[shape].body) }
@@ -61,7 +68,10 @@ pub fn World.set_density(mut w: World, id: ShapeId, density: f32, update_mass: b
 pub fn World.shape_material(w: World, id: ShapeId) -> SurfaceMaterial fails { WorldError } { w.shapes[w.shape_index(id)?.to_u64()].material }
 
 /// Changes the surface of a shape. Contacts it has already feel it from the next step on. If it has several, this is the first.
-pub fn World.set_material(mut w: World, id: ShapeId, material: SurfaceMaterial) fails { WorldError } { w.set_mesh_material(id, 0, material)? }
+pub fn World.set_material(mut w: World, id: ShapeId, material: SurfaceMaterial) fails { WorldError } {
+    change_material(mut w, id, 0, material)?
+    w.note(OP_SHAPE_SET_SURFACE_MATERIAL, id.to_u64(), { mut out => push_material(mut out, material) })
+}
 
 /// The material of a shape on a triangle, which only counts if it has some, and on a child, which only counts for a compound.
 priv fn material_at(w: World, shape: i32, child: i32, triangle: i32) -> SurfaceMaterial {
@@ -101,6 +111,14 @@ pub fn World.mesh_material(w: World, id: ShapeId, index: i32) -> SurfaceMaterial
 
 /// Changes one of the materials of a shape. It fails if there is none at that place, and for a compound.
 pub fn World.set_mesh_material(mut w: World, id: ShapeId, index: i32, material: SurfaceMaterial) fails { WorldError } {
+    change_material(mut w, id, index, material)?
+    w.note(OP_SHAPE_SET_MESH_MATERIAL, id.to_u64(), { mut out =>
+        push_material(mut out, material)
+        push_i32(mut out, index)
+    })
+}
+
+priv fn change_material(mut w: World, id: ShapeId, index: i32, material: SurfaceMaterial) fails { WorldError } {
     if !material.is_valid() { fail .InvalidInput }
     let shape = w.shape_index(id)?
     let at = shape.to_u64()
@@ -111,11 +129,13 @@ pub fn World.set_mesh_material(mut w: World, id: ShapeId, index: i32, material: 
 }
 
 pub fn World.set_friction(mut w: World, id: ShapeId, friction: f32) fails { WorldError } {
-    w.set_material(id, SurfaceMaterial { friction: friction, ..w.shape_material(id)? })?
+    change_material(mut w, id, 0, SurfaceMaterial { friction: friction, ..w.shape_material(id)? })?
+    w.note_f32(OP_SHAPE_SET_FRICTION, id.to_u64(), friction)
 }
 
 pub fn World.set_restitution(mut w: World, id: ShapeId, restitution: f32) fails { WorldError } {
-    w.set_material(id, SurfaceMaterial { restitution: restitution, ..w.shape_material(id)? })?
+    change_material(mut w, id, 0, SurfaceMaterial { restitution: restitution, ..w.shape_material(id)? })?
+    w.note_f32(OP_SHAPE_SET_RESTITUTION, id.to_u64(), restitution)
 }
 
 pub fn World.shape_filter(w: World, id: ShapeId) -> Filter fails { WorldError } { w.shapes[w.shape_index(id)?.to_u64()].filter }
@@ -124,6 +144,10 @@ pub fn World.shape_filter(w: World, id: ShapeId) -> Filter fails { WorldError } 
 /// has stay until the shapes part.
 pub fn World.set_filter(mut w: World, id: ShapeId, filter: Filter, invoke_contacts: bool) fails { WorldError } {
     let shape = w.shape_index(id)?
+    w.note(OP_SHAPE_SET_FILTER, id.to_u64(), { mut out =>
+        push_filter(mut out, filter)
+        push_bool(mut out, invoke_contacts)
+    })
     if w.shapes[shape.to_u64()].filter == filter { return }
     w.shapes[shape.to_u64()].filter = filter
     if invoke_contacts { reset_proxy(mut w, shape) }
@@ -156,11 +180,13 @@ priv fn change_geometry(mut w: World, shape: i32, geometry: Geometry) {
 pub fn World.set_sphere(mut w: World, id: ShapeId, sphere: Sphere) fails { WorldError } {
     if !sphere.center.is_valid() || !sphere.radius.is_finite() || sphere.radius < 0.0 { fail .InvalidInput }
     change_geometry(mut w, w.shape_index(id)?, .Sphere { sphere: sphere })
+    w.note(OP_SHAPE_SET_SPHERE, id.to_u64(), { mut out => push_sphere(mut out, sphere) })
 }
 
 pub fn World.set_capsule(mut w: World, id: ShapeId, capsule: Capsule) fails { WorldError } {
     if !capsule.center1.is_valid() || !capsule.center2.is_valid() || !capsule.radius.is_finite() || capsule.radius < 0.0 { fail .InvalidInput }
     change_geometry(mut w, w.shape_index(id)?, .Capsule { capsule: capsule })
+    w.note(OP_SHAPE_SET_CAPSULE, id.to_u64(), { mut out => push_capsule(mut out, capsule) })
 }
 
 /// Does nothing if the shape has the same hull already.
@@ -173,6 +199,8 @@ pub fn World.set_hull(mut w: World, id: ShapeId, hull: Hull) fails { WorldError 
         w.solids.hulls.remove(new)
         return
     }
+    let number = number_of_hull(mut w, hull)
+    w.note(OP_SHAPE_SET_HULL, id.to_u64(), { mut out => out.push_u32_le(number) })
     change_geometry(mut w, shape, .Hull { hull: new })
 }
 
@@ -180,6 +208,11 @@ pub fn World.set_hull(mut w: World, id: ShapeId, hull: Hull) fails { WorldError 
 pub fn World.set_mesh(mut w: World, id: ShapeId, mesh: Mesh, scale: Vec3) fails { WorldError } {
     if mesh.triangle_count() == 0 || !scale.is_valid() { fail .InvalidInput }
     let shape = w.shape_index(id)?
+    let number = number_of_mesh(mut w, mesh)
+    w.note(OP_SHAPE_SET_MESH, id.to_u64(), { mut out =>
+        out.push_u32_le(number)
+        push_vec3(mut out, scale)
+    })
     // The new one comes before the old one goes, which may be the same.
     change_geometry(mut w, shape, .Mesh { mesh: w.solids.meshes.add(mesh), scale: scale.safe_scale() })
 }
@@ -193,21 +226,31 @@ priv fn World.set_shape_flag(mut w: World, id: ShapeId, flag: u32, on: bool) fai
 
 pub fn World.are_contact_events_enabled(w: World, id: ShapeId) -> bool fails { WorldError } { w.has_shape_flag(id, SHAPE_CONTACT_EVENTS)? }
 /// For the contacts that are made from now on.
-pub fn World.enable_contact_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } { w.set_shape_flag(id, SHAPE_CONTACT_EVENTS, on)? }
+pub fn World.enable_contact_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } {
+    w.set_shape_flag(id, SHAPE_CONTACT_EVENTS, on)?
+    w.note_bool(OP_SHAPE_ENABLE_CONTACT_EVENTS, id.to_u64(), on)
+}
 
 pub fn World.are_sensor_events_enabled(w: World, id: ShapeId) -> bool fails { WorldError } { w.has_shape_flag(id, SHAPE_SENSOR_EVENTS)? }
 
 /// Lets a sensor see, or lets sensors see a shape, from the next step on.
-pub fn World.enable_sensor_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } { w.set_shape_flag(id, SHAPE_SENSOR_EVENTS, on)? }
+pub fn World.enable_sensor_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } {
+    w.set_shape_flag(id, SHAPE_SENSOR_EVENTS, on)?
+    w.note_bool(OP_SHAPE_ENABLE_SENSOR_EVENTS, id.to_u64(), on)
+}
 
 pub fn World.are_pre_solve_events_enabled(w: World, id: ShapeId) -> bool fails { WorldError } { w.has_shape_flag(id, SHAPE_PRE_SOLVE_EVENTS)? }
 /// For the contacts that are made from now on.
-pub fn World.enable_pre_solve_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } { w.set_shape_flag(id, SHAPE_PRE_SOLVE_EVENTS, on)? }
+pub fn World.enable_pre_solve_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } {
+    w.set_shape_flag(id, SHAPE_PRE_SOLVE_EVENTS, on)?
+    w.note_bool(OP_SHAPE_ENABLE_PRE_SOLVE_EVENTS, id.to_u64(), on)
+}
 
 pub fn World.are_hit_events_enabled(w: World, id: ShapeId) -> bool fails { WorldError } { w.has_shape_flag(id, SHAPE_HIT_EVENTS)? }
 pub fn World.enable_hit_events(mut w: World, id: ShapeId, on: bool) fails { WorldError } {
     w.set_shape_flag(id, SHAPE_HIT_EVENTS, on)?
     let shape = w.shape_index(id)?
+    w.note_bool(OP_SHAPE_ENABLE_HIT_EVENTS, id.to_u64(), on)
     invalidate_recycling(mut w, w.shapes[shape.to_u64()].body, shape)
 }
 

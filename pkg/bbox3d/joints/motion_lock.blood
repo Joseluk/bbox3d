@@ -25,6 +25,7 @@ pub fn World.create_motion_lock_joint(mut w: World, def: MotionLockJointDef) -> 
     w.joints.sims[id.to_u64()].slot = w.joints.motion_locks.add(MotionLockJoint {
         lock_linear: [def.lock_linear_x, def.lock_linear_y, def.lock_linear_z], lock_angular_xy: def.lock_angular_xy,
     })
+    note_joint(mut w, OP_CREATE_MOTION_LOCK_JOINT, id, { mut out => push_motion_lock_def(mut out, def) })
     joint_id(w, id)
 }
 
@@ -38,6 +39,10 @@ pub fn World.is_motion_lock_linear_enabled(w: World, id: JointId, axis: u64) -> 
 pub fn World.enable_motion_lock_linear(mut w: World, id: JointId, axis: u64, on: bool) fails { WorldError } {
     if axis >= 3 { fail .InvalidInput }
     let i = w.motion_lock(id)?
+    w.note(OP_MOTION_LOCK_JOINT_ENABLE_LINEAR_LOCK, id.to_u64(), { mut out =>
+        out.push_u32_le(axis.to_u32())
+        push_bool(mut out, on)
+    })
     if on == w.joints.motion_locks.items[i].lock_linear[axis] { return }
     w.joints.motion_locks.items[i].lock_linear[axis] = on
     match axis {
@@ -51,6 +56,7 @@ pub fn World.enable_motion_lock_linear(mut w: World, id: JointId, axis: u64, on:
 pub fn World.is_motion_lock_angular_enabled(w: World, id: JointId) -> bool fails { WorldError } { w.joints.motion_locks.items[w.motion_lock(id)?].lock_angular_xy }
 pub fn World.enable_motion_lock_angular(mut w: World, id: JointId, on: bool) fails { WorldError } {
     let i = w.motion_lock(id)?
+    w.note_bool(OP_MOTION_LOCK_JOINT_ENABLE_ANGULAR_LOCK, id.to_u64(), on)
     if on == w.joints.motion_locks.items[i].lock_angular_xy { return }
     w.joints.motion_locks.items[i].lock_angular_xy = on
     w.joints.motion_locks.items[i].angular_impulse = Vec2 {}

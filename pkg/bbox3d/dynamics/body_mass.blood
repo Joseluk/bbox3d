@@ -138,6 +138,7 @@ pub fn update_body_mass(mut w: World, body: i32) {
 pub fn World.set_mass_data(mut w: World, id: BodyId, data: MassData) fails { WorldError } {
     if !data.mass.is_finite() || data.mass < 0.0 || !data.inertia.is_valid() || !data.center.is_valid() { fail .InvalidInput }
     let body = w.body_index(id)?
+    w.note(OP_BODY_SET_MASS_DATA, id.to_u64(), { mut out => push_mass(mut out, data) })
     let at = body.to_u64()
     w.bodies[at].flags = w.bodies[at].flags & ~BODY_DIRTY_MASS
     sync_body_flags(mut w, body)
@@ -154,4 +155,7 @@ pub fn World.set_mass_data(mut w: World, id: BodyId, data: MassData) fails { Wor
 }
 
 /// Computes the mass from the shapes, for a body whose shapes were made without doing so.
-pub fn World.apply_mass_from_shapes(mut w: World, id: BodyId) fails { WorldError } { update_body_mass(mut w, w.body_index(id)?) }
+pub fn World.apply_mass_from_shapes(mut w: World, id: BodyId) fails { WorldError } {
+    update_body_mass(mut w, w.body_index(id)?)
+    w.note_only(OP_BODY_APPLY_MASS_FROM_SHAPES, id.to_u64())
+}
