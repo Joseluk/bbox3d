@@ -1,0 +1,208 @@
+/// Characters, and the queries of one body and of a world with a mover: the same as `tools/oracle/cases/mover.c`.
+namespace bbox3d_parity
+
+priv fn random_normal(mut r: Random) -> bbox3d.Vec3 {
+    let turn = random_turn(mut r)
+    let axis = r.below(3)
+    turn.rotate(if axis == 0 { bbox3d.Vec3.AXIS_X } else if axis == 1 { bbox3d.Vec3.AXIS_Y } else { bbox3d.Vec3.AXIS_Z })
+}
+
+priv fn finite_vec3(mut r: Random) -> bbox3d.Vec3 {
+    let v = r.finite3()
+    bbox3d.Vec3.new(v[0], v[1], v[2])
+}
+
+priv fn case_planes(mut w: Writer, mut r: Random) {
+    let count = r.below(9)
+    let awkward = r.below(4) == 0
+    let planes: Vec<bbox3d.CollisionPlane> = []
+    for _ in 0..count {
+        let normal = if awkward { finite_vec3(mut r) } else { random_normal(mut r) }
+        let offset = if awkward { r.any() } else { r.range(-0.5, 1.0) }
+        let push_limit = if r.below(3) == 0 { r.range(0.0, 0.3) } else { std.f32.MAX }
+        let push = r.range(0.0, 1.0)
+        let clip_velocity = r.below(4) != 0
+        planes.push(bbox3d.CollisionPlane { plane: bbox3d.Plane { normal: normal, offset: offset }, push_limit: push_limit, push: push, clip_velocity: clip_velocity })
+    }
+    let target = if awkward { finite_vec3(mut r) } else { r.vec3_in(-1.0, 1.0) }
+    let result = bbox3d.solve_planes(mut planes, target)
+    w.begin("planes")
+    w.i32("count", count.to_i32())
+    w.vec3("target", target)
+    w.vec3("delta", result.delta)
+    w.i32("iterations", result.iteration_count.to_i32())
+    w.end()
+    for p in planes {
+        w.begin("plane")
+        w.vec3("normal", p.plane.normal)
+        w.f32("offset", p.plane.offset)
+        w.f32("limit", p.push_limit)
+        w.f32("push", p.push)
+        w.end()
+    }
+    let velocity = if awkward { finite_vec3(mut r) } else { r.vec3_in(-10.0, 10.0) }
+    w.begin("clip")
+    w.vec3("velocity", velocity)
+    w.vec3("clipped", bbox3d.clip_vector(planes, velocity))
+    w.end()
+}
+
+priv fn random_query_filter(mut r: Random) -> bbox3d.QueryFilter {
+    let filter = bbox3d.QueryFilter {}
+    if r.below(4) == 0 { filter.mask_bits = 1 + r.below(3).to_u64() }
+    if r.below(8) == 0 { filter.category_bits = 1 + r.below(3).to_u64() }
+    filter
+}
+
+priv fn add_asked_shapes(mut w: bbox3d.World, mut r: Random, body: bbox3d.BodyId) fails { bbox3d.WorldError } {
+    for _ in 0..r.below(5) {
+        let def = bbox3d.ShapeDef {}
+        def.is_sensor = r.below(8) == 0
+        def.material.user_material_id = r.below(100).to_u64()
+        if r.below(3) == 0 {
+            def.filter.category_bits = 1 + r.below(3).to_u64()
+            def.filter.mask_bits = 1 + r.below(3).to_u64()
+        }
+        let kind = random_kind(mut r)
+        let _ = create_shape(mut w, body, def, random_shape(mut r, kind))?
+    }
+}
+
+priv fn put_id(mut w: Writer, id: bbox3d.ShapeId) {
+    w.i32("shape", id.index1)
+    w.u32("generation", id.generation.to_u32())
+}
+
+priv fn put_body_hit(mut w: Writer, kind: str, found: Option<bbox3d.RayHit>) {
+    let hit = found ?? bbox3d.RayHit {}
+    w.begin(kind)
+    w.bool("hit", found is .Some(_))
+    put_id(mut w, hit.shape)
+    w.vec3("point", hit.point.to_vec3())
+    w.vec3("normal", hit.normal)
+    w.f32("fraction", hit.fraction)
+    w.i32("triangle", hit.triangle_index)
+    w.u64("material", hit.user_material_id)
+    w.i32("iterations", hit.iterations.to_i32())
+    w.end()
+}
+
+priv fn put_plane(mut w: Writer, kind: str, shape: bbox3d.ShapeId, p: bbox3d.PlaneResult) {
+    w.begin(kind)
+    put_id(mut w, shape)
+    w.vec3("normal", p.plane.normal)
+    w.f32("offset", p.plane.offset)
+    w.vec3("point", p.point)
+    w.i32("triangle", p.triangle_index)
+    w.i32("child", p.child_index)
+    w.i32("material", p.material_index)
+    w.end()
+}
+
+priv fn random_origin(mut r: Random) -> bbox3d.Pos {
+    match r.below(4) {
+        0 => bbox3d.Pos.ZERO
+        1 => bbox3d.Pos.from_vec3(r.vec3_in(-10000.0, 10000.0))
+        _ => bbox3d.Pos.from_vec3(r.vec3_in(-5.0, 5.0))
+    }
+}
+
+priv fn random_pose(mut r: Random, origin: bbox3d.Pos) -> bbox3d.WorldTransform {
+    let offset = r.vec3_in(-2.0, 2.0)
+    bbox3d.WorldTransform { p: origin.offset(offset), q: random_turn(mut r) }
+}
+
+priv fn body_query(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
+    let world = bbox3d.World.new(bbox3d.WorldDef {})?
+    let kind = random_body_type(mut r)
+    let position = bbox3d.Pos.from_vec3(r.vec3_in(-2.0, 2.0))
+    let body = world.create_body(bbox3d.BodyDef { body_type: kind, position: position, rotation: random_turn(mut r) })?
+    add_asked_shapes(mut world, mut r, body)?
+
+    let origin = random_origin(mut r)
+    let pose = random_pose(mut r, origin)
+    let filter = random_query_filter(mut r)
+    let translation = r.vec3_in(-6.0, 6.0)
+    let most: f32 = if r.below(4) == 0 { r.unit() } else { 1.0 }
+    put_body_hit(mut w, "ray", world.cast_ray_at_body(body, origin, translation, filter, most, pose)?)
+
+    let cast_kind = random_kind(mut r)
+    let cloud = shape_cloud(random_shape(mut r, cast_kind))
+    let proxy = bbox3d.ShapeProxy.new(cloud.0, cloud.1)
+    let encroach = r.below(2) == 0
+    put_body_hit(mut w, "cast", world.cast_shape_at_body(body, origin, proxy, translation, filter, most, encroach, pose)?)
+    w.begin("overlap")
+    w.bool("overlaps", world.overlaps_body(body, origin, proxy, filter, pose)?)
+    w.end()
+
+    let mover = random_capsule(mut r)
+    let planes: Vec<bbox3d.BodyPlane> = []
+    world.collide_mover_with_body(mut planes, body, r.below(5).to_u64(), origin, mover, filter, pose)?
+    w.begin("mover")
+    w.vec3("center1", mover.center1)
+    w.vec3("center2", mover.center2)
+    w.f32("radius", mover.radius)
+    w.i32("planes", planes.len().to_i32())
+    w.end()
+    for p in planes { put_plane(mut w, "body plane", p.shape, p.result) }
+
+    let pose2 = random_pose(mut r, origin)
+    let impact = world.mover_impact_with_body(body, origin, mover, translation, filter, pose, pose2)? ?? bbox3d.BodyImpact { fraction: 1.0 }
+    w.begin("impact")
+    put_id(mut w, impact.shape)
+    w.vec3("point", impact.point.to_vec3())
+    w.vec3("normal", impact.normal)
+    w.f32("fraction", impact.fraction)
+    w.end()
+
+    let target = r.vec3_in(-4.0, 4.0)
+    let (distance, point) = world.closest_point_of_body(body, target)?
+    w.begin("closest")
+    w.f32("distance", distance)
+    w.vec3("point", point)
+    w.vec3("extent from origin", world.body_extent_from_origin(body)?)
+    w.end()
+}
+
+priv fn case_body_query(mut w: Writer, mut r: Random) {
+    try { body_query(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => w.wrong("a call on the world was refused") }
+}
+
+priv fn mover(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
+    let world = bbox3d.World.new(bbox3d.WorldDef {})?
+    let origin = random_origin(mut r)
+    for _ in 0..1 + r.below(8) {
+        let kind = random_body_type(mut r)
+        let pose = random_pose(mut r, origin)
+        let body = world.create_body(bbox3d.BodyDef { body_type: kind, gravity_scale: 0.0, position: pose.p, rotation: pose.q })?
+        add_asked_shapes(mut world, mut r, body)?
+    }
+    if r.below(2) == 0 { world.step(1.0 / 60.0, 4)? }
+    for _ in 0..4 {
+        let capsule = random_capsule(mut r)
+        if r.below(8) == 0 { capsule.radius = 0.0 }
+        let translation = r.vec3_in(-6.0, 6.0)
+        let filter = random_query_filter(mut r)
+        let only_odd = r.below(4) == 0
+        let left = 1 + r.below(12).to_i32()
+        let fraction = world.cast_mover(origin, capsule, translation, filter, { shape =>
+            w.begin("asked")
+            put_id(mut w, shape)
+            w.end()
+            !only_odd || shape.index1 % 2 == 1
+        })?
+        w.begin("cast mover")
+        w.vec3("translation", translation)
+        w.f32("fraction", fraction)
+        w.end()
+        world.collide_mover(origin, capsule, filter, { shape, planes =>
+            for p in planes { put_plane(mut w, "world plane", shape, p) }
+            left -= 1
+            left > 0
+        })?
+    }
+}
+
+priv fn case_mover(mut w: Writer, mut r: Random) {
+    try { mover(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => w.wrong("a call on the world was refused") }
+}

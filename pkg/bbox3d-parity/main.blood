@@ -8,9 +8,10 @@
 /// To add a case: a function in a file of its own, its name here twice, and the same in `tools/oracle/cases`.
 namespace bbox3d_parity
 
-priv const CASES: [str; 19] = [
+priv const CASES: [str; 23] = [
     "random", "scalar", "vector", "rotation", "matrix", "box", "segment", "wide", "hull", "shape", "spheres",
     "capsule-sphere", "capsules", "hull-sphere", "hull-capsule", "hulls", "tree", "impact", "bodies",
+    "sensors", "planes", "body-query", "mover",
 ]
 
 /// Draws one input of the case called `name` from `r`, and writes it and what comes of it.
@@ -35,6 +36,10 @@ priv fn run_case(name: str, mut w: Writer, mut r: Random) {
         "tree" => case_tree(mut w, mut r)
         "impact" => case_impact(mut w, mut r)
         "bodies" => case_bodies(mut w, mut r)
+        "sensors" => case_sensors(mut w, mut r)
+        "planes" => case_planes(mut w, mut r)
+        "body-query" => case_body_query(mut w, mut r)
+        "mover" => case_mover(mut w, mut r)
         _ => w.wrong("no case is called $name")
     }
 }

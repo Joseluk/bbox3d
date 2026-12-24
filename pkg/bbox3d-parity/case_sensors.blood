@@ -1,0 +1,158 @@
+/// A small world where most shapes are sensors, and all that changes what they see: the same as `tools/oracle/cases/sensors.c`.
+namespace bbox3d_parity
+
+priv const SENSOR_STEPS: i32 = 12
+priv const MOST_BODIES: u64 = 24
+priv const MOST_SHAPES: u64 = 64
+
+priv struct SensorWorld { world: bbox3d.World, bodies: Vec<bbox3d.BodyId>, shapes: Vec<bbox3d.ShapeId> }
+
+priv fn put_visitor(mut w: Writer, kind: str, sensor: bbox3d.ShapeId, visitor: bbox3d.ShapeId) {
+    w.begin(kind)
+    w.i32("sensor", sensor.index1)
+    w.u32("sensor.generation", sensor.generation.to_u32())
+    w.i32("visitor", visitor.index1)
+    w.u32("visitor.generation", visitor.generation.to_u32())
+    w.end()
+}
+
+/// The events of sensors, and then who is in each: as `tools/oracle/sensors.c` does it.
+priv fn put_sensors(mut w: Writer, world: bbox3d.World, shapes: [bbox3d.ShapeId]) {
+    let begins = world.sensor_begin_events()
+    let ends = world.sensor_end_events()
+    w.begin("sensor events")
+    w.i32("begin", begins.len.to_i32())
+    w.i32("end", ends.len.to_i32())
+    w.end()
+    for e in begins { put_visitor(mut w, "sensor begin", e.sensor, e.visitor) }
+    for e in ends { put_visitor(mut w, "sensor end", e.sensor, e.visitor) }
+    for id in shapes {
+        if !world.is_shape_valid(id) { continue }
+        try { for visitor in world.sensor_overlaps(id)? { put_visitor(mut w, "in sensor", id, visitor) } } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => w.wrong("a sensor that is there cannot be read") }
+    }
+}
+
+priv fn random_filter(mut r: Random) -> bbox3d.Filter {
+    match r.below(8) {
+        0 => bbox3d.Filter { category_bits: 1u64 << r.below(2) }
+        1 => bbox3d.Filter { mask_bits: 1u64 << r.below(2) }
+        2 => bbox3d.Filter { group_index: r.below(5).to_i32() - 2 }
+        _ => bbox3d.Filter {}
+    }
+}
+
+priv fn add_seen_shape(mut s: SensorWorld, mut r: Random, body: bbox3d.BodyId) fails { bbox3d.WorldError } {
+    let def = bbox3d.ShapeDef {}
+    def.is_sensor = r.below(2) == 0
+    def.enable_sensor_events = r.below(8) != 0
+    def.enable_contact_events = r.below(2) == 0
+    def.invoke_contact_creation = r.below(2) == 0
+    def.filter = random_filter(mut r)
+    if r.below(4) == 0 {
+        let transform = bbox3d.Transform { q: random_turn(mut r) }
+        s.shapes.push(s.world.create_hull(body, def, bbox3d.Hull.from_transformed_box(0.02, 2.0, 2.0, transform))?)
+        return
+    }
+    let kind = random_kind(mut r)
+    s.shapes.push(create_shape(mut s.world, body, def, random_shape(mut r, kind))?)
+}
+
+priv fn create_shape(mut w: bbox3d.World, body: bbox3d.BodyId, def: bbox3d.ShapeDef, shape: Shape) -> bbox3d.ShapeId fails { bbox3d.WorldError } {
+    match shape {
+        .Sphere(s) => w.create_sphere(body, def, s)?
+        .Capsule(c) => w.create_capsule(body, def, c)?
+        .Hull(h) => w.create_hull(body, def, h)?
+    }
+}
+
+priv fn random_body_type(mut r: Random) -> bbox3d.BodyType {
+    match r.below(3) {
+        0 => .Static
+        1 => .Kinematic
+        _ => .Dynamic
+    }
+}
+
+priv fn add_seen_body(mut s: SensorWorld, mut r: Random) fails { bbox3d.WorldError } {
+    let def = bbox3d.BodyDef {}
+    def.body_type = random_body_type(mut r)
+    def.position = bbox3d.Pos.from_vec3(r.vec3_in(-3.0, 3.0))
+    def.rotation = random_turn(mut r)
+    if def.body_type != .Static {
+        let speed: f32 = if r.below(2) == 0 { 3.0 } else { 150.0 }
+        def.linear_velocity = r.vec3_in(-speed, speed)
+        def.angular_velocity = r.vec3_in(-3.0, 3.0)
+    }
+    def.gravity_scale = if r.below(2) == 0 { 0.0 } else { 1.0 }
+    def.is_bullet = r.below(3) == 0
+    def.is_enabled = r.below(8) != 0
+    def.is_awake = r.below(8) != 0
+    let id = s.world.create_body(def)?
+    s.bodies.push(id)
+    for _ in 0..1 + r.below(3) { if s.shapes.len() < MOST_SHAPES { add_seen_shape(mut s, mut r, id)? } }
+}
+
+priv fn act_on_body(mut s: SensorWorld, mut r: Random, what: u32, body: bbox3d.BodyId) fails { bbox3d.WorldError } {
+    match what {
+        0 => s.world.destroy_body(body)?
+        1 => s.world.disable_body(body)?
+        2 => s.world.enable_body(body)?
+        3 => {
+            let p = r.vec3_in(-3.0, 3.0)
+            s.world.set_transform(body, bbox3d.Pos.from_vec3(p), random_turn(mut r))?
+        }
+        4 => s.world.set_body_type(body, random_body_type(mut r))?
+        5 => s.world.set_awake(body, r.below(2) == 0)?
+        6 => if s.shapes.len() < MOST_SHAPES { add_seen_shape(mut s, mut r, body)? }
+        _ => s.world.set_linear_velocity(body, r.vec3_in(-200.0, 200.0))?
+    }
+}
+
+priv fn act_on_shape(mut s: SensorWorld, mut r: Random, what: u32, shape: bbox3d.ShapeId) fails { bbox3d.WorldError } {
+    match what {
+        0 => s.world.destroy_shape(shape, r.below(2) == 0)?
+        1 => s.world.enable_sensor_events(shape, r.below(2) == 0)?
+        2 => {
+            let filter = random_filter(mut r)
+            s.world.set_filter(shape, filter, r.below(2) == 0)?
+        }
+        _ => s.world.set_sphere(shape, random_sphere(mut r))?
+    }
+}
+
+priv fn act_on_sensors(mut s: SensorWorld, mut r: Random) fails { bbox3d.WorldError } {
+    let what = r.below(16)
+    if what >= 12 {
+        if s.bodies.len() < MOST_BODIES && s.shapes.len() < MOST_SHAPES { add_seen_body(mut s, mut r)? }
+    } else if what < 8 {
+        let body = s.bodies[r.below(s.bodies.len().to_u32()).to_u64()]
+        if s.world.is_body_valid(body) { act_on_body(mut s, mut r, what, body)? }
+    } else {
+        let shape = s.shapes[r.below(s.shapes.len().to_u32()).to_u64()]
+        if s.world.is_shape_valid(shape) { act_on_shape(mut s, mut r, what - 8, shape)? }
+    }
+}
+
+priv fn sensors(mut w: Writer, mut r: Random) fails { bbox3d.WorldError } {
+    let s = SensorWorld { world: bbox3d.World.new(bbox3d.WorldDef {})?, bodies: [], shapes: [] }
+    for _ in 0..3 + r.below(6) { add_seen_body(mut s, mut r)? }
+    for step in 0..SENSOR_STEPS {
+        let acts = if step < 2 { 0 } else { r.below(4) }
+        for _ in 0..acts { act_on_sensors(mut s, mut r)? }
+        s.world.step(if r.below(10) == 0 { 0.0 } else { 1.0 / 60.0 }, 4)?
+        if s.world.find_fault() is .Some(fault) { w.wrong(fault) }
+        put_sensors(mut w, s.world, s.shapes)
+        for id in s.bodies {
+            if !s.world.is_body_valid(id) { continue }
+            let t = s.world.body_transform(id)?
+            w.begin("body")
+            w.transform("transform", bbox3d.Transform { p: t.p.to_vec3(), q: t.q })
+            w.f32("mass", s.world.body_mass(id)?)
+            w.end()
+        }
+    }
+}
+
+priv fn case_sensors(mut w: Writer, mut r: Random) {
+    try { sensors(mut w, mut r)? } catch { bbox3d.WorldError.StaleId | bbox3d.WorldError.InvalidInput | bbox3d.WorldError.TooManyShapes => w.wrong("a call on the world was refused") }
+}
