@@ -174,7 +174,7 @@ pub fn World.contact(w: World, id: ContactId) -> ContactInfo fails { WorldError 
 
 /// Where the shapes of a contact touch. Good until the next step.
 pub fn World.contact_manifolds(w: World, id: ContactId) -> [Manifold] fails { WorldError } {
-    let c = w.contacts[w.contact_index(id)?.to_u64()]
+    let c = w.contact_surfaces[w.contact_index(id)?.to_u64()]
     w.manifolds.run(c.manifold_start, c.manifold_count)
 }
 

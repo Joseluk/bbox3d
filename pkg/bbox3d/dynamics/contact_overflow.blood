@@ -94,23 +94,23 @@ priv fn apply_angular(mut p: Pair, c: OverflowContact, impulse: Vec3) {
 }
 
 /// Fills `cs` and `ms` from the contacts `ids`. Says whether any of them can bounce.
-pub fn prepare_overflow(mut cs: Vec<OverflowContact>, mut ms: Vec<OverflowManifold>, ids: [i32], contacts: [Contact], mut contact_sims: [ContactSim], mut pool: ManifoldPool,
-    sims: [BodySim], static_sims: [BodySim], states: [BodyState], step: ContactStep, warm: f32) -> bool {
+pub fn prepare_overflow(mut cs: Vec<OverflowContact>, mut ms: Vec<OverflowManifold>, ids: [i32], surfaces: [ContactSurface],
+    mut contact_sims: [ContactSim], mut pool: ManifoldPool, sims: [BodySim], static_sims: [BodySim], states: [BodyState], step: ContactStep, warm: f32) -> bool {
     cs.clear()
     ms.clear()
     let any_restitution = false
     for id in ids {
         let at = id.to_u64()
-        prepare_recycled_contact(contacts[at], mut contact_sims[at], mut pool, sims, static_sims)
-        let contact = contacts[at]
-        let contact_sim = contact_sims[at]
-        let index_a = awake_index_of_code(contact_sim.sim_code_a)
-        let index_b = awake_index_of_code(contact_sim.sim_code_b)
+        prepare_recycled_contact(surfaces[at], mut contact_sims[at], mut pool, sims, static_sims)
+        let surface = surfaces[at]
+        let contact = contact_sims[at]
+        let index_a = awake_index_of_code(contact.sim_code_a)
+        let index_b = awake_index_of_code(contact.sim_code_b)
         let sim_flags: u32 = 0
         let c = OverflowContact {
-            contact: id, start: count_of(ms), count: contact.manifold_count, index_a: index_a, index_b: index_b,
-            softness: if contact_sim.flags & CONTACT_STATIC != 0 { step.static_softness } else { step.contact_softness },
-            friction: contact.friction, restitution: contact.restitution, rolling_resistance: contact.rolling_resistance,
+            contact: id, start: count_of(ms), count: surface.manifold_count, index_a: index_a, index_b: index_b,
+            softness: if contact.flags & CONTACT_STATIC != 0 { step.static_softness } else { step.contact_softness },
+            friction: surface.friction, restitution: surface.restitution, rolling_resistance: surface.rolling_resistance,
         }
         if index_a != NONE {
             c.inv_mass_a = sims[index_a.to_u64()].inv_mass
@@ -125,15 +125,15 @@ pub fn prepare_overflow(mut cs: Vec<OverflowContact>, mut ms: Vec<OverflowManifo
         c.rolling_mass = c.inv_i_a.add(c.inv_i_b).invert()
         let floor = if sim_flags & BODY_HAD_TIME_OF_IMPACT != 0 { TOI_RIGID_SEPARATION } else { -std.f32.MAX }
 
-        let bounces = contact.restitution > 0.0
-        let hits = contact_sim.flags & SIM_ENABLE_HIT_EVENT != 0
+        let bounces = surface.restitution > 0.0
+        let hits = contact.flags & SIM_ENABLE_HIT_EVENT != 0
         let pair = load_pair(states, c)
         if !(bounces || hits) { pair = Pair { v_a: Vec3.ZERO, w_a: Vec3.ZERO, v_b: Vec3.ZERO, w_b: Vec3.ZERO, ..pair } }
         any_restitution = any_restitution || bounces
 
-        let k = (contact.manifold_count - 1).to_u64()
-        for i in 0..contact.manifold_count {
-            ms.push(prepare_manifold(c, contact.tangent_velocity, mut pool.runs[k][(contact.manifold_start + i).to_u64()], pair, floor, warm, bounces || hits, hits))
+        let k = (surface.manifold_count - 1).to_u64()
+        for i in 0..surface.manifold_count {
+            ms.push(prepare_manifold(c, surface.tangent_velocity, mut pool.runs[k][(surface.manifold_start + i).to_u64()], pair, floor, warm, bounces || hits, hits))
         }
         cs.push(c)
     }
@@ -353,14 +353,15 @@ priv fn bounce_manifold(mut p: Pair, c: OverflowContact, mut m: OverflowManifold
 }
 
 /// As `store_wide`.
-pub fn store_overflow(cs: [OverflowContact], ms: [OverflowManifold], contacts: [Contact], contact_sims: [ContactSim], mut pool: ManifoldPool, hit_threshold: f32, mut hits: BitSet) -> bool {
+pub fn store_overflow(cs: [OverflowContact], ms: [OverflowManifold], surfaces: [ContactSurface], contact_sims: [ContactSim], mut pool: ManifoldPool,
+    hit_threshold: f32, mut hits: BitSet) -> bool {
     let any = false
     for c in cs {
-        let contact = contacts[c.contact.to_u64()]
+        let start = surfaces[c.contact.to_u64()].manifold_start
         let k = (c.count - 1).to_u64()
         let fast = false
         for i in 0..c.count {
-            let at = (contact.manifold_start + i).to_u64()
+            let at = (start + i).to_u64()
             let m = ms[(c.start + i).to_u64()]
             pool.runs[k][at].twist_impulse = m.twist_impulse
             pool.runs[k][at].friction_impulse = blend2(m.friction_impulse.x, m.tangent1, m.friction_impulse.y, m.tangent2)

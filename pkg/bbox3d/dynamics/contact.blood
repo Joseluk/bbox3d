@@ -34,16 +34,9 @@ pub const SIM_BOXES_OVERLAP: u32 = 0x8000000
 @derive(Copy)
 pub struct ContactEdge { pub body: i32 = NONE, pub prev_key: i32 = NONE, pub next_key: i32 = NONE }
 
-/// Its place in `World.contacts` never changes. What the solver reads comes first, and is in one line of memory.
-@align(64) @derive(Copy)
+/// Its place in `World.contacts` never changes. What a step reads of all contacts is apart, in `ContactSim` and `ContactSurface`.
+@derive(Copy)
 pub struct Contact {
-    /// Its run in the pool of manifolds.
-    pub manifold_start: i32 = NONE,
-    pub manifold_count: i32 = 0,
-    pub friction: f32 = 0.0,
-    pub restitution: f32 = 0.0,
-    pub rolling_resistance: f32 = 0.0,
-    pub tangent_velocity: Vec3 = Vec3 {},
     /// Where the search for the points ended, for the next one to start from. The first for two hulls, the other for a hull and
     /// something round.
     pub sat_cache: SatCache = SatCache {},
@@ -79,4 +72,17 @@ pub struct ContactSim {
     pub cached_rotation_a: Quat = Quat {},
     pub cached_rotation_b: Quat = Quat {},
     pub cached_position: Vec3 = Vec3 {},
+}
+
+/// Where the points of a contact are and how its surfaces meet, in a list that goes with `World.contacts`. The solver reads it for
+/// every contact that touches, in an order of its own, so it is small.
+@align(32) @derive(Copy)
+pub struct ContactSurface {
+    /// Its run in the pool of manifolds.
+    pub manifold_start: i32 = NONE,
+    pub manifold_count: i32 = 0,
+    pub friction: f32 = 0.0,
+    pub restitution: f32 = 0.0,
+    pub rolling_resistance: f32 = 0.0,
+    pub tangent_velocity: Vec3 = Vec3 {},
 }

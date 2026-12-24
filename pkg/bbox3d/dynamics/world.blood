@@ -17,8 +17,9 @@ pub struct World {
     priv fat_aabbs: Vec<AABB>
     priv hulls: HullTable
     priv contacts: Vec<Contact>
-    /// By the same ids. Apart, for the narrow phase.
+    /// By the same ids. Apart, for the narrow phase and the solver.
     priv contact_sims: Vec<ContactSim>
+    priv contact_surfaces: Vec<ContactSurface>
     priv contact_ids: IdPool
     priv manifolds: ManifoldPool
     priv islands: Vec<Island>

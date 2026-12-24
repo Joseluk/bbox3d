@@ -49,7 +49,7 @@ priv fn check_sets(mut fault: str, w: World) {
         for i in 0..w.sets[k].contacts.len() {
             let c = w.contacts[w.sets[k].contacts[i].to_u64()]
             expect(mut fault, c.set_index == index && c.color_index == NONE && c.local_index == i.to_i32(), "a contact is not where it says in its set")
-            if index == AWAKE_SET { expect(mut fault, c.manifold_count == 0, "a contact that touches is not in the graph") }
+            if index == AWAKE_SET { expect(mut fault, w.contact_surfaces[w.sets[k].contacts[i].to_u64()].manifold_count == 0, "a contact that touches is not in the graph") }
         }
         islands += count_of(w.sets[k].islands)
         for i in 0..w.sets[k].islands.len() {
@@ -125,7 +125,7 @@ priv fn check_graph(mut fault: str, w: World) {
 priv fn check_colored(mut fault: str, w: World, color: i32, id: i32, other: bool) -> u64 {
     let c = w.contacts[id.to_u64()]
     let contact_sim = w.contact_sims[id.to_u64()]
-    expect(mut fault, c.set_index == AWAKE_SET && c.color_index == color && c.manifold_count > 0, "a contact in the graph does not touch")
+    expect(mut fault, c.set_index == AWAKE_SET && c.color_index == color && w.contact_surfaces[id.to_u64()].manifold_count > 0, "a contact in the graph does not touch")
     expect(mut fault, is_other(contact_sim.flags, color) == other, "a contact is in the wrong list of its color")
     let bits: u64 = 0
     for edge in c.edges {
@@ -145,7 +145,7 @@ priv fn check_contacts(mut fault: str, w: World) {
         expect(mut fault, contact_sim.sim_code_a == w.bodies[c.edges[0].body.to_u64()].sim_code(), "a contact has lost its first body")
         expect(mut fault, contact_sim.sim_code_b == w.bodies[c.edges[1].body.to_u64()].sim_code(), "a contact has lost its second body")
         let touching = contact_sim.flags & CONTACT_TOUCHING != 0
-        expect(mut fault, touching == (c.manifold_count > 0), "a contact has points and does not touch, or the reverse")
+        expect(mut fault, touching == (w.contact_surfaces[i].manifold_count > 0) && touching == (contact_sim.flags & SIM_TOUCHING != 0), "a contact has points and does not touch, or the reverse")
         if c.set_index == AWAKE_SET { expect(mut fault, touching == (c.color_index != NONE), "a contact is in the wrong place for what it is") }
         if c.set_index >= FIRST_SLEEPING_SET { expect(mut fault, touching, "a contact that does not touch sleeps with an island") }
         if c.set_index < AWAKE_SET { expect(mut fault, c.set_index == DISABLED_SET && !touching, "a contact that touches waits in the disabled set") }

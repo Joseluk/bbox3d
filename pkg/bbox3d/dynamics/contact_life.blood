@@ -46,6 +46,7 @@ pub fn create_contact(mut w: World, first: i32, second: i32, child: i32) {
     if id == count_of(w.contacts) {
         w.contacts.push(Contact {})
         w.contact_sims.push(ContactSim {})
+        w.contact_surfaces.push(ContactSurface {})
     }
     let at = id.to_u64()
 
@@ -61,7 +62,10 @@ pub fn create_contact(mut w: World, first: i32, second: i32, child: i32) {
     let radius = max_f32(shape_a.geometry.radius(), shape_b.geometry.radius())
     w.contacts[at] = Contact {
         id: id, generation: w.contacts[at].generation.wrapping_add(1), set_index: set, local_index: count_of(w.sets[set.to_u64()].contacts),
-        child_index: child, rolling_resistance: max_f32(shape_a.material.rolling_resistance, shape_b.material.rolling_resistance) * radius,
+        child_index: child,
+    }
+    w.contact_surfaces[at] = ContactSurface {
+        rolling_resistance: max_f32(shape_a.material.rolling_resistance, shape_b.material.rolling_resistance) * radius,
     }
     w.contact_sims[at] = ContactSim { shape_a: a, shape_b: b, sim_code_a: body_a.sim_code(), sim_code_b: body_b.sim_code(), flags: flags }
     attach_edge(mut w, id, 0, shape_a.body)
@@ -94,9 +98,9 @@ pub fn destroy_contact(mut w: World, id: i32, wake: bool) {
     let contact = w.contacts[at]
     let sim = w.contact_sims[at]
     w.broad_phase.pairs.remove(pair_key(sim.shape_a, sim.shape_b, contact.child_index))
-    w.manifolds.release(contact.manifold_start, contact.manifold_count)
-    w.contacts[at].manifold_start = NONE
-    w.contacts[at].manifold_count = 0
+    w.manifolds.release(w.contact_surfaces[at].manifold_start, w.contact_surfaces[at].manifold_count)
+    w.contact_surfaces[at].manifold_start = NONE
+    w.contact_surfaces[at].manifold_count = 0
 
     let touching = sim.flags & CONTACT_TOUCHING != 0
     if touching && sim.flags & CONTACT_ENABLE_EVENTS != 0 {

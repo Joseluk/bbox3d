@@ -14,8 +14,8 @@ pub fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32) {
     let pose_a = pose_of(w, c.sim_code_a, at, 0)
     let pose_b = pose_of(w, c.sim_code_b, at, 1)
     let was_touching = c.flags & SIM_TOUCHING != 0
-    let xf_a = pose_a.transform
-    let xf_b = pose_b.transform
+    let xf_a = pose_a.transform()
+    let xf_b = pose_b.transform()
     let xf = xf_a.inv_mul(xf_b)
     w.contact_sims[at].flags = (c.flags & ~(SIM_RECYCLED | SIM_RECYCLE_HINT)) | SIM_RELATIVE_TRANSFORM_VALID | SIM_BOXES_OVERLAP
     w.contact_sims[at].cached_rotation_a = xf_a.q
@@ -27,9 +27,9 @@ pub fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32) {
     if touching {
         w.contact_sims[at].flags = w.contact_sims[at].flags | SIM_TOUCHING
         // From the origins of the bodies to their centers.
-        let center_a = xf_a.q.rotate(pose_a.local_center)
-        let center_b = xf_b.q.rotate(pose_b.local_center)
-        let start = w.contacts[at].manifold_start.to_u64()
+        let center_a = xf_a.q.rotate(Vec3.new(pose_a.local_center.lane(0), pose_a.local_center.lane(1), pose_a.local_center.lane(2)))
+        let center_b = xf_b.q.rotate(Vec3.new(pose_b.local_center.lane(0), pose_b.local_center.lane(1), pose_b.local_center.lane(2)))
+        let start = w.contact_surfaces[at].manifold_start.to_u64()
         for j in 0..w.manifolds.runs[0][start].point_count.to_u64() {
             let mp = w.manifolds.runs[0][start].points[j]
             w.manifolds.runs[0][start].points[j].anchor_a = mp.anchor_a.sub(center_a)
@@ -78,8 +78,10 @@ priv fn update_convex_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32,
     let shape_a = w.shapes[w.contact_sims[at].shape_a.to_u64()]
     let shape_b = w.shapes[w.contact_sims[at].shape_b.to_u64()]
     let local = collide_shapes(mut w, at, shape_a.geometry, shape_b.geometry, xf)
+    // One that did not touch has no points to give back.
+    let had_points = w.contact_sims[at].flags & SIM_TOUCHING != 0
     if local.point_count == 0 {
-        drop_manifold(mut w, at)
+        if had_points { drop_manifold(mut w, at) }
         return false
     }
 
@@ -87,11 +89,11 @@ priv fn update_convex_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32,
     let old_ids: [u32; 4] = [0; 4]
     let old_impulses: [f32; 4] = [0.0; 4]
     let old_count: u64 = 0
-    if w.contacts[at].manifold_count == 0 {
-        w.contacts[at].manifold_start = w.manifolds.alloc(1)
-        w.contacts[at].manifold_count = 1
+    if !had_points {
+        w.contact_surfaces[at].manifold_start = w.manifolds.alloc(1)
+        w.contact_surfaces[at].manifold_count = 1
     } else {
-        let old = w.manifolds.runs[0][w.contacts[at].manifold_start.to_u64()]
+        let old = w.manifolds.runs[0][w.contact_surfaces[at].manifold_start.to_u64()]
         old_count = old.point_count.to_u64()
         for j in 0..old_count {
             old_ids[j] = old.points[j].feature_id
@@ -99,7 +101,7 @@ priv fn update_convex_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32,
         }
     }
 
-    let start = w.contacts[at].manifold_start.to_u64()
+    let start = w.contact_surfaces[at].manifold_start.to_u64()
     let matrix = Matrix3.from_quat(xf_a.q)
     let normal = matrix.mul_vec(local.normal)
     let between = xf_a.p.sub(xf_b.p)
@@ -125,13 +127,13 @@ priv fn update_convex_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32,
 
     let ma = shape_a.material
     let mb = shape_b.material
-    w.contacts[at].friction = hooks.mix_friction(ma.friction, ma.user_material_id, mb.friction, mb.user_material_id)
-    w.contacts[at].restitution = hooks.mix_restitution(ma.restitution, ma.user_material_id, mb.restitution, mb.user_material_id)
+    w.contact_surfaces[at].friction = hooks.mix_friction(ma.friction, ma.user_material_id, mb.friction, mb.user_material_id)
+    w.contact_surfaces[at].restitution = hooks.mix_restitution(ma.restitution, ma.user_material_id, mb.restitution, mb.user_material_id)
     let rolling = max_f32(ma.rolling_resistance, mb.rolling_resistance)
-    w.contacts[at].rolling_resistance = if ma.rolling_resistance > 0.0 || mb.rolling_resistance > 0.0 {
+    w.contact_surfaces[at].rolling_resistance = if ma.rolling_resistance > 0.0 || mb.rolling_resistance > 0.0 {
         rolling * max_f32(roundness(shape_a.geometry, w.hulls.hulls), roundness(shape_b.geometry, w.hulls.hulls))
     } else { 0.0 }
-    w.contacts[at].tangent_velocity = xf_a.q.rotate(ma.tangent_velocity).sub(xf_b.q.rotate(mb.tangent_velocity))
+    w.contact_surfaces[at].tangent_velocity = xf_a.q.rotate(ma.tangent_velocity).sub(xf_b.q.rotate(mb.tangent_velocity))
 
     if w.contact_sims[at].flags & SIM_ENABLE_PRE_SOLVE != 0 {
         let point = xf_a.p.offset(w.manifolds.runs[0][start].points[0].anchor_a)
@@ -148,9 +150,9 @@ priv fn update_convex_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32,
 
 /// Gives back the manifold of a contact, if it has one.
 priv fn drop_manifold(mut w: World, contact: u64) {
-    w.manifolds.release(w.contacts[contact].manifold_start, w.contacts[contact].manifold_count)
-    w.contacts[contact].manifold_start = NONE
-    w.contacts[contact].manifold_count = 0
+    w.manifolds.release(w.contact_surfaces[contact].manifold_start, w.contact_surfaces[contact].manifold_count)
+    w.contact_surfaces[contact].manifold_start = NONE
+    w.contact_surfaces[contact].manifold_count = 0
 }
 
 /// The radius that rolling resistance is a part of, for a contact. A hull has a little of it.

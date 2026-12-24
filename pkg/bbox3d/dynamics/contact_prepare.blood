@@ -26,11 +26,11 @@ priv fn recycled_pose(contact: ContactSim, sim_a: BodySim, sim_b: BodySim) -> Re
 }
 
 /// Updates the separations of a contact that is used again. The anchors stay, as in the sub-steps.
-pub fn update_recycled_manifolds(contact: Contact, contact_sim: ContactSim, mut pool: ManifoldPool, sim_a: BodySim, sim_b: BodySim) {
-    let r = recycled_pose(contact_sim, sim_a, sim_b)
-    let k = (contact.manifold_count - 1).to_u64()
-    for i in 0..contact.manifold_count {
-        let at = (contact.manifold_start + i).to_u64()
+pub fn update_recycled_manifolds(surface: ContactSurface, contact: ContactSim, mut pool: ManifoldPool, sim_a: BodySim, sim_b: BodySim) {
+    let r = recycled_pose(contact, sim_a, sim_b)
+    let k = (surface.manifold_count - 1).to_u64()
+    for i in 0..surface.manifold_count {
+        let at = (surface.manifold_start + i).to_u64()
         let normal = pool.runs[k][at].normal
         for j in 0..pool.runs[k][at].point_count.to_u64() {
             let mp = pool.runs[k][at].points[j]
@@ -45,11 +45,11 @@ pub fn update_recycled_manifolds(contact: Contact, contact_sim: ContactSim, mut 
 }
 
 /// For the contacts that are solved one by one: does what the narrow phase left for the solver.
-pub fn prepare_recycled_contact(contact: Contact, mut contact_sim: ContactSim, mut pool: ManifoldPool, sims: [BodySim], static_sims: [BodySim]) {
-    if contact_sim.flags & SIM_RECYCLED == 0 { return }
-    update_recycled_manifolds(contact, contact_sim, mut pool, sim_of_code(sims, static_sims, contact_sim.sim_code_a),
-        sim_of_code(sims, static_sims, contact_sim.sim_code_b))
-    contact_sim.flags = contact_sim.flags & ~SIM_RECYCLED
+pub fn prepare_recycled_contact(surface: ContactSurface, mut contact: ContactSim, mut pool: ManifoldPool, sims: [BodySim], static_sims: [BodySim]) {
+    if contact.flags & SIM_RECYCLED == 0 { return }
+    update_recycled_manifolds(surface, contact, mut pool, sim_of_code(sims, static_sims, contact.sim_code_a),
+        sim_of_code(sims, static_sims, contact.sim_code_b))
+    contact.flags = contact.flags & ~SIM_RECYCLED
 }
 
 /// A tangent of each normal, one that changes little when the normal does.
@@ -113,7 +113,7 @@ pub fn outdated_lanes(rest: WideRest, ids: [i32; 8], outdated: BitSet) -> u32 {
 
 /// Reads contacts, which have one manifold each, and their manifolds into those lanes whose bit in `wanted` is set. A lane of
 /// `NONE` does nothing. The others keep what they have.
-pub fn load_lanes(mut c: WideContact, mut rest: WideRest, ids: [i32; 8], wanted: u32, contacts: [Contact], contact_sims: [ContactSim],
+pub fn load_lanes(mut c: WideContact, mut rest: WideRest, ids: [i32; 8], wanted: u32, surfaces: [ContactSurface], contact_sims: [ContactSim],
     manifolds: [Manifold]) {
     let zero = splat_x8(0.0)
     let cached: [simd<f32, 8>; 8] = [zero; 8]
@@ -143,12 +143,12 @@ pub fn load_lanes(mut c: WideContact, mut rest: WideRest, ids: [i32; 8], wanted:
         rest.code_a[lane] = sim.sim_code_a
         rest.code_b[lane] = sim.sim_code_b
 
-        let contact = contacts[at]
-        let slip = contact.tangent_velocity
-        materials[lane] = std.simd.f32x8.from_array([contact.friction, contact.restitution, contact.rolling_resistance, slip.x, slip.y, slip.z, 0.0, 0.0])
-        rest.manifolds[lane] = contact.manifold_start
+        let own = surfaces[at]
+        let slip = own.tangent_velocity
+        materials[lane] = std.simd.f32x8.from_array([own.friction, own.restitution, own.rolling_resistance, slip.x, slip.y, slip.z, 0.0, 0.0])
+        rest.manifolds[lane] = own.manifold_start
 
-        let m = manifolds[contact.manifold_start.to_u64()]
+        let m = manifolds[own.manifold_start.to_u64()]
         heads[lane] = std.simd.f32x8.from_array([m.normal.x, m.normal.y, m.normal.z, m.twist_impulse,
             m.friction_impulse.x, m.friction_impulse.y, m.friction_impulse.z, m.rolling_impulse.x])
         rolling_y[lane] = m.rolling_impulse.y
