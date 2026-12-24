@@ -68,7 +68,7 @@ pub fn WheelSolver.new(base: JointBase, joint: WheelJoint, step: JointStep) -> W
     }
 }
 
-pub fn WheelSolver.warm_start(s: WheelSolver, mut states: [BodyState]) {
+pub fn WheelSolver.warm_start<B: MovingBodies>(s: WheelSolver, mut states: B) {
     let p = JointPair.load(states, s.base)
     let at = Slide.of(p, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)
@@ -81,7 +81,7 @@ pub fn WheelSolver.warm_start(s: WheelSolver, mut states: [BodyState]) {
     p.store(mut states, s.base)
 }
 
-pub fn WheelSolver.solve(mut s: WheelSolver, mut states: [BodyState], step: JointStep, use_bias: bool) {
+pub fn WheelSolver.solve<B: MovingBodies>(mut s: WheelSolver, mut states: B, step: JointStep, use_bias: bool) {
     let p = JointPair.load(states, s.base)
     let at = Slide.of(p, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)

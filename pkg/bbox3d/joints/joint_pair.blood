@@ -66,7 +66,7 @@ pub struct JointPair {
 }
 
 @inline
-pub fn JointPair.load(states: [BodyState], c: JointBase) -> JointPair {
+pub fn JointPair.load<B: MovingBodies>(states: B, c: JointBase) -> JointPair {
     let a = state_or_fixed(states, c.index_a)
     let b = state_or_fixed(states, c.index_b)
     JointPair {
@@ -77,12 +77,9 @@ pub fn JointPair.load(states: [BodyState], c: JointBase) -> JointPair {
 }
 
 @inline
-priv fn state_or_fixed(states: [BodyState], index: i32) -> BodyState { if index == NONE { BodyState.identity(0) } else { states[index.to_u64()] } }
-
-@inline
-pub fn JointPair.store(p: JointPair, mut states: [BodyState], c: JointBase) {
-    if p.dynamic_a { states[c.index_a.to_u64()].set_velocities(p.v_a, p.w_a) }
-    if p.dynamic_b { states[c.index_b.to_u64()].set_velocities(p.v_b, p.w_b) }
+pub fn JointPair.store<B: MovingBodies>(p: JointPair, mut states: B, c: JointBase) {
+    if p.dynamic_a { put_velocities(mut states, c.index_a, p.v_a, p.w_a) }
+    if p.dynamic_b { put_velocities(mut states, c.index_b, p.v_b, p.w_b) }
 }
 
 /// Pushes the first body back and the second one on, at a point of each.

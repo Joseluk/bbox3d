@@ -63,13 +63,13 @@ pub fn ParallelSolver.new(base: JointBase, joint: ParallelJoint, step: JointStep
     ParallelSolver { base: base, j: j, spring: Softness.new(j.hertz, j.damping_ratio, step.h) }
 }
 
-pub fn ParallelSolver.warm_start(s: ParallelSolver, mut states: [BodyState]) {
+pub fn ParallelSolver.warm_start<B: MovingBodies>(s: ParallelSolver, mut states: B) {
     let p = JointPair.load(states, s.base)
     p.turn(s.base, s.j.angular_impulse())
     p.store(mut states, s.base)
 }
 
-pub fn ParallelSolver.solve(mut s: ParallelSolver, mut states: [BodyState], step: JointStep) {
+pub fn ParallelSolver.solve<B: MovingBodies>(mut s: ParallelSolver, mut states: B, step: JointStep) {
     if s.base.fixed_rotation || !(s.j.max_torque > 0.0) { return }
     let p = JointPair.load(states, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)

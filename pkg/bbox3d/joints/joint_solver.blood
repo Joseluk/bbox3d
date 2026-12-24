@@ -135,7 +135,7 @@ priv fn joint_base(w: World, id: i32, sim: JointSim, step: JointStep) -> JointBa
 }
 
 /// Gives the bodies what the joints of a color did in the sub-step before.
-priv fn warm_start_joints(b: JointBuffers, mut states: [BodyState], color: ColorRange) {
+priv fn warm_start_joints<B: MovingBodies>(b: JointBuffers, mut states: B, color: ColorRange) {
     for run in b.runs[color.first_run..color.last_run] {
         match run.kind {
             .Filter => ()
@@ -156,7 +156,7 @@ priv fn warm_start_joints(b: JointBuffers, mut states: [BodyState], color: Color
 }
 
 /// Solves the joints of a color.
-priv fn solve_joints(mut b: JointBuffers, mut states: [BodyState], color: ColorRange, step: JointStep, use_bias: bool) {
+priv fn solve_joints<B: MovingBodies>(mut b: JointBuffers, mut states: B, color: ColorRange, step: JointStep, use_bias: bool) {
     for i in color.first_run..color.last_run {
         let run = b.runs[i]
         match run.kind {

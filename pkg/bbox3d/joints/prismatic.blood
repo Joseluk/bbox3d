@@ -179,7 +179,7 @@ pub fn PrismaticSolver.new(base: JointBase, joint: PrismaticJoint, step: JointSt
     }
 }
 
-pub fn PrismaticSolver.warm_start(s: PrismaticSolver, mut states: [BodyState]) {
+pub fn PrismaticSolver.warm_start<B: MovingBodies>(s: PrismaticSolver, mut states: B) {
     let p = JointPair.load(states, s.base)
     let at = Slide.of(p, s.base)
     let (x, y, z) = (p.dq_a.rotate(s.axis), p.dq_a.rotate(s.perp_y), p.dq_a.rotate(s.perp_z))
@@ -197,7 +197,7 @@ priv struct SlideAxis { axis: Vec3, turn_a: Vec3, turn_b: Vec3 }
 @inline
 priv fn push_along(mut p: JointPair, c: JointBase, x: SlideAxis, impulse: f32) { p.push_turning(c, x.axis.scale(impulse), x.turn_a.scale(impulse), x.turn_b.scale(impulse)) }
 
-pub fn PrismaticSolver.solve(mut s: PrismaticSolver, mut states: [BodyState], step: JointStep, use_bias: bool) {
+pub fn PrismaticSolver.solve<B: MovingBodies>(mut s: PrismaticSolver, mut states: B, step: JointStep, use_bias: bool) {
     let p = JointPair.load(states, s.base)
     let at = Slide.of(p, s.base)
     if s.j.enable_spring || s.j.enable_motor || s.j.enable_limit { solve_prismatic_axis(mut s, mut p, at, step, use_bias) }

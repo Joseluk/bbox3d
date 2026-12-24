@@ -105,9 +105,9 @@ priv fn MotionLockSolver.slide(s: MotionLockSolver, p: JointPair, at_a: Vec3, at
 
 /// How far each body moved in the step.
 @inline
-priv fn moves_of(states: [BodyState], c: JointBase) -> (Vec3, Vec3) { (state_or_fixed(states, c.index_a).delta_position(), state_or_fixed(states, c.index_b).delta_position()) }
+priv fn moves_of<B: MovingBodies>(states: B, c: JointBase) -> (Vec3, Vec3) { (state_or_fixed(states, c.index_a).delta_position(), state_or_fixed(states, c.index_b).delta_position()) }
 
-pub fn MotionLockSolver.warm_start(s: MotionLockSolver, mut states: [BodyState]) {
+pub fn MotionLockSolver.warm_start<B: MovingBodies>(s: MotionLockSolver, mut states: B) {
     let p = JointPair.load(states, s.base)
     let (moved_a, moved_b) = moves_of(states, s.base)
     let at = s.slide(p, moved_a, moved_b)
@@ -118,7 +118,7 @@ pub fn MotionLockSolver.warm_start(s: MotionLockSolver, mut states: [BodyState])
     p.store(mut states, s.base)
 }
 
-pub fn MotionLockSolver.solve(mut s: MotionLockSolver, mut states: [BodyState], use_bias: bool) {
+pub fn MotionLockSolver.solve<B: MovingBodies>(mut s: MotionLockSolver, mut states: B, use_bias: bool) {
     let p = JointPair.load(states, s.base)
     let (moved_a, moved_b) = moves_of(states, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)

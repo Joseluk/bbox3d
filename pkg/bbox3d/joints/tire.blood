@@ -219,7 +219,7 @@ pub fn TireSolver.new(base: JointBase, joint: TireJoint, rotation_a: Quat, step:
     }
 }
 
-pub fn TireSolver.warm_start(s: TireSolver, mut states: [BodyState]) {
+pub fn TireSolver.warm_start<B: MovingBodies>(s: TireSolver, mut states: B) {
     let p = JointPair.load(states, s.base)
     let up = s.j.normal.scale(s.j.suspension_impulse + s.j.stop_impulse)
     let friction = s.j.lateral_axis.scale(s.j.lateral_impulse).mul_add(s.j.rolling_impulse, s.j.rolling_axis)
@@ -237,7 +237,7 @@ priv fn ground_row(gap: f32, s: TireSolver, step: JointStep, use_bias: bool) -> 
     Row { bias: max_f32(soft.mass_scale * soft.bias_rate * gap, -step.contact.contact_speed), mass_scale: soft.mass_scale, impulse_scale: soft.impulse_scale }
 }
 
-pub fn TireSolver.solve(mut s: TireSolver, mut states: [BodyState], step: JointStep, use_bias: bool) {
+pub fn TireSolver.solve<B: MovingBodies>(mut s: TireSolver, mut states: B, step: JointStep, use_bias: bool) {
     let p = JointPair.load(states, s.base)
     let normal = s.j.normal
     let mount = p.dq_b.rotate(s.base.frame_b.p)

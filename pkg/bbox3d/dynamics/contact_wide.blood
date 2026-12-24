@@ -241,39 +241,3 @@ pub fn is_still_x8(index_a: [u32; 8], index_b: [u32; 8]) -> simd<bool, 8> {
 
 /// Set in the index of a body that the solver must not write to. Two contacts of a color can share it, unlike a dynamic one.
 pub const INDEX_READ_ONLY: u32 = 0x80000000
-
-/// The velocities of the bodies in eight lanes. Index 0 gives one that does not move.
-@inline(always)
-pub fn gather_velocities(states: [BodyState], index: [u32; 8]) -> Velocityx8 {
-    let rows: [simd<f32, 8>; 8] = [splat_x8(0.0); 8]
-    for i in 0..8u64 {
-        // For index 0 this is beyond the end.
-        let at = (index[i] & ~INDEX_READ_ONLY).to_u64().wrapping_sub(1)
-        if at < states.len { rows[i] = states[at].velocity }
-    }
-    let a = transpose_x8(rows)
-    Velocityx8 { v: Vec3x8 { x: a[0], y: a[1], z: a[2] }, w: Vec3x8 { x: a[4], y: a[5], z: a[6] } }
-}
-
-/// How the bodies in eight lanes moved. Index 0 gives one that did not.
-@inline(always)
-pub fn gather_deltas(states: [BodyState], index: [u32; 8]) -> Deltax8 {
-    let rows: [simd<f32, 8>; 8] = [BodyState.identity(0).delta; 8]
-    for i in 0..8u64 {
-        let at = (index[i] & ~INDEX_READ_ONLY).to_u64().wrapping_sub(1)
-        if at < states.len { rows[i] = states[at].delta }
-    }
-    let b = transpose_x8(rows)
-    Deltax8 { dp: Vec3x8 { x: b[0], y: b[1], z: b[2] }, dq: Quatx8 { v: Vec3x8 { x: b[4], y: b[5], z: b[6] }, s: b[7] } }
-}
-
-/// Writes the velocities back, but not where the index is 0 or read only.
-@inline(always)
-pub fn scatter_velocities(mut states: [BodyState], index: [u32; 8], v: Vec3x8, w: Vec3x8) {
-    let zero = splat_x8(0.0)
-    let rows = transpose_x8([v.x, v.y, v.z, zero, w.x, w.y, w.z, zero])
-    for i in 0..8u64 {
-        let at = index[i].to_u64().wrapping_sub(1)
-        if at < states.len { states[at].velocity = rows[i] }
-    }
-}

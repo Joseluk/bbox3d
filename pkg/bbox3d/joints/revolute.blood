@@ -183,7 +183,7 @@ pub fn RevoluteSolver.new(base: JointBase, joint: RevoluteJoint, step: JointStep
     RevoluteSolver { base: base, j: j, axial_mass: inverse_or_zero(k), spring: Softness.new(j.hertz, j.damping_ratio, step.h) }
 }
 
-pub fn RevoluteSolver.warm_start(s: RevoluteSolver, mut states: [BodyState]) {
+pub fn RevoluteSolver.warm_start<B: MovingBodies>(s: RevoluteSolver, mut states: B) {
     let p = JointPair.load(states, s.base)
     let r_a = p.dq_a.rotate(s.base.frame_a.p)
     let r_b = p.dq_b.rotate(s.base.frame_b.p)
@@ -193,7 +193,7 @@ pub fn RevoluteSolver.warm_start(s: RevoluteSolver, mut states: [BodyState]) {
     p.store(mut states, s.base)
 }
 
-pub fn RevoluteSolver.solve(mut s: RevoluteSolver, mut states: [BodyState], step: JointStep, use_bias: bool) {
+pub fn RevoluteSolver.solve<B: MovingBodies>(mut s: RevoluteSolver, mut states: B, step: JointStep, use_bias: bool) {
     let p = JointPair.load(states, s.base)
     let q_a = p.dq_a.mul(s.base.frame_a.q)
     // On the same side of the sphere, for an angle from -pi to pi.

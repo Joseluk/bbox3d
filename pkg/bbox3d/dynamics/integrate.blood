@@ -106,9 +106,9 @@ pub fn integrate_velocities(mut states: [BodyState], motions: [BodyMotion], gyro
 /// How a body that is not the same about every axis turns by itself: solves `I * (w2 - w1) + h * cross(w2, I * w2) = 0` for `w2`
 /// by Newton's method, in the frame of the body.
 @inline
-priv fn turn_gyroscopes(mut states: [BodyState], g: WideGyroscope, h: simd<f32, 8>) {
-    let body = gather_velocities(states, g.index)
-    let q = gather_deltas(states, g.index).dq.mul(g.rotation)
+priv fn turn_gyroscopes<B: MovingBodies>(mut states: B, g: WideGyroscope, h: simd<f32, 8>) {
+    let body = states.gather_velocities(g.index)
+    let q = states.gather_deltas(g.index).dq.mul(g.rotation)
     let omega1 = q.inv_rotate(body.w)
     let omega2 = omega1
     let i00 = g.inertia.cxx
@@ -140,7 +140,7 @@ priv fn turn_gyroscopes(mut states: [BodyState], g: WideGyroscope, h: simd<f32, 
     }
 
     let w = q.rotate(omega2)
-    scatter_velocities(mut states, g.index, body.v, w)
+    states.scatter_velocities(g.index, body.v, w)
 }
 
 /// As `Matrix3.solve`, for the matrix with these columns.

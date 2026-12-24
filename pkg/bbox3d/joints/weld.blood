@@ -78,7 +78,7 @@ pub fn WeldSolver.new(base: JointBase, joint: WeldJoint, step: JointStep) -> Wel
     }
 }
 
-pub fn WeldSolver.warm_start(s: WeldSolver, mut states: [BodyState]) {
+pub fn WeldSolver.warm_start<B: MovingBodies>(s: WeldSolver, mut states: B) {
     let p = JointPair.load(states, s.base)
     let r_a = p.dq_a.rotate(s.base.frame_a.p)
     let r_b = p.dq_b.rotate(s.base.frame_b.p)
@@ -87,7 +87,7 @@ pub fn WeldSolver.warm_start(s: WeldSolver, mut states: [BodyState]) {
     p.store(mut states, s.base)
 }
 
-pub fn WeldSolver.solve(mut s: WeldSolver, mut states: [BodyState], use_bias: bool) {
+pub fn WeldSolver.solve<B: MovingBodies>(mut s: WeldSolver, mut states: B, use_bias: bool) {
     let p = JointPair.load(states, s.base)
     if !s.base.fixed_rotation {
         let row = Row3 {}

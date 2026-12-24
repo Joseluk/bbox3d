@@ -146,7 +146,7 @@ pub fn MotorSolver.new(base: JointBase, joint: MotorJoint, step: JointStep) -> M
     }
 }
 
-pub fn MotorSolver.warm_start(s: MotorSolver, mut states: [BodyState]) {
+pub fn MotorSolver.warm_start<B: MovingBodies>(s: MotorSolver, mut states: B) {
     let p = JointPair.load(states, s.base)
     let r_a = p.dq_a.rotate(s.base.frame_a.p)
     let r_b = p.dq_b.rotate(s.base.frame_b.p)
@@ -165,7 +165,7 @@ priv fn give_up_to(mut given: Vec3, impulse: Vec3, most: f32) -> Vec3 {
     given.sub(old)
 }
 
-pub fn MotorSolver.solve(mut s: MotorSolver, mut states: [BodyState], step: JointStep) {
+pub fn MotorSolver.solve<B: MovingBodies>(mut s: MotorSolver, mut states: B, step: JointStep) {
     let p = JointPair.load(states, s.base)
     if has_angular_spring(s.j) {
         let q_a = p.dq_a.mul(s.base.frame_a.q)
