@@ -81,7 +81,8 @@ pub fn sort_by_manifolds(mut ids: Vec<i32>, others: [i32], surfaces: [ContactSur
         places[8 - k] = at
         at += n
     }
-    while ids.len() < at { ids.push(NONE) }
+    // For the room. Each gets its place below.
+    for id in others { ids.push(id) }
     for id in others {
         let k = surfaces[id.to_u64()].manifold_count.to_u64()
         ids[places[k]] = id

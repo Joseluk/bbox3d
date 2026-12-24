@@ -20,10 +20,12 @@ priv struct SurfaceSides {
     offset: Option<Vec3> = .None
 }
 
-/// Updates the contact `id` of a surface with a convex shape. Says whether they touch.
-priv fn update_surface_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, sides: SurfaceSides, is_fast: bool) -> bool {
-    let at = id.to_u64()
-    let c = w.contact_sims[at]
+/// Updates the contact of a surface with a convex shape. Says whether they touch.
+priv fn update_surface_contact<H: StepHooks>(
+    w: ShapeViews, mut hooks: H, mut sim: ContactSim, mut record: ContactSurface, mut manifolds: ManifoldPool, mut patches: PatchPool, patch: i32,
+    mut s: NarrowScratch, sides: SurfaceSides, is_fast: bool,
+) -> bool {
+    let c = sim
     let shape_a = w.shapes[c.shape_a.to_u64()]
     let shape_b = w.shapes[c.shape_b.to_u64()]
     let toucher: Toucher = match shape_b.geometry {
@@ -33,29 +35,28 @@ priv fn update_surface_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32
         .Mesh { .. } | .HeightField { .. } | .Compound { .. } => return false,
     }
     let one: [SurfaceMaterial; 1] = [shape_a.material]
-    let materials: [SurfaceMaterial] = if shape_a.material_count > 1 { w.shape_materials[c.shape_a.to_u64()][..] } else { one[..] }
+    let materials: [SurfaceMaterial] = if shape_a.material_count > 1 { w.materials[c.shape_a.to_u64()][..] } else { one[..] }
     let options = SurfaceOptions { speculative: c.flags & SIM_SPECULATIVE != 0, is_fast: is_fast }
     let touching = match shape_a.geometry {
         // Which kind of surface it is, is asked only here.
-        .Mesh { mesh, scale } => touch_surface(mut hooks, mut w.step.surfaces[0], mut w.patches, mut w.manifolds, mut w.contact_surfaces[at], id,
+        .Mesh { mesh, scale } => touch_surface(mut hooks, mut s.surfaces, mut patches, mut manifolds, mut record, patch,
             MeshSurface.of(w.solids.meshes.items[mesh.to_u64()], scale), materials, [], shape_b, toucher, sides, options),
-        .HeightField { field } => touch_surface(mut hooks, mut w.step.surfaces[0], mut w.patches, mut w.manifolds, mut w.contact_surfaces[at], id,
+        .HeightField { field } => touch_surface(mut hooks, mut s.surfaces, mut patches, mut manifolds, mut record, patch,
             HeightSurface { field: w.solids.fields.items[field.to_u64()] }, materials, [], shape_b, toucher, sides, options),
         .Sphere { .. } | .Capsule { .. } | .Hull { .. } | .Compound { .. } => false,
     }
-    count_surface_calls(mut w, id, touching && (shape_a.flags | shape_b.flags) & SHAPE_HIT_EVENTS != 0)
+    count_surface_calls(mut s, mut sim, touching && (shape_a.flags | shape_b.flags) & SHAPE_HIT_EVENTS != 0)
     touching
 }
 
 /// Adds up what the scratch counted in one contact, and says of it whether it can give a hit event.
 @inline
-priv fn count_surface_calls(mut w: World, id: i32, hits: bool) {
-    let at = id.to_u64()
-    w.step.sat_calls += w.step.surfaces[0].sat_calls
-    w.step.sat_cache_hits += w.step.surfaces[0].sat_cache_hits
-    w.step.surfaces[0].sat_calls = 0
-    w.step.surfaces[0].sat_cache_hits = 0
-    w.contact_sims[at].flags = if hits { w.contact_sims[at].flags | SIM_ENABLE_HIT_EVENT } else { w.contact_sims[at].flags & ~SIM_ENABLE_HIT_EVENT }
+priv fn count_surface_calls(mut s: NarrowScratch, mut sim: ContactSim, hits: bool) {
+    s.sat_calls += s.surfaces.sat_calls
+    s.sat_cache_hits += s.surfaces.sat_cache_hits
+    s.surfaces.sat_calls = 0
+    s.surfaces.sat_cache_hits = 0
+    sim.flags = if hits { sim.flags | SIM_ENABLE_HIT_EVENT } else { sim.flags & ~SIM_ENABLE_HIT_EVENT }
 }
 
 /// Collides a shape with a surface and gives the contact its manifolds, with the impulses of the points that stay. If there is a `material_map`, the materials

@@ -127,6 +127,15 @@ priv fn collide<H: StepHooks>(mut w: World, mut hooks: H, will_solve: bool) {
         }
     }
     update_awake_contacts(mut w, mut hooks, ids, count, will_solve)
+    w.step.sat_calls += w.step.narrow[0].sat_calls
+    w.step.sat_cache_hits += w.step.narrow[0].sat_cache_hits
+    w.step.narrow[0].sat_calls = 0
+    w.step.narrow[0].sat_cache_hits = 0
+    finish_collide(mut w)
+}
+
+/// Once all awake contacts are updated: does what follows from those whose state changed, in the order of their places.
+priv fn finish_collide(mut w: World) {
     w.step.grown.reset(w.shapes.len())
 
     for word in 0..w.step.changed.word_len() {

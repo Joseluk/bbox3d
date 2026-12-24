@@ -81,7 +81,7 @@ pub struct SharedBits { priv words: Vec<std.sync.Atomic<u64>> = [], priv word_co
 /// Uses `bit_count` bits, all zero.
 pub fn SharedBits.reset(mut set: SharedBits, bit_count: u64) {
     set.word_count = (bit_count + 63) / 64
-    while set.words.len() < set.word_count { set.words.push(std.sync.Atomic.new<u64>(0)) }
+    grow_with(mut set.words, set.word_count) { std.sync.Atomic.new<u64>(0) }
     let words = set.words[..]
     for i in 0..set.word_count { words[i].store(0, .Relaxed) }
 }

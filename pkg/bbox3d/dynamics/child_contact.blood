@@ -5,15 +5,17 @@ namespace bbox3d
 @derive(Copy)
 priv struct PlacedShape { shape: Toucher, xf: WorldTransform, material: SurfaceMaterial }
 
-/// Updates the contact `id` of a compound with a convex shape. Says whether they touch.
-priv fn update_child_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, sides: SurfaceSides, is_fast: bool) -> bool {
-    let at = id.to_u64()
-    let c = w.contact_sims[at]
+/// Updates the contact of a compound with a convex shape. Says whether they touch.
+priv fn update_child_contact<H: StepHooks>(
+    w: ShapeViews, mut hooks: H, mut contact: Contact, mut sim: ContactSim, mut record: ContactSurface, mut manifolds: ManifoldPool, mut patches: PatchPool, patch: i32,
+    mut s: NarrowScratch, sides: SurfaceSides, is_fast: bool,
+) -> bool {
+    let c = sim
     let shape_a = w.shapes[c.shape_a.to_u64()]
     let shape_b = w.shapes[c.shape_b.to_u64()]
     let .Compound { compound: place } = shape_a.geometry else { return false }
     let compound: Compound = w.solids.compounds.items[place.to_u64()]
-    let child = compound.child(w.contacts[at].child_index.to_u64())
+    let child = compound.child(contact.child_index.to_u64())
     let none: Hull = w.solids.no_hull
     let toucher: Toucher = match shape_b.geometry {
         .Sphere { sphere } => Toucher { kind: .Sphere { sphere: sphere }, hull: none },
@@ -22,17 +24,17 @@ priv fn update_child_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, 
         .Mesh { .. } | .HeightField { .. } | .Compound { .. } => return false,
     }
     let one: [SurfaceMaterial; 1] = [shape_a.material]
-    let materials: [SurfaceMaterial] = if shape_a.material_count > 1 { w.shape_materials[c.shape_a.to_u64()][..] } else { one[..] }
+    let materials: [SurfaceMaterial] = if shape_a.material_count > 1 { w.materials[c.shape_a.to_u64()][..] } else { one[..] }
     let either = shape_a.flags | shape_b.flags
     let offset = sides.xf_a.q.rotate(child.transform.p)
 
     if child.kind is .Mesh { mesh, scale } {
         let options = SurfaceOptions { speculative: c.flags & SIM_SPECULATIVE != 0, is_fast: is_fast }
         let mesh_sides = SurfaceSides { xf_a: sides.xf_a.mul(child.transform), offset: .Some(offset), ..sides }
-        let touching = touch_surface(mut hooks, mut w.step.surfaces[0], mut w.patches, mut w.manifolds, mut w.contact_surfaces[at], id,
+        let touching = touch_surface(mut hooks, mut s.surfaces, mut patches, mut manifolds, mut record, patch,
             MeshSurface.of(compound.shared_meshes[mesh.to_u64()], scale), materials, compound.mesh_materials[child.material.to_u64()..], shape_b, toucher, mesh_sides,
             options)
-        count_surface_calls(mut w, id, touching && either & SHAPE_HIT_EVENTS != 0)
+        count_surface_calls(mut s, mut sim, touching && either & SHAPE_HIT_EVENTS != 0)
         return touching
     }
 
@@ -50,30 +52,30 @@ priv fn update_child_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, 
     let turned = toucher_rank(part.kind) < toucher_rank(toucher.kind)
     let first = if turned { b } else { a }
     let second = if turned { a } else { b }
-    let looked = collide_touchers(mut w.step.local, mut w.contacts[at], mut w.step.collide[0], first.shape, second.shape, first.xf.inv_mul(second.xf))
+    let looked = collide_touchers(mut s.local, mut contact, mut s.hulls, first.shape, second.shape, first.xf.inv_mul(second.xf))
     if looked {
-        w.step.sat_calls += 1
-        if w.contacts[at].sat_cache.hit { w.step.sat_cache_hits += 1 }
+        s.sat_calls += 1
+        if contact.sat_cache.hit { s.sat_cache_hits += 1 }
     }
     let had_points = c.flags & SIM_TOUCHING != 0
-    if w.step.local.point_count == 0 {
-        if had_points { drop_manifold(mut w, at) }
+    if s.local.point_count == 0 {
+        if had_points { drop_manifold(mut manifolds, mut record) }
         return false
     }
 
-    let point = write_child_manifold(mut w.manifolds, mut w.contact_surfaces[at], w.step.local, had_points, first.xf, second.xf, sides, offset, turned)
-    mix_convex_materials(mut hooks, mut w.contact_surfaces[at], first, second)
+    let point = write_child_manifold(mut manifolds, mut record, s.local, had_points, first.xf, second.xf, sides, offset, turned)
+    mix_convex_materials(mut hooks, mut record, first, second)
     if c.flags & SIM_ENABLE_PRE_SOLVE != 0 {
         let (id1, id2) = if turned { (c.shape_b, c.shape_a) } else { (c.shape_a, c.shape_b) }
-        let normal = w.manifolds.all[w.contact_surfaces[at].manifold_start.to_u64()].normal
-        if !hooks.pre_solve(w.shape_id(id1), w.shape_id(id2), first.xf.p.offset(point), normal) {
-            drop_manifold(mut w, at)
-            w.contact_sims[at].flags = w.contact_sims[at].flags & ~SIM_RELATIVE_TRANSFORM_VALID
+        let normal = manifolds.all[record.manifold_start.to_u64()].normal
+        if !hooks.pre_solve(w.id(id1), w.id(id2), first.xf.p.offset(point), normal) {
+            drop_manifold(mut manifolds, mut record)
+            sim.flags = sim.flags & ~SIM_RELATIVE_TRANSFORM_VALID
             return false
         }
     }
-    let flags = w.contact_sims[at].flags
-    w.contact_sims[at].flags = if either & SHAPE_HIT_EVENTS != 0 { flags | SIM_ENABLE_HIT_EVENT } else { flags & ~SIM_ENABLE_HIT_EVENT }
+    let flags = sim.flags
+    sim.flags = if either & SHAPE_HIT_EVENTS != 0 { flags | SIM_ENABLE_HIT_EVENT } else { flags & ~SIM_ENABLE_HIT_EVENT }
     true
 }
 
@@ -180,13 +182,12 @@ priv fn Toucher.roundness(t: Toucher) -> f32 {
 }
 
 /// What `remember_gap` does, for a hull that is a child of a compound. The face or the center of the child is kept in the frame of the compound.
-priv fn remember_child_gap(mut w: World, contact: u64) -> u32 {
-    let cache = w.contacts[contact].sat_cache
-    let c = w.contact_sims[contact]
+priv fn remember_child_gap(w: ShapeViews, contact: Contact, c: ContactSim, mut gap: ContactGap) -> u32 {
+    let cache = contact.sat_cache
     let .Compound { compound } = w.shapes[c.shape_a.to_u64()].geometry else { return 0 }
     let .Hull { hull } = w.shapes[c.shape_b.to_u64()].geometry else { return 0 }
     let whole: Compound = w.solids.compounds.items[compound.to_u64()]
-    let child = whole.child(w.contacts[contact].child_index.to_u64())
+    let child = whole.child(contact.child_index.to_u64())
     let .Hull { hull: part } = child.kind else { return 0 }
     let a: Hull = whole.shared_hulls[part.to_u64()]
     let b: Hull = w.solids.hulls.items[hull.to_u64()]
@@ -198,6 +199,6 @@ priv fn remember_child_gap(mut w: World, contact: u64) -> u32 {
     // As there, and also for what bringing the child to the compound can do.
     let sizes = abs_f32(plane.offset) + center.abs().dot(Vec3.ONE) + 10.0 * (radius + child.transform.p.abs().dot(Vec3.ONE) + a.outer_radius + a.center.abs().dot(Vec3.ONE))
     let reach = plane.offset + radius + SPECULATIVE_DISTANCE + LINEAR_SLOP + 2.0 * GAP_ROUNDING * sizes
-    w.contact_gaps[contact] = ContactGap { normal: plane.normal, reach: reach, center: center }
+    gap = ContactGap { normal: plane.normal, reach: reach, center: center }
     if on_a { SIM_GAP_A } else { SIM_GAP_B }
 }

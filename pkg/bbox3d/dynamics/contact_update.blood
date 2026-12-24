@@ -1,82 +1,126 @@
 /// The narrow phase: finds where two shapes touch now, or decides that the points of the last step will do.
 namespace bbox3d
 
+/// The shapes of a world, which is all that finding points reads of it.
+@derive(Copy)
+pub struct ShapeViews {
+    pub shapes: view [Shape]
+    pub solids: view Solids
+    /// As `World.shape_materials`.
+    pub materials: view [Vec<SurfaceMaterial>]
+    world_id: u16
+}
+
+@inline
+pub fn ShapeViews.id(v: ShapeViews, shape: i32) -> ShapeId { ShapeId { index1: shape + 1, world: v.world_id, generation: v.shapes[shape.to_u64()].generation } }
+
+/// What finding the points of a contact needs, for one thread.
+pub struct NarrowScratch {
+    pub hulls: CollideScratch
+    pub surfaces: SurfaceScratch
+    /// Where the shapes of the contact that is being computed touch, in the frame of the first.
+    pub local: LocalManifold
+    /// For `Counters`.
+    pub sat_calls: i32
+    pub sat_cache_hits: i32
+}
+
+pub fn NarrowScratch.new() -> NarrowScratch {
+    NarrowScratch { hulls: CollideScratch.new(), surfaces: SurfaceScratch.new(), local: LocalManifold {}, sat_calls: 0, sat_cache_hits: 0 }
+}
+
 /// Updates one awake contact that could not be used again, and marks it if its state changed.
 pub fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32) {
     let at = id.to_u64()
-    let c = w.contact_sims[at]
-    if boxes_parted(w, c) {
-        w.contact_sims[at].flags = (c.flags | SIM_DISJOINT) & ~SIM_TOUCHING
+    if boxes_parted(w, w.contact_sims[at]) {
+        w.contact_sims[at].flags = part_flags(w.contact_sims[at].flags)
         w.step.changed.set(id)
         return
     }
+    let pose_a = pose_of(w, w.contact_sims[at].sim_code_a, at, 0)
+    let pose_b = pose_of(w, w.contact_sims[at].sim_code_b, at, 1)
+    w.step.outdated.set_grow(id)
+    let views = ShapeViews { shapes: w.shapes[..], solids: w.solids, materials: w.shape_materials[..], world_id: w.world_id }
+    let changed = collide_again(views, mut hooks, mut w.contacts[at], mut w.contact_sims[at], mut w.contact_surfaces[at], mut w.contact_gaps[at], mut w.manifolds,
+        mut w.patches, id, mut w.step.narrow[0], pose_a, pose_b)
+    if changed { w.step.changed.set(id) }
+}
 
-    let pose_a = pose_of(w, c.sim_code_a, at, 0)
-    let pose_b = pose_of(w, c.sim_code_b, at, 1)
-    let was_touching = c.flags & SIM_TOUCHING != 0
+/// The flags of a contact whose boxes no longer overlap.
+@inline
+pub fn part_flags(flags: u32) -> u32 { (flags | SIM_DISJOINT) & ~SIM_TOUCHING }
+
+/// Finds where the shapes of a contact touch now. Says whether they began or stopped to.
+///
+/// It changes only what it gets: with one thread that is the contact as the world has it, and with several what a
+/// thread has for itself. `patch` is the place of the contact in `patches`.
+pub fn collide_again<H: StepHooks>(
+    w: ShapeViews, mut hooks: H, mut contact: Contact, mut sim: ContactSim, mut surface: ContactSurface, mut gap: ContactGap, mut manifolds: ManifoldPool,
+    mut patches: PatchPool, patch: i32, mut s: NarrowScratch, pose_a: BodyPose, pose_b: BodyPose,
+) -> bool {
+    let before = sim.flags
+    let was_touching = before & SIM_TOUCHING != 0
     let xf_a = pose_a.transform()
     let xf_b = pose_b.transform()
     let xf = xf_a.inv_mul(xf_b)
-    w.contact_sims[at].flags = (c.flags & ~(SIM_RECYCLED | SIM_RECYCLE_HINT)) | SIM_RELATIVE_TRANSFORM_VALID | SIM_BOXES_OVERLAP
-    w.contact_sims[at].cached_rotation_a = xf_a.q
-    w.contact_sims[at].cached_rotation_b = xf_b.q
-    w.contact_sims[at].cached_position = xf.p
-    w.step.outdated.set_grow(id)
+    sim.flags = (before & ~(SIM_RECYCLED | SIM_RECYCLE_HINT)) | SIM_RELATIVE_TRANSFORM_VALID | SIM_BOXES_OVERLAP
+    sim.cached_rotation_a = xf_a.q
+    sim.cached_rotation_b = xf_b.q
+    sim.cached_position = xf.p
 
     // From the origins of the bodies to their centers.
     let center_a = xf_a.q.rotate(Vec3.new(pose_a.local_center.lane(0), pose_a.local_center.lane(1), pose_a.local_center.lane(2)))
     let center_b = xf_b.q.rotate(Vec3.new(pose_b.local_center.lane(0), pose_b.local_center.lane(1), pose_b.local_center.lane(2)))
-    let touching = if c.flags & (SIM_MESH | SIM_COMPOUND) != 0 {
+    let sides = SurfaceSides { xf_a: xf_a, xf_b: xf_b, center_a: center_a, center_b: center_b }
+    let touching = if before & (SIM_MESH | SIM_COMPOUND) != 0 {
         let is_fast = (pose_a.origin.lane(3).to_bits() | pose_b.origin.lane(3).to_bits()) & BODY_IS_FAST != 0
-        let sides = SurfaceSides { xf_a: xf_a, xf_b: xf_b, center_a: center_a, center_b: center_b }
-        if c.flags & SIM_COMPOUND != 0 { update_child_contact(mut w, mut hooks, id, sides, is_fast) } else { update_surface_contact(mut w, mut hooks, id, sides, is_fast) }
+        if before & SIM_COMPOUND != 0 {
+            update_child_contact(w, mut hooks, mut contact, mut sim, mut surface, mut manifolds, mut patches, patch, mut s, sides, is_fast)
+        } else {
+            update_surface_contact(w, mut hooks, mut sim, mut surface, mut manifolds, mut patches, patch, mut s, sides, is_fast)
+        }
     } else {
-        collide_shapes(mut w, at, c.shape_a.to_u64(), c.shape_b.to_u64(), xf)
-        update_convex_contact(mut w, mut hooks, id, xf_a, xf_b, center_a, center_b)
+        collide_shapes(w, mut contact, mut s, sim.shape_a.to_u64(), sim.shape_b.to_u64(), xf)
+        update_convex_contact(w, mut hooks, mut sim, mut surface, mut manifolds, s.local, sides)
     }
-    let flags = w.contact_sims[at].flags & ~(SIM_TOUCHING | SIM_GAP_A | SIM_GAP_B)
-    w.contact_sims[at].flags = flags | (if touching { SIM_TOUCHING } else { remember_gap(mut w, at) })
-    if touching != was_touching {
-        w.contact_sims[at].flags = w.contact_sims[at].flags | (if touching { SIM_STARTED_TOUCHING } else { SIM_STOPPED_TOUCHING })
-        w.step.changed.set(id)
-    }
+    let flags = sim.flags & ~(SIM_TOUCHING | SIM_GAP_A | SIM_GAP_B)
+    sim.flags = flags | (if touching { SIM_TOUCHING } else { remember_gap(w, contact, sim, mut gap) })
+    if touching == was_touching { return false }
+    sim.flags = sim.flags | (if touching { SIM_STARTED_TOUCHING } else { SIM_STOPPED_TOUCHING })
+    true
 }
 
 /// Computes where the shapes of a contact touch, in the frame of the body of the first. Both are convex, and the first is never rounder than the second.
 @inline
-priv fn collide_shapes(mut w: World, contact: u64, shape_a: u64, shape_b: u64, xf: Transform) {
+priv fn collide_shapes(w: ShapeViews, mut contact: Contact, mut s: NarrowScratch, shape_a: u64, shape_b: u64, xf: Transform) {
     match w.shapes[shape_a].geometry {
         .Hull { hull } => {
             let first = hull.to_u64()
             match w.shapes[shape_b].geometry {
                 .Hull { hull: second } => {
-                    write_hull_contact(mut w.step.local, mut w.contacts[contact].sat_cache, mut w.step.collide[0], w.solids.hulls.items[first],
-                        w.solids.hulls.items[second.to_u64()], xf)
-                    w.step.sat_calls += 1
-                    if w.contacts[contact].sat_cache.hit { w.step.sat_cache_hits += 1 }
+                    write_hull_contact(mut s.local, mut contact.sat_cache, mut s.hulls, w.solids.hulls.items[first], w.solids.hulls.items[second.to_u64()], xf)
+                    s.sat_calls += 1
+                    if contact.sat_cache.hit { s.sat_cache_hits += 1 }
                 }
-                .Capsule { capsule } => w.step.local = collide_hull_and_capsule(mut w.contacts[contact].simplex_cache, w.solids.hulls.items[first], capsule, xf),
-                .Sphere { sphere } => w.step.local = collide_hull_and_sphere(mut w.contacts[contact].simplex_cache, w.solids.hulls.items[first], sphere, xf),
-                .Mesh { .. } | .HeightField { .. } | .Compound { .. } => w.step.local.point_count = 0,
+                .Capsule { capsule } => s.local = collide_hull_and_capsule(mut contact.simplex_cache, w.solids.hulls.items[first], capsule, xf),
+                .Sphere { sphere } => s.local = collide_hull_and_sphere(mut contact.simplex_cache, w.solids.hulls.items[first], sphere, xf),
+                .Mesh { .. } | .HeightField { .. } | .Compound { .. } => s.local.point_count = 0,
             }
         }
         .Capsule { capsule } => match w.shapes[shape_b].geometry {
-            .Capsule { capsule: other } => w.step.local = collide_capsules(capsule, other, xf),
-            .Sphere { sphere } => w.step.local = collide_capsule_and_sphere(capsule, sphere, xf),
-            .Hull { .. } | .Mesh { .. } | .HeightField { .. } | .Compound { .. } => w.step.local.point_count = 0,
+            .Capsule { capsule: other } => s.local = collide_capsules(capsule, other, xf),
+            .Sphere { sphere } => s.local = collide_capsule_and_sphere(capsule, sphere, xf),
+            .Hull { .. } | .Mesh { .. } | .HeightField { .. } | .Compound { .. } => s.local.point_count = 0,
         }
-        .Sphere { sphere } => if w.shapes[shape_b].geometry is .Sphere { sphere: other } { w.step.local = collide_spheres(sphere, other, xf) } else {
-            w.step.local.point_count = 0
-        }
-        .Mesh { .. } | .HeightField { .. } | .Compound { .. } => w.step.local.point_count = 0,
+        .Sphere { sphere } => if w.shapes[shape_b].geometry is .Sphere { sphere: other } { s.local = collide_spheres(sphere, other, xf) } else { s.local.point_count = 0 }
+        .Mesh { .. } | .HeightField { .. } | .Compound { .. } => s.local.point_count = 0,
     }
 }
 
 /// Keeps the face that parted the hulls of a contact, if it was one, and gives the flag that says so.
-priv fn remember_gap(mut w: World, contact: u64) -> u32 {
-    let cache = w.contacts[contact].sat_cache
+priv fn remember_gap(w: ShapeViews, contact: Contact, c: ContactSim, mut gap: ContactGap) -> u32 {
+    let cache = contact.sat_cache
     if cache.kind != .FaceA && cache.kind != .FaceB { return 0 }
-    let c = w.contact_sims[contact]
     if w.shapes[c.shape_a.to_u64()].geometry is .Hull { hull: a } && w.shapes[c.shape_b.to_u64()].geometry is .Hull { hull: b } {
         let on_a = cache.kind == .FaceA
         let (hull, other) = if on_a { (a.to_u64(), b.to_u64()) } else { (b.to_u64(), a.to_u64()) }
@@ -85,23 +129,22 @@ priv fn remember_gap(mut w: World, contact: u64) -> u32 {
         // Much more than what rounding can do, so that the exact test would say the same.
         let slack = LINEAR_SLOP + GAP_ROUNDING * (abs_f32(plane.offset) + center.abs().dot(Vec3.ONE) + 10.0 * w.solids.hulls.items[other].outer_radius)
         let reach = plane.offset + w.solids.hulls.items[other].outer_radius + SPECULATIVE_DISTANCE + slack
-        w.contact_gaps[contact] = ContactGap { normal: plane.normal, reach: reach, center: center }
+        gap = ContactGap { normal: plane.normal, reach: reach, center: center }
         return if on_a { SIM_GAP_A } else { SIM_GAP_B }
     }
-    if c.flags & SIM_COMPOUND != 0 { remember_child_gap(mut w, contact) } else { 0 }
+    if c.flags & SIM_COMPOUND != 0 { remember_child_gap(w, contact, c, mut gap) } else { 0 }
 }
 
-/// Gives a contact the points of `StepBuffers.local`, keeping the impulses of those that were there. `center_a` and `center_b` go from
-/// the origins of the bodies to their centers of mass. Says whether the shapes touch.
+/// Gives a contact the points of `local`, keeping the impulses of those that were there. Says whether the shapes touch.
 priv fn update_convex_contact<H: StepHooks>(
-    mut w: World, mut hooks: H, id: i32, xf_a: WorldTransform, xf_b: WorldTransform, center_a: Vec3, center_b: Vec3,
+    w: ShapeViews, mut hooks: H, mut sim: ContactSim, mut surface: ContactSurface, mut manifolds: ManifoldPool, local: LocalManifold, sides: SurfaceSides,
 ) -> bool {
-    let at = id.to_u64()
+    let (xf_a, xf_b) = (sides.xf_a, sides.xf_b)
     // One that did not touch has no points to give back.
-    let had_points = w.contact_sims[at].flags & SIM_TOUCHING != 0
-    let count = w.step.local.point_count.to_u64()
+    let had_points = sim.flags & SIM_TOUCHING != 0
+    let count = local.point_count.to_u64()
     if count == 0 {
-        if had_points { drop_manifold(mut w, at) }
+        if had_points { drop_manifold(mut manifolds, mut surface) }
         return false
     }
 
@@ -110,29 +153,29 @@ priv fn update_convex_contact<H: StepHooks>(
     let old_impulses: [f32; 4] = [0.0; 4]
     let old_count: u64 = 0
     if !had_points {
-        w.contact_surfaces[at].manifold_start = w.manifolds.alloc(1)
-        w.contact_surfaces[at].manifold_count = 1
+        surface.manifold_start = manifolds.alloc(1)
+        surface.manifold_count = 1
     }
-    let start = w.contact_surfaces[at].manifold_start.to_u64()
+    let start = surface.manifold_start.to_u64()
     if had_points {
-        old_count = w.manifolds.all[start].point_count.to_u64()
+        old_count = manifolds.all[start].point_count.to_u64()
         for j in 0..old_count {
-            old_ids[j] = w.manifolds.all[start].points[j].feature_id
-            old_impulses[j] = w.manifolds.all[start].points[j].normal_impulse
+            old_ids[j] = manifolds.all[start].points[j].feature_id
+            old_impulses[j] = manifolds.all[start].points[j].normal_impulse
         }
     }
 
     let matrix = Matrix3.from_quat(xf_a.q)
-    let normal = matrix.mul_vec(w.step.local.normal)
+    let normal = matrix.mul_vec(local.normal)
     let between = xf_a.p.sub(xf_b.p)
-    w.manifolds.all[start].normal = normal
-    w.manifolds.all[start].point_count = w.step.local.point_count
+    manifolds.all[start].normal = normal
+    manifolds.all[start].point_count = local.point_count
     for j in 0..count {
-        let local = w.step.local.points[j]
-        let anchor = matrix.mul_vec(local.point)
+        let source = local.points[j]
+        let anchor = matrix.mul_vec(source.point)
         let point = ManifoldPoint {
-            anchor_a: anchor.sub(center_a), anchor_b: anchor.add(between).sub(center_b), separation: local.separation,
-            base_separation: local.separation, feature_id: local.pair.id(), triangle_index: NONE,
+            anchor_a: anchor.sub(sides.center_a), anchor_b: anchor.add(between).sub(sides.center_b), separation: source.separation,
+            base_separation: source.separation, feature_id: source.pair.id(), triangle_index: NONE,
         }
         for k in 0..old_count {
             if old_ids[k] == point.feature_id {
@@ -143,39 +186,39 @@ priv fn update_convex_contact<H: StepHooks>(
                 break
             }
         }
-        w.manifolds.all[start].points[j] = point
+        manifolds.all[start].points[j] = point
     }
 
-    let a = w.contact_sims[at].shape_a.to_u64()
-    let b = w.contact_sims[at].shape_b.to_u64()
+    let a = sim.shape_a.to_u64()
+    let b = sim.shape_b.to_u64()
     let ma = w.shapes[a].material
     let mb = w.shapes[b].material
-    w.contact_surfaces[at].friction = hooks.mix_friction(ma.friction, ma.user_material_id, mb.friction, mb.user_material_id)
-    w.contact_surfaces[at].restitution = hooks.mix_restitution(ma.restitution, ma.user_material_id, mb.restitution, mb.user_material_id)
+    surface.friction = hooks.mix_friction(ma.friction, ma.user_material_id, mb.friction, mb.user_material_id)
+    surface.restitution = hooks.mix_restitution(ma.restitution, ma.user_material_id, mb.restitution, mb.user_material_id)
     let rolling = max_f32(ma.rolling_resistance, mb.rolling_resistance)
-    w.contact_surfaces[at].rolling_resistance = if ma.rolling_resistance > 0.0 || mb.rolling_resistance > 0.0 {
+    surface.rolling_resistance = if ma.rolling_resistance > 0.0 || mb.rolling_resistance > 0.0 {
         rolling * max_f32(roundness(w.shapes[a].geometry, w.solids), roundness(w.shapes[b].geometry, w.solids))
     } else { 0.0 }
-    w.contact_surfaces[at].tangent_velocity = xf_a.q.rotate(ma.tangent_velocity).sub(xf_b.q.rotate(mb.tangent_velocity))
+    surface.tangent_velocity = xf_a.q.rotate(ma.tangent_velocity).sub(xf_b.q.rotate(mb.tangent_velocity))
 
-    if w.contact_sims[at].flags & SIM_ENABLE_PRE_SOLVE != 0 {
-        let point = xf_a.p.offset(matrix.mul_vec(w.step.local.points[0].point))
-        if !hooks.pre_solve(w.shape_id(w.contact_sims[at].shape_a), w.shape_id(w.contact_sims[at].shape_b), point, normal) {
-            drop_manifold(mut w, at)
-            w.contact_sims[at].flags = w.contact_sims[at].flags & ~SIM_RELATIVE_TRANSFORM_VALID
+    if sim.flags & SIM_ENABLE_PRE_SOLVE != 0 {
+        let point = xf_a.p.offset(matrix.mul_vec(local.points[0].point))
+        if !hooks.pre_solve(w.id(sim.shape_a), w.id(sim.shape_b), point, normal) {
+            drop_manifold(mut manifolds, mut surface)
+            sim.flags = sim.flags & ~SIM_RELATIVE_TRANSFORM_VALID
             return false
         }
     }
     let hits = (w.shapes[a].flags | w.shapes[b].flags) & SHAPE_HIT_EVENTS != 0
-    w.contact_sims[at].flags = if hits { w.contact_sims[at].flags | SIM_ENABLE_HIT_EVENT } else { w.contact_sims[at].flags & ~SIM_ENABLE_HIT_EVENT }
+    sim.flags = if hits { sim.flags | SIM_ENABLE_HIT_EVENT } else { sim.flags & ~SIM_ENABLE_HIT_EVENT }
     true
 }
 
 /// Gives back the manifold of a contact, if it has one.
-priv fn drop_manifold(mut w: World, contact: u64) {
-    w.manifolds.release(w.contact_surfaces[contact].manifold_start, w.contact_surfaces[contact].manifold_count)
-    w.contact_surfaces[contact].manifold_start = NONE
-    w.contact_surfaces[contact].manifold_count = 0
+priv fn drop_manifold(mut manifolds: ManifoldPool, mut surface: ContactSurface) {
+    manifolds.release(surface.manifold_start, surface.manifold_count)
+    surface.manifold_start = NONE
+    surface.manifold_count = 0
 }
 
 /// The radius that rolling resistance is a part of, for a contact. A hull has a little of it.

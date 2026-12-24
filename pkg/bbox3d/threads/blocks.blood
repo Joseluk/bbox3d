@@ -99,16 +99,16 @@ priv fn lay_out_blocks(mut b: SolverBlocks, colors: [GraphColor], surfaces: [Con
     b.units.push(Unit { kind: .Slow, index: 0 })
 
     let count = (body_count + b.sizes.bodies - 1) / b.sizes.bodies
-    while b.bodies.len() < count { b.bodies.push(BodyBlock {}) }
+    grow_with(mut b.bodies, count) { BodyBlock {} }
     for i in 0..count {
         b.bodies[i].start = i * b.sizes.bodies
         b.bodies[i].end = std.num.min((i + 1) * b.sizes.bodies, body_count)
         b.units.push(Unit { kind: .Bodies, index: i })
     }
     b.body_units = UnitRange { start: 1, end: b.units.len() }
-    while b.states.len() < body_count { b.states.push(SharedState.new()) }
-    while b.contact_places.len() < colors.len { b.contact_places.push([]) }
-    while b.run_places.len() < colors.len { b.run_places.push([]) }
+    grow_with(mut b.states, body_count) { SharedState.new() }
+    grow_with(mut b.contact_places, colors.len) { [] }
+    grow_with(mut b.run_places, colors.len) { [] }
 
     let joint_blocks: u64 = 0
     for color in 0..OVERFLOW_COLOR.to_u64() {
