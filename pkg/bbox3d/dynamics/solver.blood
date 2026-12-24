@@ -34,21 +34,37 @@ priv fn contact_step(w: World, t: StepTimes) -> ContactStep {
     }
 }
 
-/// Gives every color its range of groups of eight.
+/// Gives every color its range of groups of eight. A color has the same range from step to step, with room to grow, so that its lanes
+/// can be used again.
 priv fn lay_out_colors(mut w: World) {
-    w.step.colors.clear()
-    let start: u64 = 0
-    for i in 0..OVERFLOW_COLOR {
-        let n = w.graph.colors[i.to_u64()].convex.len()
-        if n == 0 { continue }
-        let end = start + (n + 7) / 8
-        w.step.colors.push(ColorRange { color: i, start: start, end: end })
-        start = end
+    let fits = w.step.places.len() == GRAPH_COLOR_COUNT.to_u64()
+    for i in 0..w.step.places.len() { fits = fits && group_count(w, i) <= w.step.places[i].end - w.step.places[i].start }
+    if !fits {
+        let start: u64 = 0
+        let places: Vec<ColorRange> = []
+        for i in 0..GRAPH_COLOR_COUNT.to_u64() {
+            let had = if i < w.step.places.len() { w.step.places[i].end - w.step.places[i].start } else { 0 }
+            let n = group_count(w, i)
+            let room = if n <= had { had } else { n + n / 2 + 1 }
+            places.push(ColorRange { color: i.to_i32(), start: start, end: start + room })
+            start += room
+        }
+        w.step.places = move places
+        grow_to(mut w.step.wide, start, WideContact.empty())
+        grow_to(mut w.step.wide_rest, start, WideRest.empty())
+        grow_to(mut w.step.warm_starts, start, WarmStart.empty())
+        for rest in mut w.step.wide_rest { rest = WideRest.empty() }
     }
-    grow_to(mut w.step.wide, start, WideContact.empty())
-    grow_to(mut w.step.wide_rest, start, WideRest.empty())
-    grow_to(mut w.step.warm_starts, start, WarmStart.empty())
+
+    w.step.colors.clear()
+    for i in 0..OVERFLOW_COLOR.to_u64() {
+        let n = group_count(w, i)
+        if n > 0 { w.step.colors.push(ColorRange { color: i.to_i32(), start: w.step.places[i].start, end: w.step.places[i].start + n }) }
+    }
 }
+
+@inline
+priv fn group_count(w: World, color: u64) -> u64 { (w.graph.colors[color].convex.len() + 7) / 8 }
 
 /// Fills the groups of eight from the contacts of each color. Says whether any contact can bounce.
 priv fn prepare_colors(mut w: World, warm: f32) -> bool {
@@ -61,10 +77,15 @@ priv fn prepare_colors(mut w: World, warm: f32) -> bool {
             let lanes: [i32; 8] = [NONE; 8]
             let first = 8 * (i - range.start)
             for lane in 0..std.num.min(8u64, ids.len - first) { lanes[lane] = ids[first + lane] }
-            if prepare_wide_contact(mut w.step.wide[i], mut w.step.wide_rest[i], mut w.step.warm_starts[i], lanes, w.contacts, mut w.contact_sims,
-                mut w.manifolds.runs[0], w.step.solver_bodies, w.sets[fixed].sims, w.sets[awake].states, warm) { any = true }
+            let wanted = outdated_lanes(w.step.wide_rest[i], lanes, w.step.outdated)
+            if wanted != 0 {
+                load_lanes(mut w.step.wide[i], mut w.step.wide_rest[i], lanes, wanted, w.contacts, w.contact_sims, w.manifolds.runs[0])
+            }
+            if prepare_wide_contact(mut w.step.wide[i], mut w.step.wide_rest[i], mut w.step.warm_starts[i], w.step.solver_bodies, w.sets[fixed].sims,
+                w.sets[awake].states, warm) { any = true }
         }
     }
+    w.step.outdated.reset(w.contact_ids.capacity().to_u64())
     any
 }
 
@@ -111,9 +132,11 @@ pub fn solve_constraints(mut w: World, t: StepTimes) {
         }
     }
 
-    let groups = if w.step.colors.is_empty() { 0 } else { w.step.colors[w.step.colors.len() - 1].end }
     w.step.hits.reset(w.contact_ids.capacity().to_u64())
     let slow = store_overflow(w.step.overflow, w.step.overflow_manifolds, w.contacts, w.contact_sims, mut w.manifolds, w.hit_event_threshold, mut w.step.hits)
-    let fast = store_wide(w.step.wide[0..groups], w.step.wide_rest[0..groups], mut w.manifolds.runs[0], w.hit_event_threshold, mut w.step.hits)
-    w.step.any_hits = slow || fast
+    w.step.any_hits = slow
+    for c in w.step.colors {
+        if store_wide(w.step.wide[c.start..c.end], mut w.step.wide_rest[c.start..c.end], mut w.manifolds.runs[0], w.hit_event_threshold,
+            mut w.step.hits) { w.step.any_hits = true }
+    }
 }

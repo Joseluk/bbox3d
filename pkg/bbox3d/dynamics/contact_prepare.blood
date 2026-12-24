@@ -1,4 +1,5 @@
-/// Gets eight contacts ready for the solver, once in each step.
+/// Gets eight contacts ready for the solver, once in each step. Most contacts are used again as they were and stay where they
+/// are, so their lanes are good from step to step, and nothing has to be read from contacts and manifolds, which lie anywhere in memory.
 namespace bbox3d
 
 /// A body that stopped at a time of impact gets contacts that hold it there, as if they were still this far apart.
@@ -92,75 +93,127 @@ priv fn wide_turn(poses: [simd<f32, 8>; 8], cached: Quatx8) -> WideTurn {
     WideTurn { turned: Matrix3x8.from_quat(q.mul(Quatx8 { v: cached.v.neg(), s: cached.s })), center: Vec3x8 { x: c[4], y: c[5], z: c[6] } }
 }
 
-/// Fills `c` from the contacts `ids`, which have one manifold each. A lane of `NONE` does nothing.
-/// Says whether any of them can bounce.
-pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_start: WarmStart, ids: [i32; 8],
-    contacts: [Contact], mut contact_sims: [ContactSim], mut manifolds: [Manifold], bodies: [SolverBody], static_sims: [BodySim],
-    states: [BodyState], warm_start_scale: f32) -> bool {
-    let zero = splat_x8(0.0)
-    let one = splat_x8(1.0)
-    let warm = splat_x8(warm_start_scale)
+/// Says with a bit for each lane whether it has to be loaded, to be the contact in `ids`.
+@inline
+pub fn outdated_lanes(rest: WideRest, ids: [i32; 8], outdated: BitSet) -> u32 {
+    let lanes: u32 = 0
+    for lane in 0..8u64 {
+        if ids[lane] != rest.contacts[lane] || (ids[lane] != NONE && outdated.get(ids[lane])) { lanes = lanes | (1u32 << lane.to_u32()) }
+    }
+    lanes
+}
 
-    // Lane by lane: what comes from the contact, from its bodies and from the head of its manifold.
-    let index_a: [u32; 8] = [0; 8]
-    let index_b: [u32; 8] = [0; 8]
-    let starts: [i32; 8] = [NONE; 8]
-    let point_counts: [i32; 8] = [0; 8]
-    let active: [i32; 8] = [0; 8]
-    let point_count: i32 = 0
-    let hit_lanes: u32 = 0
-    let recycled: [i32; 8] = [0; 8]
-    let any_recycled = false
-    let masses_a: [simd<f32, 8>; 8] = [zero; 8]
-    let masses_b: [simd<f32, 8>; 8] = [zero; 8]
-    let poses_a: [simd<f32, 8>; 8] = [zero; 8]
-    let poses_b: [simd<f32, 8>; 8] = [zero; 8]
+/// Reads contacts, which have one manifold each, and their manifolds into those lanes whose bit in `wanted` is set. A lane of
+/// `NONE` does nothing. The others keep what they have.
+pub fn load_lanes(mut c: WideContact, mut rest: WideRest, ids: [i32; 8], wanted: u32, contacts: [Contact], contact_sims: [ContactSim],
+    manifolds: [Manifold]) {
+    let zero = splat_x8(0.0)
     let cached: [simd<f32, 8>; 8] = [zero; 8]
     let materials: [simd<f32, 8>; 8] = [zero; 8]
     let heads: [simd<f32, 8>; 8] = [zero; 8]
     let rolling_y: [f32; 8] = [0.0; 8]
     let rolling_z: [f32; 8] = [0.0; 8]
-
+    let recycled = rest.recycled_lanes
+    let hits = rest.hit_lanes & ~wanted
+    rest.contacts = ids
     for lane in 0..8u64 {
+        let bit = 1u32 << lane.to_u32()
+        if wanted & bit == 0 { continue }
+        recycled = recycled & ~bit
+        rest.manifolds[lane] = NONE
+        rest.code_a[lane] = NONE
+        rest.code_b[lane] = NONE
+        rest.point_counts[lane] = 0
         if ids[lane] == NONE { continue }
         let at = ids[lane].to_u64()
-        let code_a = contact_sims[at].sim_code_a
-        let code_b = contact_sims[at].sim_code_b
-        index_a[lane] = (awake_index_of_code(code_a) + 1).to_u32()
-        index_b[lane] = (awake_index_of_code(code_b) + 1).to_u32()
-        let body_a = solver_body(bodies, static_sims, code_a)
-        let body_b = solver_body(bodies, static_sims, code_b)
-        masses_a[lane] = body_a.mass
-        masses_b[lane] = body_b.mass
-        poses_a[lane] = body_a.pose
-        poses_b[lane] = body_b.pose
+        let sim = contact_sims[at]
+        let q_a = sim.cached_rotation_a
+        let q_b = sim.cached_rotation_b
+        cached[lane] = std.simd.f32x8.from_array([q_a.v.x, q_a.v.y, q_a.v.z, q_a.s, q_b.v.x, q_b.v.y, q_b.v.z, q_b.s])
+        if sim.flags & SIM_RECYCLED != 0 { recycled = recycled | bit }
+        if sim.flags & SIM_ENABLE_HIT_EVENT != 0 { hits = hits | bit }
+        rest.code_a[lane] = sim.sim_code_a
+        rest.code_b[lane] = sim.sim_code_b
 
-        let flags = contact_sims[at].flags
-        if flags & SIM_RECYCLED != 0 {
-            let q_a = contact_sims[at].cached_rotation_a
-            let q_b = contact_sims[at].cached_rotation_b
-            cached[lane] = std.simd.f32x8.from_array([q_a.v.x, q_a.v.y, q_a.v.z, q_a.s, q_b.v.x, q_b.v.y, q_b.v.z, q_b.s])
-            recycled[lane] = 1
-            any_recycled = true
-            contact_sims[at].flags = flags & ~SIM_RECYCLED
-        }
-        if flags & SIM_ENABLE_HIT_EVENT != 0 { hit_lanes = hit_lanes | (1u32 << lane.to_u32()) }
         let contact = contacts[at]
         let slip = contact.tangent_velocity
         materials[lane] = std.simd.f32x8.from_array([contact.friction, contact.restitution, contact.rolling_resistance, slip.x, slip.y, slip.z, 0.0, 0.0])
-        starts[lane] = contact.manifold_start
+        rest.manifolds[lane] = contact.manifold_start
 
         let m = manifolds[contact.manifold_start.to_u64()]
         heads[lane] = std.simd.f32x8.from_array([m.normal.x, m.normal.y, m.normal.z, m.twist_impulse,
             m.friction_impulse.x, m.friction_impulse.y, m.friction_impulse.z, m.rolling_impulse.x])
         rolling_y[lane] = m.rolling_impulse.y
         rolling_z[lane] = m.rolling_impulse.z
-        active[lane] = 1
-        point_counts[lane] = m.point_count
-        point_count = std.num.max(point_count, m.point_count)
+        rest.point_counts[lane] = m.point_count
     }
+    rest.recycled_lanes = recycled
+    rest.hit_lanes = hits
 
-    let recycled_mask = mask_of(recycled)
+    let new = lanes_of(wanted)
+    let q = transpose_x8(cached)
+    rest.cached_a = Quatx8 { v: blend3_x8(rest.cached_a.v, Vec3x8 { x: q[0], y: q[1], z: q[2] }, new), s: blend_x8(rest.cached_a.s, q[3], new) }
+    rest.cached_b = Quatx8 { v: blend3_x8(rest.cached_b.v, Vec3x8 { x: q[4], y: q[5], z: q[6] }, new), s: blend_x8(rest.cached_b.s, q[7], new) }
+    let material = transpose_x8(materials)
+    c.friction = blend_x8(c.friction, material[0], new)
+    rest.restitution = blend_x8(rest.restitution, material[1], new)
+    rest.rolling_resistance = blend_x8(rest.rolling_resistance, material[2], new)
+    c.rolls = !all_zero_x8(rest.rolling_resistance)
+    let h = transpose_x8(heads)
+    c.normal = blend3_x8(c.normal, Vec3x8 { x: h[0], y: h[1], z: h[2] }, new)
+    c.tangent1 = perp_x8(c.normal)
+    c.tangent2 = c.tangent1.cross(c.normal)
+    let surface_velocity = Vec3x8 { x: material[3], y: material[4], z: material[5] }
+    c.tangent_velocity1 = blend_x8(c.tangent_velocity1, surface_velocity.dot(c.tangent1), new)
+    c.tangent_velocity2 = blend_x8(c.tangent_velocity2, surface_velocity.dot(c.tangent2), new)
+    c.twist_impulse = blend_x8(c.twist_impulse, h[3], new)
+    rest.friction_impulse = blend3_x8(rest.friction_impulse, Vec3x8 { x: h[4], y: h[5], z: h[6] }, new)
+    let rolling_impulse = Vec3x8 { x: h[7], y: std.simd.f32x8.from_array(rolling_y), z: std.simd.f32x8.from_array(rolling_z) }
+    rest.rolling_impulse = blend3_x8(rest.rolling_impulse, rolling_impulse, new)
+
+    c.point_count = 0
+    for lane in 0..8u64 { c.point_count = std.num.max(c.point_count, rest.point_counts[lane]) }
+    for j in 0..c.point_count.to_u64() {
+        let rows: [simd<f32, 8>; 8] = [zero; 8]
+        let base_separations: [f32; 8] = [0.0; 8]
+        for lane in 0..8u64 {
+            if (wanted >> lane.to_u32()) & 1 == 0 || rest.manifolds[lane] == NONE { continue }
+            let mp = manifolds[rest.manifolds[lane].to_u64()].points[j]
+            rows[lane] = std.simd.f32x8.from_array([mp.anchor_a.x, mp.anchor_a.y, mp.anchor_a.z, mp.anchor_b.x, mp.anchor_b.y, mp.anchor_b.z,
+                mp.separation, mp.normal_impulse])
+            base_separations[lane] = mp.base_separation
+        }
+        let p = transpose_x8(rows)
+        c.points[j].anchor_a = blend3_x8(c.points[j].anchor_a, Vec3x8 { x: p[0], y: p[1], z: p[2] }, new)
+        c.points[j].anchor_b = blend3_x8(c.points[j].anchor_b, Vec3x8 { x: p[3], y: p[4], z: p[5] }, new)
+        c.points[j].normal_impulse = blend_x8(c.points[j].normal_impulse, p[7], new)
+        rest.separation[j] = blend_x8(rest.separation[j], p[6], new)
+        rest.base_separation[j] = blend_x8(rest.base_separation[j], std.simd.f32x8.from_array(base_separations), new)
+    }
+}
+
+/// Gets a group ready for the sub-steps, once its lanes are loaded. Says whether any of its contacts can bounce.
+pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_start: WarmStart, bodies: [SolverBody], static_sims: [BodySim],
+    states: [BodyState], warm_start_scale: f32) -> bool {
+    let zero = splat_x8(0.0)
+    let one = splat_x8(1.0)
+    let warm = splat_x8(warm_start_scale)
+
+    let masses_a: [simd<f32, 8>; 8] = [zero; 8]
+    let masses_b: [simd<f32, 8>; 8] = [zero; 8]
+    let poses_a: [simd<f32, 8>; 8] = [zero; 8]
+    let poses_b: [simd<f32, 8>; 8] = [zero; 8]
+    for lane in 0..8u64 {
+        c.index_a[lane] = (awake_index_of_code(rest.code_a[lane]) + 1).to_u32()
+        c.index_b[lane] = (awake_index_of_code(rest.code_b[lane]) + 1).to_u32()
+        if rest.contacts[lane] == NONE { continue }
+        let body_a = solver_body(bodies, static_sims, rest.code_a[lane])
+        let body_b = solver_body(bodies, static_sims, rest.code_b[lane])
+        masses_a[lane] = body_a.mass
+        masses_b[lane] = body_b.mass
+        poses_a[lane] = body_a.pose
+        poses_b[lane] = body_b.pose
+    }
     let mass_a = wide_mass(masses_a)
     let mass_b = wide_mass(masses_b)
     let m_a = mass_a.inv_mass
@@ -170,105 +223,51 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     let i_ab = i_a.add(i_b)
     let was_stopped = ((mass_a.flags | mass_b.flags) & std.simd.u32x8.splat(BODY_HAD_TIME_OF_IMPACT)) != std.simd.u32x8.splat(0)
     let floor = blend_x8(splat_x8(-std.f32.MAX), splat_x8(TOI_RIGID_SEPARATION), was_stopped)
-    let material = transpose_x8(materials)
-    let restitution_x8 = material[1]
-    let rolling_resistance = material[2]
-    c.index_a = index_a
-    c.index_b = index_b
-    rest.contacts = ids
-    rest.manifolds = starts
-    rest.hit_lanes = hit_lanes
     c.inv_mass_a = m_a
     c.inv_mass_b = m_b
     c.inv_inertia_a = i_a
     c.inv_inertia_b = i_b
-    c.friction = material[0]
-    c.rolls = !all_zero_x8(rolling_resistance)
-    rest.rolling_resistance = rolling_resistance
-    rest.restitution = restitution_x8
+
+    let normal = c.normal
+    let tangent1 = c.tangent1
+    let tangent2 = c.tangent2
+    c.twist_impulse = warm * c.twist_impulse
+    c.friction_impulse_x = warm * rest.friction_impulse.dot(tangent1)
+    c.friction_impulse_y = warm * rest.friction_impulse.dot(tangent2)
+    let point_counts = std.simd.i32x8.from_array(rest.point_counts)
+    rest.rolling_mask = (rest.rolling_resistance > zero) & (std.simd.i32x8.from_array(rest.contacts) != std.simd.i32x8.splat(NONE))
+    rest.rolling_impulse = keep3_x8(rest.rolling_impulse.scale(warm), rest.rolling_mask)
     rest.rolling_mass = if c.rolls { i_ab.invert() } else { SymMatrix3x8.zero() }
 
-    // The manifold.
-    let h = transpose_x8(heads)
-    let normal = Vec3x8 { x: h[0], y: h[1], z: h[2] }
-    let friction_impulse = Vec3x8 { x: h[4], y: h[5], z: h[6] }
-    let rolling_mask = (rolling_resistance > zero) & mask_of(active)
-    let tangent1 = perp_x8(normal)
-    let tangent2 = tangent1.cross(normal)
-    let surface_velocity = Vec3x8 { x: material[3], y: material[4], z: material[5] }
-    c.point_count = point_count
-    rest.rolling_mask = rolling_mask
-    c.normal = normal
-    c.tangent1 = tangent1
-    c.tangent2 = tangent2
-    c.tangent_velocity1 = surface_velocity.dot(tangent1)
-    c.tangent_velocity2 = surface_velocity.dot(tangent2)
-    c.twist_impulse = warm * h[3]
-    rest.rolling_impulse = Vec3x8 {
-        x: keep_x8(warm * h[7], rolling_mask),
-        y: keep_x8(warm * std.simd.f32x8.from_array(rolling_y), rolling_mask),
-        z: keep_x8(warm * std.simd.f32x8.from_array(rolling_z), rolling_mask),
-    }
-    c.friction_impulse_x = warm * friction_impulse.dot(tangent1)
-    c.friction_impulse_y = warm * friction_impulse.dot(tangent2)
-
-    // Only read if there are recycled lanes.
+    // How the bodies turned since the points were computed. Only read if they are of an earlier step.
     let none = Vec3x8.zero()
     let turn_a = WideTurn { turned: Matrix3x8 { cx: none, cy: none, cz: none }, center: none }
     let turn_b = turn_a
-    if any_recycled {
-        let q = transpose_x8(cached)
-        turn_a = wide_turn(poses_a, Quatx8 { v: Vec3x8 { x: q[0], y: q[1], z: q[2] }, s: q[3] })
-        turn_b = wide_turn(poses_b, Quatx8 { v: Vec3x8 { x: q[4], y: q[5], z: q[6] }, s: q[7] })
+    if rest.recycled_lanes != 0 {
+        turn_a = wide_turn(poses_a, rest.cached_a)
+        turn_b = wide_turn(poses_b, rest.cached_b)
     }
     let dc = turn_b.center.sub(turn_a.center)
+    let recycled = lanes_of(rest.recycled_lanes)
 
     let center_a = Vec3x8.zero()
     let center_b = Vec3x8.zero()
     let total_weight = zero
-    for j in 0..point_count.to_u64() {
-        let rows: [simd<f32, 8>; 8] = [zero; 8]
-        let base_separations: [f32; 8] = [0.0; 8]
-        let present: [i32; 8] = [0; 8]
-        for lane in 0..8u64 {
-            if starts[lane] == NONE { continue }
-            let mp = manifolds[starts[lane].to_u64()].points[j]
-            rows[lane] = std.simd.f32x8.from_array([mp.anchor_a.x, mp.anchor_a.y, mp.anchor_a.z, mp.anchor_b.x, mp.anchor_b.y, mp.anchor_b.z,
-                mp.separation, mp.normal_impulse])
-            base_separations[lane] = mp.base_separation
-            if j < point_counts[lane].to_u64() { present[lane] = 1 }
-        }
-        let point_mask = mask_of(present)
-        let p = transpose_x8(rows)
-        let r_a = Vec3x8 { x: p[0], y: p[1], z: p[2] }
-        let r_b = Vec3x8 { x: p[3], y: p[4], z: p[5] }
-        let separation = p[6]
-
-        if any_recycled {
+    for j in 0..c.point_count.to_u64() {
+        let present = point_counts > std.simd.i32x8.splat(j.to_i32())
+        let r_a = keep3_x8(c.points[j].anchor_a, present)
+        let r_b = keep3_x8(c.points[j].anchor_b, present)
+        if rest.recycled_lanes != 0 {
             // The same as `update_recycled_manifolds`, to the bit.
-            let q_a = turn_a.turned.mul_vec(r_a)
-            let q_b = turn_b.turned.mul_vec(r_b)
-            let dp = dc.add(q_b.sub(q_a))
-            let now = std.simd.f32x8.from_array(base_separations) + dp.dot(normal)
-            separation = blend_x8(separation, now, recycled_mask)
-            for lane in 0..8u64 {
-                if recycled[lane] != 0 && present[lane] != 0 {
-                    let at = starts[lane].to_u64()
-                    manifolds[at].points[j].separation = now.lane(lane)
-                    manifolds[at].points[j].normal_velocity = 0.0
-                    manifolds[at].points[j].persisted = true
-                }
-            }
+            let dp = dc.add(turn_b.turned.mul_vec(r_b).sub(turn_a.turned.mul_vec(r_a)))
+            rest.separation[j] = blend_x8(rest.separation[j], rest.base_separation[j] + dp.dot(normal), recycled)
         }
-
-        r_a = Vec3x8 { x: keep_x8(r_a.x, point_mask), y: keep_x8(r_a.y, point_mask), z: keep_x8(r_a.z, point_mask) }
-        r_b = Vec3x8 { x: keep_x8(r_b.x, point_mask), y: keep_x8(r_b.y, point_mask), z: keep_x8(r_b.z, point_mask) }
-        separation = keep_x8(separation, point_mask)
-        let normal_impulse = keep_x8(p[7], point_mask)
+        let separation = keep_x8(rest.separation[j], present)
+        let normal_impulse = keep_x8(c.points[j].normal_impulse, present)
 
         // Points that are far count less for the friction center, down to nearly nothing, so that it never jumps.
         let near = splat_x8(2.0) - separation * splat_x8(1.0 / SPECULATIVE_DISTANCE)
-        let weight = keep_x8(std.simd.f32x8.min(std.simd.f32x8.max(near, splat_x8(MIN_FRICTION_WEIGHT)), one), point_mask)
+        let weight = keep_x8(std.simd.f32x8.min(std.simd.f32x8.max(near, splat_x8(MIN_FRICTION_WEIGHT)), one), present)
         center_a = center_a.mul_add(weight, r_a)
         center_b = center_b.mul_add(weight, r_b)
         total_weight = total_weight + weight
@@ -283,7 +282,7 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
             base_separation: lifted - r_b.sub(r_a).dot(normal),
             normal_impulse: warm * normal_impulse,
             total_normal_impulse: zero,
-            normal_mass: keep_x8(one / k_normal, (k_normal > zero) & point_mask),
+            normal_mass: keep_x8(one / k_normal, (k_normal > zero) & present),
             lever_arm: zero,
         }
         rest.relative_velocity[j] = zero
@@ -296,11 +295,9 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     center_b = center_b.scale(inv_weight)
     c.center_a = center_a
     c.center_b = center_b
-    for j in 0..point_count.to_u64() {
-        let present: [i32; 8] = [0; 8]
-        for lane in 0..8u64 { if j < point_counts[lane].to_u64() { present[lane] = 1 } }
+    for j in 0..c.point_count.to_u64() {
         let d = c.points[j].anchor_a.sub(center_a)
-        c.points[j].lever_arm = keep_x8(std.simd.f32x8.sqrt(d.dot(d)), mask_of(present))
+        c.points[j].lever_arm = keep_x8(std.simd.f32x8.sqrt(d.dot(d)), point_counts > std.simd.i32x8.splat(j.to_i32()))
     }
 
     let rt_a1 = center_a.cross(tangent1)
@@ -319,25 +316,19 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     let k_twist = normal.dot(i_ab.mul_vec(normal))
     c.twist_mass = keep_x8(one / k_twist, k_twist > zero)
 
-    warm_start.index_a = index_a
-    warm_start.index_b = index_b
+    warm_start.index_a = c.index_a
+    warm_start.index_b = c.index_b
     prepare_warm_start(mut warm_start, c, rest)
 
     // The velocity before the step is only read if somebody needs it.
-    let have_restitution = (restitution_x8 > zero).any()
-    if hit_lanes != 0 || have_restitution {
-        let body_a = gather_bodies(states, index_a)
-        let body_b = gather_bodies(states, index_b)
-        for j in 0..point_count.to_u64() {
+    let have_restitution = (rest.restitution > zero).any()
+    if rest.hit_lanes != 0 || have_restitution {
+        let body_a = gather_bodies(states, c.index_a)
+        let body_b = gather_bodies(states, c.index_b)
+        for j in 0..c.point_count.to_u64() {
             let vr_a = body_a.v.add(body_a.w.cross(c.points[j].anchor_a))
             let vr_b = body_b.v.add(body_b.w.cross(c.points[j].anchor_b))
-            let vn = normal.dot(vr_b.sub(vr_a))
-            rest.relative_velocity[j] = vn
-            for lane in 0..8u64 {
-                if (hit_lanes >> lane.to_u32()) & 1 != 0 && j < point_counts[lane].to_u64() {
-                    manifolds[starts[lane].to_u64()].points[j].normal_velocity = vn.lane(lane)
-                }
-            }
+            rest.relative_velocity[j] = normal.dot(vr_b.sub(vr_a))
         }
     }
     have_restitution

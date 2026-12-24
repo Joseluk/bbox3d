@@ -37,6 +37,7 @@ pub fn refresh_contact_codes(mut w: World, body: i32) {
         let at = (key >> 1).to_u64()
         key = w.contacts[at].edges[side].next_key
         if side == 0 { w.contact_sims[at].sim_code_a = code } else { w.contact_sims[at].sim_code_b = code }
+        w.step.outdated.set_grow(at.to_i32())
     }
 }
 

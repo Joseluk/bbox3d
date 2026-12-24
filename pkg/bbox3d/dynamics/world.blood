@@ -79,6 +79,11 @@ pub struct StepBuffers {
     pub wide_rest: Vec<WideRest>
     pub warm_starts: Vec<WarmStart>
     pub colors: Vec<ColorRange>
+    /// Which groups each color can have.
+    pub places: Vec<ColorRange>
+    /// Contacts of which the solver has to read the points again, by id: since it last ran, their points were computed anew, or they
+    /// came into the graph, or one of their bodies changed its place in the awake set.
+    pub outdated: BitSet
     pub overflow: Vec<OverflowContact>
     pub overflow_manifolds: Vec<OverflowManifold>
     /// Places in the awake set of fast bullets.
@@ -113,7 +118,7 @@ pub fn StepBuffers.new() -> StepBuffers {
     StepBuffers {
         poses: [], grown: BitSet.new(1024), awake: BitSet.new(1024), changed: BitSet.new(1024), hits: BitSet.new(1024), any_hits: false,
         awake_islands: BitSet.new(256),
-        wide: [], wide_rest: [], warm_starts: [], colors: [], overflow: [], overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
+        wide: [], wide_rest: [], warm_starts: [], colors: [], places: [], outdated: BitSet.new(1024), overflow: [], overflow_manifolds: [], bullets: [], solver_bodies: [], motions: [], gyroscopes: [], velocities: [], pairs: PairBuffers {},
         masses: [], collide: [CollideScratch.new()], shapes: [], split: SplitBuffers.new(), split_island: NONE, split_sleep_time: 0.0,
         recycled_contacts: 0, sat_calls: 0, sat_cache_hits: 0,
     }

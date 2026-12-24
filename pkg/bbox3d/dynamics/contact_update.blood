@@ -21,6 +21,7 @@ pub fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32) {
     w.contact_sims[at].cached_rotation_a = xf_a.q
     w.contact_sims[at].cached_rotation_b = xf_b.q
     w.contact_sims[at].cached_position = xf.p
+    w.step.outdated.set_grow(id)
 
     let touching = update_convex_contact(mut w, mut hooks, id, xf_a, xf_b, xf)
     if touching {

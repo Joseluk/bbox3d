@@ -351,31 +351,51 @@ priv fn restitution_one(mut states: [BodyState], mut c: WideContact, mut rest: W
     scatter_bodies(mut states, c.index_b, v_b, w_b)
 }
 
-/// Writes the impulses back to the manifolds, for the next step and for the user, and marks in `hits` the contacts that met
-/// fast enough for a hit event. Says whether it marked any.
-pub fn store_wide(cs: [WideContact], rest: [WideRest], mut manifolds: [Manifold], hit_threshold: f32, mut hits: BitSet) -> bool {
+/// Writes the impulses and the separations to the manifolds, for the user, and marks in `hits` the contacts that met fast enough
+/// for a hit event. Says whether it marked any.
+pub fn store_wide(cs: [WideContact], mut rest: [WideRest], mut manifolds: [Manifold], hit_threshold: f32, mut hits: BitSet) -> bool {
     let any = false
+    let zero = splat_x8(0.0)
     for i in 0..cs.len {
-        let point_count = cs[i].point_count.to_u64()
-        let f1: [f32; 8] = std.simd.f32x8.to_array(cs[i].friction_impulse_x)
-        let f2: [f32; 8] = std.simd.f32x8.to_array(cs[i].friction_impulse_y)
+        let friction = cs[i].tangent1.scale(cs[i].friction_impulse_x).add(cs[i].tangent2.scale(cs[i].friction_impulse_y))
+        let rolling = rest[i].rolling_impulse
+        rest[i].friction_impulse = friction
+        let heads = transpose_x8([friction.x, friction.y, friction.z, cs[i].twist_impulse, rolling.x, rolling.y, rolling.z, zero])
+        let hit_lanes = lanes_of(rest[i].hit_lanes)
+        // Of the first two points, and of the other two.
+        let points: [[simd<f32, 8>; 8]; 2] = [[zero; 8]; 2]
+        for k in 0..(cs[i].point_count.to_u64() + 1) / 2 {
+            let p = cs[i].points[2 * k]
+            let q = cs[i].points[2 * k + 1]
+            points[k] = transpose_x8([
+                rest[i].separation[2 * k], p.normal_impulse, p.total_normal_impulse, keep_x8(rest[i].relative_velocity[2 * k], hit_lanes),
+                rest[i].separation[2 * k + 1], q.normal_impulse, q.total_normal_impulse, keep_x8(rest[i].relative_velocity[2 * k + 1], hit_lanes),
+            ])
+        }
         for lane in 0..8u64 {
             if rest[i].contacts[lane] == NONE { continue }
             let at = rest[i].manifolds[lane].to_u64()
-            let t1 = cs[i].tangent1.lane(lane)
-            let t2 = cs[i].tangent2.lane(lane)
-            manifolds[at].friction_impulse = blend2(f1[lane], t1, f2[lane], t2)
-            manifolds[at].twist_impulse = cs[i].twist_impulse.lane(lane)
-            manifolds[at].rolling_impulse = rest[i].rolling_impulse.lane(lane)
-            for j in 0..std.num.min(manifolds[at].point_count.to_u64(), point_count) {
-                manifolds[at].points[j].normal_impulse = cs[i].points[j].normal_impulse.lane(lane)
-                manifolds[at].points[j].total_normal_impulse = cs[i].points[j].total_normal_impulse.lane(lane)
+            let head: [f32; 8] = std.simd.f32x8.to_array(heads[lane])
+            manifolds[at].friction_impulse = Vec3.new(head[0], head[1], head[2])
+            manifolds[at].twist_impulse = head[3]
+            manifolds[at].rolling_impulse = Vec3.new(head[4], head[5], head[6])
+            let recycled = (rest[i].recycled_lanes >> lane.to_u32()) & 1 != 0
+            for j in 0..std.num.min(rest[i].point_counts[lane], 4).to_u64() {
+                let row: [f32; 8] = std.simd.f32x8.to_array(points[j / 2][lane])
+                let from = 4 * (j % 2)
+                manifolds[at].points[j].separation = row[from]
+                manifolds[at].points[j].normal_impulse = row[from + 1]
+                manifolds[at].points[j].total_normal_impulse = row[from + 2]
+                manifolds[at].points[j].normal_velocity = row[from + 3]
+                if recycled { manifolds[at].points[j].persisted = true }
             }
             if (rest[i].hit_lanes >> lane.to_u32()) & 1 != 0 && hits_faster_than(manifolds[at], hit_threshold) {
                 hits.set(rest[i].contacts[lane])
                 any = true
             }
         }
+        // Whoever keeps its lane was used again.
+        rest[i].recycled_lanes = 0xff
     }
     any
 }

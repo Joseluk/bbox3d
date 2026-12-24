@@ -70,6 +70,9 @@ pub fn add_contact_to_graph(mut w: World, contact: i32) {
     w.contacts[at].color_index = color
     w.contact_sims[at].sim_code_a = body_a.sim_code()
     w.contact_sims[at].sim_code_b = body_b.sim_code()
+    // One that wakes after the narrow phase is solved in this step with the separations that it went to sleep with.
+    w.contact_sims[at].flags = w.contact_sims[at].flags & ~SIM_RECYCLED
+    w.step.outdated.set_grow(contact)
     if is_other(w.contact_sims[at].flags, color) {
         w.contacts[at].local_index = count_of(w.graph.colors[k].others)
         w.graph.colors[k].others.push(contact)
