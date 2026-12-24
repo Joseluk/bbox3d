@@ -28,7 +28,7 @@ def rows_html(rows):
 def performance(about, rows):
     """What the README says of speed."""
     if not rows:
-        return "Nothing is timed yet. The times will be set beside Box3D's, on the same scenes, on one thread.\n"
+        return "Its times beside Box3D's, on the same scenes and on one thread, come with the next version.\n"
     alt = "bbox3d against Box3D. " + ", ".join(f"{label}: {difference(t, o)}" for label, t, o in rows) + "."
     return (
         f'<img src="assets/speed.svg" width="830" alt="{html.escape(alt)}">\n\n'

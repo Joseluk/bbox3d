@@ -8,8 +8,13 @@
 
 <p align="center">
   <a href="https://github.com/Joseluk/bbox3d/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Joseluk/bbox3d/ci.yml?branch=main&style=flat-square&label=ci"></a>
+  <a href="https://github.com/Joseluk/bbox3d/tags"><img alt="Latest version" src="https://img.shields.io/github/v/tag/Joseluk/bbox3d?filter=v*&style=flat-square&color=dc1f3a&label=version"></a>
+  <a href="https://github.com/anomalyco/blood"><img alt="Blood 0.0.22 or later" src="https://img.shields.io/badge/blood-0.0.22%2B-dc1f3a?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-dc1f3a?style=flat-square"></a>
-  <img alt="Blood 0.0.21" src="https://img.shields.io/badge/Blood-0.0.21-dc1f3a?style=flat-square">
+  <br>
+  <a href="#the-same-as-box3d"><img alt="The same bits as Box3D" src="https://img.shields.io/badge/same%20bits%20as-Box3D-dc1f3a?style=flat-square"></a>
+  <a href="#getting-started"><img alt="No FFI, no capabilities, no dependencies" src="https://img.shields.io/badge/needs-no%20FFI%20%7C%20no%20capabilities%20%7C%20no%20dependencies-dc1f3a?style=flat-square"></a>
+  <a href="https://joseluk.github.io/bbox3d/"><img alt="The report" src="https://img.shields.io/badge/report-joseluk.github.io%2Fbbox3d-dc1f3a?style=flat-square"></a>
 </p>
 
 ## What it is
@@ -38,11 +43,11 @@ on Windows and on Linux. CI runs it for every change.
 
 ## Performance
 
-Nothing is timed yet. The times will be set beside Box3D's, on the same scenes, on one thread.
+Its times beside Box3D's, on the same scenes and on one thread, come with the next version.
 
 ## Getting started
 
-You need [Blood 0.0.21](https://github.com/anomalyco/blood#get-started) or later.
+You need [Blood 0.0.22](https://github.com/anomalyco/blood#get-started) or later.
 
 ```sh
 blood pkg add github:Joseluk/bbox3d@v0.1.0 --name=bbox3d --path=pkg/bbox3d
