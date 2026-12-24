@@ -17,6 +17,7 @@ pub fn World.step_with<H: StepHooks>(mut w: World, mut hooks: H, dt: f32, sub_st
     w.sensor_begin_events.clear()
     note_capacity(mut w)
 
+    hooks.phase(.Pairs)
     update_pairs(mut w, mut hooks)
 
     let t = StepTimes.new(dt, sub_steps)
@@ -24,31 +25,40 @@ pub fn World.step_with<H: StepHooks>(mut w: World, mut hooks: H, dt: f32, sub_st
     w.inv_dt = t.inv_dt
     let awake = AWAKE_SET.to_u64()
     let will_solve = dt > 0.0 && !w.sets[awake].sims.is_empty()
+    hooks.phase(.Collide)
     collide(mut w, mut hooks, will_solve)
 
     if dt > 0.0 {
         w.step_index += 1
         // Splitting may leave the awake set as it is or with more islands, never without bodies.
         if !w.sets[awake].sims.is_empty() {
+            hooks.phase(.SplitIslands)
             if w.split_island != NONE {
                 split_island(mut w, w.split_island)
                 w.split_island = NONE
             }
-            solve_constraints(mut w, t)
+            solve_constraints(mut w, mut hooks, t)
+            hooks.phase(.Transforms)
             finalize_bodies(mut w, mut hooks, t)
+            hooks.phase(.HitEvents)
             report_hits(mut w)
+            hooks.phase(.Refit)
             w.broad_phase.refit()
+            hooks.phase(.Bullets)
             finish_bullets(mut w, mut hooks, dt)
+            hooks.phase(.SleepIslands)
             sleep_islands(mut w)
         }
     }
 
+    hooks.phase(.Sensors)
     update_sensors(mut w, mut hooks)
 
     // What ended in this step can be read until the end of the next one.
     w.end_event_index = 1 - w.end_event_index
     w.end_events[w.end_event_index].clear()
     w.sensor_end_events[w.end_event_index].clear()
+    hooks.phase(.Done)
 }
 
 

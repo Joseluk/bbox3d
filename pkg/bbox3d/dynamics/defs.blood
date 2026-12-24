@@ -54,6 +54,7 @@ pub struct WorldDef {
     pub capacity: Capacity = Capacity {},
     /// Goes into every id, so that the ids of one world are stale in another.
     pub world: u16 = 0,
+    pub user_data: u64 = 0,
 }
 
 @derive(Copy, Eq)

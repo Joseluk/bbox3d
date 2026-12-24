@@ -47,6 +47,31 @@ pub struct BodyMoveEvent {
     pub fell_asleep: bool = false,
 }
 
+/// The parts of a step, in their order. Those from `IntegrateVelocities` to `Relax` come again in each sub-step.
+@derive(Copy, Eq)
+pub enum StepPhase {
+    Pairs,
+    Collide,
+    SplitIslands,
+    Prepare,
+    IntegrateVelocities,
+    WarmStart,
+    Solve,
+    IntegratePositions,
+    Relax,
+    Restitution,
+    StoreImpulses,
+    /// New places of bodies, and continuous collision but for bullets.
+    Transforms,
+    HitEvents,
+    Refit,
+    Bullets,
+    SleepIslands,
+    Sensors,
+    /// The step is over.
+    Done,
+}
+
 /// What a user can decide in a step. Give one to `World.step_with`. The ones that are not written do what a world does by itself.
 pub trait StepHooks {
     /// The friction of two shapes that touch.
@@ -63,6 +88,9 @@ pub trait StepHooks {
 
     /// Whether a contact that touches is solved in this step, if one of its shapes asks for it.
     fn pre_solve(mut self_: Self, shape_a: ShapeId, shape_b: ShapeId, point: Pos, normal: Vec3) -> bool { true }
+
+    /// A part of the step begins, and the one before it is over. Read a clock here to know what takes how long: a world has none.
+    fn phase(mut self_: Self, phase: StepPhase) {}
 }
 
 /// Decides nothing: what `World.step` uses.

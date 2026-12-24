@@ -361,6 +361,9 @@ static void PutStep( Writer* w, b3WorldId world, const b3BodyId* bodies, int bod
 	PutI32( w, "islands", c.islandCount );
 	PutI32( w, "static tree height", c.staticTreeHeight );
 	PutI32( w, "tree height", c.treeHeight );
+	PutI32( w, "distance iterations", c.distanceIterations );
+	PutI32( w, "push back iterations", c.pushBackIterations );
+	PutI32( w, "root iterations", c.rootIterations );
 	PutI32( w, "move events", moves.moveCount );
 	PutI32( w, "begin events", contacts.beginCount );
 	PutI32( w, "end events", contacts.endCount );

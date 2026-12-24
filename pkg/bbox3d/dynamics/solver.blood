@@ -90,13 +90,14 @@ priv fn prepare_colors(mut w: World, warm: f32) -> bool {
 }
 
 /// Solves all constraints and leaves in the states how far each body moved.
-pub fn solve_constraints(mut w: World, t: StepTimes) {
+pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes) {
     let awake = AWAKE_SET.to_u64()
     let fixed = STATIC_SET.to_u64()
     let overflow = OVERFLOW_COLOR.to_u64()
     let k = contact_step(w, t)
     let warm: f32 = if w.enable_warm_starting { 1.0 } else { 0.0 }
 
+    hooks.phase(.Prepare)
     lay_out_colors(mut w)
     prepare_bodies(mut w.step.solver_bodies, mut w.step.motions, mut w.step.gyroscopes, w.sets[awake].sims, w.gravity, t.h)
     let any_restitution = prepare_colors(mut w, warm)
@@ -107,16 +108,21 @@ pub fn solve_constraints(mut w: World, t: StepTimes) {
     for state in w.sets[awake].states { w.step.velocities.push(state.velocity) }
 
     for sub_step in 0..t.sub_steps {
+        hooks.phase(.IntegrateVelocities)
         integrate_velocities(mut w.sets[awake].states, w.step.motions, w.step.gyroscopes, t.h)
 
+        hooks.phase(.WarmStart)
         warm_start_overflow(mut w.sets[awake].states, w.step.overflow, w.step.overflow_manifolds)
         for c in w.step.colors { warm_start_wide(mut w.sets[awake].states, w.step.warm_starts[c.start..c.end]) }
 
+        hooks.phase(.Solve)
         push_overflow(mut w.sets[awake].states, w.step.overflow, mut w.step.overflow_manifolds, k)
         for c in w.step.colors { push_wide(mut w.sets[awake].states, mut w.step.wide[c.start..c.end], k) }
 
+        hooks.phase(.IntegratePositions)
         integrate_positions(mut w.sets[awake].states, t.h, w.max_linear_speed, t.inv_dt)
 
+        hooks.phase(.Relax)
         solve_overflow(mut w.sets[awake].states, w.step.overflow, mut w.step.overflow_manifolds, k)
         let last = sub_step == t.sub_steps - 1
         for c in w.step.colors {
@@ -125,6 +131,7 @@ pub fn solve_constraints(mut w: World, t: StepTimes) {
         }
     }
 
+    hooks.phase(.Restitution)
     if any_restitution {
         for _round in 0..w.restitution_iterations {
             restitution_overflow(mut w.sets[awake].states, w.step.overflow, mut w.step.overflow_manifolds, k)
@@ -132,6 +139,7 @@ pub fn solve_constraints(mut w: World, t: StepTimes) {
         }
     }
 
+    hooks.phase(.StoreImpulses)
     w.step.hits.reset(w.contact_ids.capacity().to_u64())
     let slow = store_overflow(w.step.overflow, w.step.overflow_manifolds, w.contact_surfaces, w.contact_sims, mut w.manifolds, w.hit_event_threshold, mut w.step.hits)
     w.step.any_hits = slow

@@ -4,7 +4,7 @@ namespace bbox3d
 /// What the world keeps of a shape that is a sensor. Dense, by `Shape.sensor_index`.
 pub struct Sensor {
     pub shape: i32
-    /// What went through it in this step so fast that it may not be there at the end. See `SweptSensors`.
+    /// What went through it in this step so fast that it may not be there at the end. See `Swept`.
     priv hits: Vec<ShapeId>
     /// Who was there after the last step, and who is now, by the places of the shapes. The generation of an id tells a new shape from the
     /// one that had its place.
@@ -36,9 +36,18 @@ pub fn remove_sensor(mut w: World, shape: i32) {
 /// The most sensors that a body can go through in one step without being in them at its end.
 priv const MAX_SWEPT_SENSORS: u64 = 8
 
-/// The sensors that a fast body goes through on its way, until it is known where it stops.
+/// How many rounds of each kind a time of impact takes, at most.
+@derive(Copy, Eq)
+pub struct ToiIterations { pub distance: u32 = 0, pub push_back: u32 = 0, pub root: u32 = 0 }
+
+pub fn ToiIterations.max(a: ToiIterations, b: ToiIterations) -> ToiIterations {
+    ToiIterations { distance: std.num.max(a.distance, b.distance), push_back: std.num.max(a.push_back, b.push_back), root: std.num.max(a.root, b.root) }
+}
+
+/// What a fast body finds on its way: how much work it was, and the sensors that it goes through, until it is known where it stops.
 @derive(Copy)
-pub struct SweptSensors {
+pub struct Swept {
+    pub toi: ToiIterations = ToiIterations {},
     priv count: u64 = 0,
     priv sensors: [i32; 8] = [NONE; 8],
     priv visitors: [i32; 8] = [NONE; 8],
@@ -51,7 +60,7 @@ pub fn sensor_wants(sensor: Shape, visitor: Shape) -> bool { sensor.flags & visi
 
 /// Remembers that a shape meets a sensor at `fraction`, when it is known to stop at `end` or before.
 @inline
-pub fn SweptSensors.add(mut s: SweptSensors, sensor: i32, visitor: i32, fraction: f32, end: f32) {
+pub fn Swept.add(mut s: Swept, sensor: i32, visitor: i32, fraction: f32, end: f32) {
     // One that is not met has the fraction of the end. It takes a place too, and `report_swept` leaves it out.
     if !(fraction <= end) || s.count == MAX_SWEPT_SENSORS { return }
     s.sensors[s.count] = sensor
@@ -60,8 +69,9 @@ pub fn SweptSensors.add(mut s: SweptSensors, sensor: i32, visitor: i32, fraction
     s.count += 1
 }
 
-/// Tells the sensors that a body met before the `end` of its way.
-pub fn report_swept(mut w: World, s: SweptSensors, end: f32) {
+/// Keeps what a sweep found, and tells the sensors that the body met before the `end` of its way.
+pub fn report_swept(mut w: World, s: Swept, end: f32) {
+    w.step.toi = w.step.toi.max(s.toi)
     for i in 0..s.count {
         if !(s.fractions[i] < end) { continue }
         let index = w.shapes[s.sensors[i].to_u64()].sensor_index.to_u64()

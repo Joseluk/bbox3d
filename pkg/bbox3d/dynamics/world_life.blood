@@ -41,7 +41,7 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
         contact_damping_ratio: def.contact_damping_ratio,
         contact_recycle_distance: CONTACT_RECYCLE_DISTANCE,
         enable_sleep: def.enable_sleep, enable_warm_starting: true, enable_continuous: def.enable_continuous,
-        step_index: 0, inv_dt: 0.0, inv_h: 0.0, max_capacity: Capacity {}, world_id: def.world,
+        step_index: 0, inv_dt: 0.0, inv_h: 0.0, max_capacity: Capacity {}, world_id: def.world, user_data: def.user_data,
     }
 }
 
@@ -173,6 +173,15 @@ pub fn World.create_hull(mut w: World, body: BodyId, def: ShapeDef, hull: Hull) 
             fail e
         }
     }
+}
+
+/// The same for a hull that is scaled, turned and moved first. A scale can mirror. Fails if nothing is left inside.
+pub fn World.create_transformed_hull(
+    mut w: World, body: BodyId, def: ShapeDef, hull: Hull, transform: Transform, scale: Vec3,
+) -> ShapeId fails { WorldError } {
+    if hull.vertex_count() == 0 || !transform.is_valid() || !scale.is_valid() { fail .InvalidInput }
+    let .Some(made) = hull.transformed(transform, scale) else { fail .InvalidInput }
+    w.create_hull(body, def, made)?
 }
 
 priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometry: Geometry) -> ShapeId fails { WorldError } {

@@ -71,6 +71,9 @@ priv fn not_negative(x: f32) -> f32 fails { WorldError } {
 }
 
 pub fn World.awake_body_count(w: World) -> i32 { count_of(w.sets[AWAKE_SET.to_u64()].sims) }
+pub fn World.user_data(w: World) -> u64 { w.user_data }
+pub fn World.set_user_data(mut w: World, data: u64) { w.user_data = data }
+
 /// How many steps moved time on.
 pub fn World.step_count(w: World) -> u64 { w.step_index }
 /// The most there has been of everything, for the next world like this one.
@@ -106,12 +109,17 @@ pub struct Counters {
     pub tree_height: i32 = 0,
     pub sat_call_count: i32 = 0,
     pub sat_cache_hit_count: i32 = 0,
+    /// How many awake contacts have one manifold, how many have two, and so on. The last one counts also those that have more.
+    pub manifold_counts: [i32; 8] = [0; 8],
+    /// The most rounds of each kind that finding when a fast body meets another has taken, since the world was made.
+    pub toi: ToiIterations = ToiIterations {},
     /// How many constraints each color has. The last one is the overflow.
     pub color_counts: [i32; 24] = [0; 24],
 }
 
 pub fn World.counters(w: World) -> Counters {
     let c = Counters {
+        toi: w.step.toi,
         body_count: w.body_ids.count(), shape_count: w.shape_ids.count(), contact_count: w.contact_ids.count(), island_count: w.island_ids.count(),
         hull_count: w.hulls.len(), recycled_contact_count: w.step.recycled_contacts, sat_call_count: w.step.sat_calls, sat_cache_hit_count: w.step.sat_cache_hits,
         static_tree_height: w.broad_phase.trees[0].height(),
@@ -124,5 +132,17 @@ pub fn World.counters(w: World) -> Counters {
         awake += n
     }
     c.awake_contact_count = awake
+    count_manifolds(mut c, w, w.sets[AWAKE_SET.to_u64()].contacts)
+    for color in w.graph.colors {
+        count_manifolds(mut c, w, color.convex)
+        count_manifolds(mut c, w, color.others)
+    }
     c
+}
+
+priv fn count_manifolds(mut c: Counters, w: World, contacts: [i32]) {
+    for id in contacts {
+        let n = w.contact_surfaces[id.to_u64()].manifold_count
+        if n > 0 { c.manifold_counts[(std.num.min(n, 8) - 1).to_u64()] += 1 }
+    }
 }
