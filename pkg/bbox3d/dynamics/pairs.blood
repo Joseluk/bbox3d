@@ -110,8 +110,8 @@ priv fn meet_nodes(
         let (a0, a1, b0, b1) = (BoxV.from_node(a, 0), BoxV.from_node(a, 1), BoxV.from_node(b, 0), BoxV.from_node(b, 1))
         // Four bits for each two nodes, of which three have to be set.
         let sides = side_bits(a0, b0) | (side_bits(a0, b1) << 4) | (side_bits(a1, b0) << 8) | (side_bits(a1, b1) << 12)
-        let moved = of_a(moved_bits(a)) | of_b(moved_bits(b))
-        let hits = ((sides & 0x7777) + 0x1111) & of_a(meeting.a & 3) & of_b(meeting.b & 3) & moved
+        let moved = OF_A[moved_bits(a)] | OF_B[moved_bits(b)]
+        let hits = ((sides & 0x7777) + 0x1111) & OF_A[(meeting.a & 3).to_u64()] & OF_B[(meeting.b & 3).to_u64()] & moved
         let next_a = [inside_or_itself(a[0], 2 * at_a.to_u32() + 1), inside_or_itself(a[1], 2 * at_a.to_u32() + 2)]
         let next_b = [inside_or_itself(b[0], 2 * at_b.to_u32() + 1), inside_or_itself(b[1], 2 * at_b.to_u32() + 2)]
         for i in 0..2u64 {
@@ -134,14 +134,14 @@ priv fn side_bits(a: BoxV, b: BoxV) -> u32 { ((a.lower <= b.upper) & (b.lower <=
 
 /// 1, 2 or 3 if the first, the second or both nodes have moved, or else 0.
 @inline(always)
-priv fn moved_bits(two: [TreeNode]) -> u32 { ((two[0].flag_index >> 30) & 1) | ((two[1].flag_index >> 29) & 2) }
+priv fn moved_bits(two: [TreeNode]) -> u64 { (((two[0].flag_index >> 30) & 1) | ((two[1].flag_index >> 29) & 2)).to_u64() }
 
-/// Bit 3 of the four bits of each two nodes, if the one of A is among `which`.
-@inline(always)
-priv fn of_a(which: u32) -> u32 { (which & 1) * 0x0088 | (which >> 1) * 0x8800 }
+/// By 1, 2 or 3 for the first, the second or both nodes of A: bit 3 of the four bits of each two nodes that they are in. Lists, since the
+/// same as products comes out as branches.
+priv const OF_A: [u32; 4] = [0, 0x0088, 0x8800, 0x8888]
 
-@inline(always)
-priv fn of_b(which: u32) -> u32 { (which & 1) * 0x0808 | (which >> 1) * 0x8080 }
+/// The same for those of B.
+priv const OF_B: [u32; 4] = [0, 0x0808, 0x8080, 0x8888]
 
 /// Both nodes inside a node, or a leaf as it is.
 @inline(always)
