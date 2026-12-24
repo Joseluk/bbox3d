@@ -6,6 +6,21 @@ priv const MOST_POINTS: u32 = 16
 priv fn field_size(mut r: Random) -> f32 { if r.below(6) == 0 { r.range(0.02, 0.2) } else { r.range(0.3, 2.5) } }
 
 priv fn random_field(mut r: Random) -> bbox3d.HeightField {
+    if r.below(8) == 0 {
+        // Those that Box3D makes by itself.
+        let rows = 2 + r.below(20).to_i32()
+        let columns = 2 + r.below(20).to_i32()
+        let x = field_size(mut r)
+        let y = field_size(mut r)
+        let scale = bbox3d.Vec3.new(x, y, field_size(mut r))
+        let holes = r.below(2) == 0
+        let row_frequency = r.range(0.0, 0.3)
+        let column_frequency = r.range(0.0, 0.3)
+        let made = if r.below(4) == 0 { bbox3d.HeightField.from_grid(rows, columns, scale, holes) } else {
+            bbox3d.HeightField.from_wave(rows, columns, scale, row_frequency, column_frequency, holes)
+        }
+        return (move made) ?? bbox3d.HeightField {}
+    }
     let most_x: u32 = if r.below(4) == 0 { 2 } else { MOST_POINTS - 1 }
     let count_x = 2 + r.below(most_x)
     let most_z: u32 = if r.below(4) == 0 { 2 } else { MOST_POINTS - 1 }

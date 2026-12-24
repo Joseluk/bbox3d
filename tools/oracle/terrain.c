@@ -13,6 +13,21 @@ static float FieldSize( Random* r )
 b3HeightFieldData* RandomField( Random* r )
 {
 	FieldSource s = { 0 };
+	if ( RandomBelow( r, 8 ) == 0 )
+	{
+		// Those that Box3D makes by itself.
+		int rows = 2 + (int)RandomBelow( r, 20 );
+		int columns = 2 + (int)RandomBelow( r, 20 );
+		b3Vec3 scale;
+		scale.x = FieldSize( r );
+		scale.y = FieldSize( r );
+		scale.z = FieldSize( r );
+		bool holes = RandomBelow( r, 2 ) == 0;
+		float rowFrequency = RandomRange( r, 0.0f, 0.3f );
+		float columnFrequency = RandomRange( r, 0.0f, 0.3f );
+		return RandomBelow( r, 4 ) == 0 ? b3CreateGrid( rows, columns, scale, holes )
+										: b3CreateWave( rows, columns, scale, rowFrequency, columnFrequency, holes );
+	}
 	int countX = 2 + (int)RandomBelow( r, RandomBelow( r, 4 ) == 0 ? 2 : MOST_POINTS - 1 );
 	int countZ = 2 + (int)RandomBelow( r, RandomBelow( r, 4 ) == 0 ? 2 : MOST_POINTS - 1 );
 	uint32_t kind = RandomBelow( r, 6 );
