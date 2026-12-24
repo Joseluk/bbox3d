@@ -94,21 +94,22 @@ priv fn apply_angular(mut p: Pair, c: OverflowContact, impulse: Vec3) {
 }
 
 /// Fills `cs` and `ms` from the contacts `ids`. Says whether any of them can bounce.
-pub fn prepare_overflow(mut cs: Vec<OverflowContact>, mut ms: Vec<OverflowManifold>, ids: [i32], mut contacts: Vec<Contact>, mut pool: ManifoldPool,
+pub fn prepare_overflow(mut cs: Vec<OverflowContact>, mut ms: Vec<OverflowManifold>, ids: [i32], contacts: [Contact], mut contact_sims: [ContactSim], mut pool: ManifoldPool,
     sims: [BodySim], static_sims: [BodySim], states: [BodyState], step: ContactStep, warm: f32) -> bool {
     cs.clear()
     ms.clear()
     let any_restitution = false
     for id in ids {
         let at = id.to_u64()
-        prepare_recycled_contact(mut contacts[at], mut pool, sims, static_sims)
+        prepare_recycled_contact(contacts[at], mut contact_sims[at], mut pool, sims, static_sims)
         let contact = contacts[at]
-        let index_a = awake_index_of_code(contact.sim_code_a)
-        let index_b = awake_index_of_code(contact.sim_code_b)
+        let contact_sim = contact_sims[at]
+        let index_a = awake_index_of_code(contact_sim.sim_code_a)
+        let index_b = awake_index_of_code(contact_sim.sim_code_b)
         let sim_flags: u32 = 0
         let c = OverflowContact {
             contact: id, start: count_of(ms), count: contact.manifold_count, index_a: index_a, index_b: index_b,
-            softness: if contact.flags & CONTACT_STATIC != 0 { step.static_softness } else { step.contact_softness },
+            softness: if contact_sim.flags & CONTACT_STATIC != 0 { step.static_softness } else { step.contact_softness },
             friction: contact.friction, restitution: contact.restitution, rolling_resistance: contact.rolling_resistance,
         }
         if index_a != NONE {
@@ -125,7 +126,7 @@ pub fn prepare_overflow(mut cs: Vec<OverflowContact>, mut ms: Vec<OverflowManifo
         let floor = if sim_flags & BODY_HAD_TIME_OF_IMPACT != 0 { TOI_RIGID_SEPARATION } else { -std.f32.MAX }
 
         let bounces = contact.restitution > 0.0
-        let hits = contact.flags & SIM_ENABLE_HIT_EVENT != 0
+        let hits = contact_sim.flags & SIM_ENABLE_HIT_EVENT != 0
         let pair = load_pair(states, c)
         if !(bounces || hits) { pair = Pair { v_a: Vec3.ZERO, w_a: Vec3.ZERO, v_b: Vec3.ZERO, w_b: Vec3.ZERO, ..pair } }
         any_restitution = any_restitution || bounces
@@ -352,7 +353,7 @@ priv fn bounce_manifold(mut p: Pair, c: OverflowContact, mut m: OverflowManifold
 }
 
 /// As `store_wide`.
-pub fn store_overflow(cs: [OverflowContact], ms: [OverflowManifold], contacts: [Contact], mut pool: ManifoldPool, hit_threshold: f32, mut hits: BitSet) -> bool {
+pub fn store_overflow(cs: [OverflowContact], ms: [OverflowManifold], contacts: [Contact], contact_sims: [ContactSim], mut pool: ManifoldPool, hit_threshold: f32, mut hits: BitSet) -> bool {
     let any = false
     for c in cs {
         let contact = contacts[c.contact.to_u64()]
@@ -370,7 +371,7 @@ pub fn store_overflow(cs: [OverflowContact], ms: [OverflowManifold], contacts: [
             }
             fast = fast || hits_faster_than(pool.runs[k][at], hit_threshold)
         }
-        if fast && contact.flags & SIM_ENABLE_HIT_EVENT != 0 {
+        if fast && contact_sims[c.contact.to_u64()].flags & SIM_ENABLE_HIT_EVENT != 0 {
             hits.set(c.contact)
             any = true
         }

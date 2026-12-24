@@ -78,6 +78,7 @@ priv fn collide<H: StepHooks>(mut w: World, mut hooks: H, will_solve: bool) {
     w.step.recycled_contacts = 0
     w.step.sat_calls = 0
     w.step.sat_cache_hits = 0
+    gather_poses(mut w)
     for word in 0..w.step.awake.word_len() {
         let bits = w.step.awake.word(word)
         while bits != 0 {
@@ -86,6 +87,7 @@ priv fn collide<H: StepHooks>(mut w: World, mut hooks: H, will_solve: bool) {
             update_awake_contact(mut w, mut hooks, id, will_solve)
         }
     }
+    w.step.grown.reset(w.shapes.len())
 
     for word in 0..w.step.changed.word_len() {
         let bits = w.step.changed.word(word)
@@ -101,32 +103,33 @@ priv fn collide<H: StepHooks>(mut w: World, mut hooks: H, will_solve: bool) {
 priv fn apply_contact_change(mut w: World, id: i32) {
     let at = id.to_u64()
     let contact = w.contacts[at]
-    if contact.flags & SIM_DISJOINT != 0 {
+    let sim = w.contact_sims[at]
+    if sim.flags & SIM_DISJOINT != 0 {
         destroy_contact(mut w, id, false)
         return
     }
-    let events = contact.flags & CONTACT_ENABLE_EVENTS != 0
-    if contact.flags & SIM_STARTED_TOUCHING != 0 {
+    let events = sim.flags & CONTACT_ENABLE_EVENTS != 0
+    if sim.flags & SIM_STARTED_TOUCHING != 0 {
         if events {
-            let event = ContactBeginEvent { shape_a: w.shape_id(contact.shape_a), shape_b: w.shape_id(contact.shape_b), contact: w.contact_id(id) }
+            let event = ContactBeginEvent { shape_a: w.shape_id(sim.shape_a), shape_b: w.shape_id(sim.shape_b), contact: w.contact_id(id) }
             w.begin_events.push(event)
         }
         // Linked first, since that wakes the bodies and puts them where the graph can find them.
-        w.contacts[at].flags = (contact.flags & ~SIM_STARTED_TOUCHING) | CONTACT_TOUCHING
+        w.contact_sims[at].flags = (sim.flags & ~SIM_STARTED_TOUCHING) | CONTACT_TOUCHING
         link_contact(mut w, id)
         let local_index = w.contacts[at].local_index
         add_contact_to_graph(mut w, id)
         take_contact(mut w, AWAKE_SET, local_index)
-    } else if contact.flags & SIM_STOPPED_TOUCHING != 0 {
-        w.contacts[at].flags = contact.flags & ~(SIM_STOPPED_TOUCHING | CONTACT_TOUCHING)
+    } else if sim.flags & SIM_STOPPED_TOUCHING != 0 {
+        w.contact_sims[at].flags = sim.flags & ~(SIM_STOPPED_TOUCHING | CONTACT_TOUCHING)
         if events {
-            let event = ContactEndEvent { shape_a: w.shape_id(contact.shape_a), shape_b: w.shape_id(contact.shape_b), contact: w.contact_id(id) }
+            let event = ContactEndEvent { shape_a: w.shape_id(sim.shape_a), shape_b: w.shape_id(sim.shape_b), contact: w.contact_id(id) }
             w.end_events[w.end_event_index].push(event)
         }
         unlink_contact(mut w, id)
         w.contacts[at].color_index = NONE
         w.contacts[at].local_index = count_of(w.sets[AWAKE_SET.to_u64()].contacts)
         w.sets[AWAKE_SET.to_u64()].contacts.push(id)
-        remove_contact_from_graph(mut w, contact.edges[0].body, contact.edges[1].body, contact.color_index, contact.local_index, contact.flags)
+        remove_contact_from_graph(mut w, contact.edges[0].body, contact.edges[1].body, contact.color_index, contact.local_index, sim.flags)
     }
 }

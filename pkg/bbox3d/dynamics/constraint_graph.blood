@@ -68,9 +68,9 @@ pub fn add_contact_to_graph(mut w: World, contact: i32) {
     let color = assign_color(mut w.graph, a, b, body_a.body_type == .Dynamic, body_b.body_type == .Dynamic)
     let k = color.to_u64()
     w.contacts[at].color_index = color
-    w.contacts[at].sim_code_a = body_a.sim_code()
-    w.contacts[at].sim_code_b = body_b.sim_code()
-    if is_other(w.contacts[at].flags, color) {
+    w.contact_sims[at].sim_code_a = body_a.sim_code()
+    w.contact_sims[at].sim_code_b = body_b.sim_code()
+    if is_other(w.contact_sims[at].flags, color) {
         w.contacts[at].local_index = count_of(w.graph.colors[k].others)
         w.graph.colors[k].others.push(contact)
     } else {

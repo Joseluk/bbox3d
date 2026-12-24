@@ -193,8 +193,9 @@ pub fn report_hits(mut w: World) {
 
 priv fn hit_event(w: World, id: i32) -> Option<ContactHitEvent> {
     let contact = w.contacts[id.to_u64()]
-    let shape_a = w.shapes[contact.shape_a.to_u64()]
-    let shape_b = w.shapes[contact.shape_b.to_u64()]
+    let contact_sim = w.contact_sims[id.to_u64()]
+    let shape_a = w.shapes[contact_sim.shape_a.to_u64()]
+    let shape_b = w.shapes[contact_sim.shape_b.to_u64()]
     let middle = w.sim_at(shape_a.body).center.lerp(w.sim_at(shape_b.body).center, 0.5)
     let event = ContactHitEvent { approach_speed: w.hit_event_threshold }
     let found = false
@@ -211,8 +212,8 @@ priv fn hit_event(w: World, id: i32) -> Option<ContactHitEvent> {
         }
     }
     if !found { return .None }
-    event.shape_a = w.shape_id(contact.shape_a)
-    event.shape_b = w.shape_id(contact.shape_b)
+    event.shape_a = w.shape_id(contact_sim.shape_a)
+    event.shape_b = w.shape_id(contact_sim.shape_b)
     event.contact = w.contact_id(id)
     event.user_material_id_a = shape_a.material.user_material_id
     event.user_material_id_b = shape_b.material.user_material_id

@@ -165,7 +165,7 @@ pub fn World.ray_cast_shape(w: World, id: ShapeId, origin: Pos, translation: Vec
 pub struct ContactInfo { pub id: ContactId = ContactId {}, pub shape_a: ShapeId = ShapeId {}, pub shape_b: ShapeId = ShapeId {} }
 
 priv fn contact_info(w: World, index: i32) -> ContactInfo {
-    let c = w.contacts[index.to_u64()]
+    let c = w.contact_sims[index.to_u64()]
     ContactInfo { id: w.contact_id(index), shape_a: w.shape_id(c.shape_a), shape_b: w.shape_id(c.shape_b) }
 }
 
@@ -184,10 +184,10 @@ priv fn touching_contacts(w: World, body: i32, shape: i32) -> Vec<ContactInfo> {
     let key = w.bodies[body.to_u64()].head_contact_key
     while key != NONE {
         let index = key >> 1
-        let c = w.contacts[index.to_u64()]
+        let c = w.contact_sims[index.to_u64()]
         let concerns = shape == NONE || c.shape_a == shape || c.shape_b == shape
         if concerns && c.flags & CONTACT_TOUCHING != 0 { out.push(contact_info(w, index)) }
-        key = c.edges[(key & 1).to_u64()].next_key
+        key = w.contacts[index.to_u64()].edges[(key & 1).to_u64()].next_key
     }
     out
 }

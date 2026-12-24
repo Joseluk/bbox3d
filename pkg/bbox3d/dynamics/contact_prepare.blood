@@ -18,15 +18,15 @@ priv fn sim_of_code(sims: [BodySim], static_sims: [BodySim], code: i32) -> view 
 }
 
 @inline
-priv fn recycled_pose(contact: Contact, sim_a: BodySim, sim_b: BodySim) -> Recycled {
+priv fn recycled_pose(contact: ContactSim, sim_a: BodySim, sim_b: BodySim) -> Recycled {
     let dq_a = sim_a.transform.q.mul(contact.cached_rotation_a.conjugate())
     let dq_b = sim_b.transform.q.mul(contact.cached_rotation_b.conjugate())
     Recycled { matrix_a: Matrix3.from_quat(dq_a), matrix_b: Matrix3.from_quat(dq_b), dc: sim_b.center.sub(sim_a.center) }
 }
 
 /// Updates the separations of a contact that is used again. The anchors stay, as in the sub-steps.
-pub fn update_recycled_manifolds(contact: Contact, mut pool: ManifoldPool, sim_a: BodySim, sim_b: BodySim) {
-    let r = recycled_pose(contact, sim_a, sim_b)
+pub fn update_recycled_manifolds(contact: Contact, contact_sim: ContactSim, mut pool: ManifoldPool, sim_a: BodySim, sim_b: BodySim) {
+    let r = recycled_pose(contact_sim, sim_a, sim_b)
     let k = (contact.manifold_count - 1).to_u64()
     for i in 0..contact.manifold_count {
         let at = (contact.manifold_start + i).to_u64()
@@ -44,10 +44,11 @@ pub fn update_recycled_manifolds(contact: Contact, mut pool: ManifoldPool, sim_a
 }
 
 /// For the contacts that are solved one by one: does what the narrow phase left for the solver.
-pub fn prepare_recycled_contact(mut contact: Contact, mut pool: ManifoldPool, sims: [BodySim], static_sims: [BodySim]) {
-    if contact.flags & SIM_RECYCLED == 0 { return }
-    update_recycled_manifolds(contact, mut pool, sim_of_code(sims, static_sims, contact.sim_code_a), sim_of_code(sims, static_sims, contact.sim_code_b))
-    contact.flags = contact.flags & ~SIM_RECYCLED
+pub fn prepare_recycled_contact(contact: Contact, mut contact_sim: ContactSim, mut pool: ManifoldPool, sims: [BodySim], static_sims: [BodySim]) {
+    if contact_sim.flags & SIM_RECYCLED == 0 { return }
+    update_recycled_manifolds(contact, contact_sim, mut pool, sim_of_code(sims, static_sims, contact_sim.sim_code_a),
+        sim_of_code(sims, static_sims, contact_sim.sim_code_b))
+    contact_sim.flags = contact_sim.flags & ~SIM_RECYCLED
 }
 
 /// A tangent of each normal, one that changes little when the normal does.
@@ -94,8 +95,8 @@ priv fn wide_turn(poses: [simd<f32, 8>; 8], cached: Quatx8) -> WideTurn {
 /// Fills `c` from the contacts `ids`, which have one manifold each. A lane of `NONE` does nothing.
 /// Says whether any of them can bounce.
 pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_start: WarmStart, ids: [i32; 8],
-    mut contacts: [Contact], mut manifolds: [Manifold], bodies: [SolverBody], static_sims: [BodySim], states: [BodyState],
-    warm_start_scale: f32) -> bool {
+    contacts: [Contact], mut contact_sims: [ContactSim], mut manifolds: [Manifold], bodies: [SolverBody], static_sims: [BodySim],
+    states: [BodyState], warm_start_scale: f32) -> bool {
     let zero = splat_x8(0.0)
     let one = splat_x8(1.0)
     let warm = splat_x8(warm_start_scale)
@@ -123,8 +124,8 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     for lane in 0..8u64 {
         if ids[lane] == NONE { continue }
         let at = ids[lane].to_u64()
-        let code_a = contacts[at].sim_code_a
-        let code_b = contacts[at].sim_code_b
+        let code_a = contact_sims[at].sim_code_a
+        let code_b = contact_sims[at].sim_code_b
         index_a[lane] = (awake_index_of_code(code_a) + 1).to_u32()
         index_b[lane] = (awake_index_of_code(code_b) + 1).to_u32()
         let body_a = solver_body(bodies, static_sims, code_a)
@@ -134,16 +135,17 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
         poses_a[lane] = body_a.pose
         poses_b[lane] = body_b.pose
 
-        let contact = contacts[at]
-        if contact.flags & SIM_RECYCLED != 0 {
-            let q_a = contact.cached_rotation_a
-            let q_b = contact.cached_rotation_b
+        let flags = contact_sims[at].flags
+        if flags & SIM_RECYCLED != 0 {
+            let q_a = contact_sims[at].cached_rotation_a
+            let q_b = contact_sims[at].cached_rotation_b
             cached[lane] = std.simd.f32x8.from_array([q_a.v.x, q_a.v.y, q_a.v.z, q_a.s, q_b.v.x, q_b.v.y, q_b.v.z, q_b.s])
             recycled[lane] = 1
             any_recycled = true
-            contacts[at].flags = contact.flags & ~SIM_RECYCLED
+            contact_sims[at].flags = flags & ~SIM_RECYCLED
         }
-        if contact.flags & SIM_ENABLE_HIT_EVENT != 0 { hit_lanes = hit_lanes | (1u32 << lane.to_u32()) }
+        if flags & SIM_ENABLE_HIT_EVENT != 0 { hit_lanes = hit_lanes | (1u32 << lane.to_u32()) }
+        let contact = contacts[at]
         let slip = contact.tangent_velocity
         materials[lane] = std.simd.f32x8.from_array([contact.friction, contact.restitution, contact.rolling_resistance, slip.x, slip.y, slip.z, 0.0, 0.0])
         starts[lane] = contact.manifold_start

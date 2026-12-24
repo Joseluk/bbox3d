@@ -21,7 +21,8 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
         sets: move sets, set_ids: move set_ids,
         shapes: Vec.with_capacity<Shape>(shape_count), shape_ids: IdPool.new(), shape_names: [], fat_aabbs: Vec.with_capacity<AABB>(shape_count),
         hulls: HullTable.new(),
-        contacts: Vec.with_capacity<Contact>(at_least(16, c.contact_count)), contact_ids: IdPool.new(), manifolds: ManifoldPool.new(),
+        contacts: Vec.with_capacity<Contact>(at_least(16, c.contact_count)),
+        contact_sims: Vec.with_capacity<ContactSim>(at_least(16, c.contact_count)), contact_ids: IdPool.new(), manifolds: ManifoldPool.new(),
         islands: [], island_ids: IdPool.new(),
         body_events: [], begin_events: [], end_events: [[], []], end_event_index: 0, hit_events: [],
         step: StepBuffers.new(), split_island: NONE,
@@ -247,6 +248,7 @@ pub fn update_shape_aabbs(mut w: World, shape: i32, kind: BodyType) {
     w.shapes[at].aabb = aabb
     // Little for static ones, but not nothing, since the time of impact has a tolerance.
     w.fat_aabbs[at] = aabb.inflate(if kind == .Static { SPECULATIVE_DISTANCE } else { w.shapes[at].aabb_margin })
+    w.step.grown.set_grow(shape)
 }
 
 /// Puts a shape in the tree of a type of body. With `find_pairs`, or if it is not static, the next step looks for its contacts.

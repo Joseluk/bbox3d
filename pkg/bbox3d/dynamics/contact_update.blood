@@ -1,64 +1,84 @@
 /// The narrow phase: finds where two shapes touch now, or decides that the points of the last step will do.
 namespace bbox3d
 
-/// Where a body is, whatever set it is in.
-@inline
-priv fn sim_place(w: World, code: i32, body: i32) -> (u64, u64) {
-    if code >= 0 { return (AWAKE_SET.to_u64(), code.to_u64()) }
-    if is_static_code(code) { return (STATIC_SET.to_u64(), static_index_of_code(code)) }
-    let b = w.bodies[body.to_u64()]
-    (b.set_index.to_u64(), b.local_index.to_u64())
+/// Where a body is, whatever set it is in. `side` says which body of the contact it is.
+@inline(always)
+priv fn pose_of(w: World, code: i32, contact: u64, side: u64) -> BodyPose {
+    if code >= 0 { return w.step.poses[code.to_u64()] }
+    resting_pose(w, code, contact, side)
+}
+
+/// The same for a body that is static, whose extent does not count, or asleep.
+priv fn resting_pose(w: World, code: i32, contact: u64, side: u64) -> BodyPose {
+    if is_static_code(code) { return BodyPose { max_extent: Vec3.ZERO, ..BodyPose.of(w.sets[STATIC_SET.to_u64()].sims[static_index_of_code(code)]) } }
+    BodyPose.of(w.sim_at(w.contacts[contact].edges[side].body))
+}
+
+/// Lists where the awake bodies are, for `update_awake_contact`.
+pub fn gather_poses(mut w: World) {
+    let awake = AWAKE_SET.to_u64()
+    let n = w.sets[awake].sims.len()
+    grow_to(mut w.step.poses, n, BodyPose {})
+    for i in 0..n { w.step.poses[i] = BodyPose.of(w.sets[awake].sims[i]) }
 }
 
 /// Updates one awake contact, and marks it if its state changed.
 pub fn update_awake_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, will_solve: bool) {
     let at = id.to_u64()
-    let a = w.contacts[at].shape_a.to_u64()
-    let b = w.contacts[at].shape_b.to_u64()
-    if !w.fat_aabbs[a].overlaps(w.fat_aabbs[b]) {
-        w.contacts[at].flags = (w.contacts[at].flags | SIM_DISJOINT) & ~SIM_TOUCHING
-        w.step.changed.set(id)
-        return
+    let c = w.contact_sims[at]
+    // Boxes that overlapped still do if none is new, which saves reading them.
+    if c.flags & SIM_BOXES_OVERLAP == 0 || w.step.grown.get(c.shape_a) || w.step.grown.get(c.shape_b) {
+        if !w.fat_aabbs[c.shape_a.to_u64()].overlaps(w.fat_aabbs[c.shape_b.to_u64()]) {
+            w.contact_sims[at].flags = (c.flags | SIM_DISJOINT) & ~SIM_TOUCHING
+            w.step.changed.set(id)
+            return
+        }
     }
 
-    let code_a = w.contacts[at].sim_code_a
-    let code_b = w.contacts[at].sim_code_b
-    let (set_a, index_a) = sim_place(w, code_a, w.contacts[at].edges[0].body)
-    let (set_b, index_b) = sim_place(w, code_b, w.contacts[at].edges[1].body)
-    let xf_a = w.sets[set_a].sims[index_a].transform
-    let xf_b = w.sets[set_b].sims[index_b].transform
-    let fast = (w.sets[set_a].sims[index_a].flags | w.sets[set_b].sims[index_b].flags) & BODY_IS_FAST != 0
-    let was_touching = w.contacts[at].flags & SIM_TOUCHING != 0
+    let pose_a = pose_of(w, c.sim_code_a, at, 0)
+    let pose_b = pose_of(w, c.sim_code_b, at, 1)
+    let fast = (pose_a.flags | pose_b.flags) & BODY_IS_FAST != 0
+    let touching = c.flags & SIM_TOUCHING != 0
 
     let wanted = SIM_RELATIVE_TRANSFORM_VALID | CONTACT_RECYCLE
-    if !fast && w.contact_recycle_distance > 0.0 && w.contacts[at].flags & wanted == wanted {
-        let tolerance = if was_touching { w.contact_recycle_distance } else { min_f32(w.contact_recycle_distance, SPECULATIVE_DISTANCE) }
-        let extent_a = if is_static_code(code_a) { Vec3.ZERO } else { w.sets[set_a].sims[index_a].max_extent }
-        let extent_b = if is_static_code(code_b) { Vec3.ZERO } else { w.sets[set_b].sims[index_b].max_extent }
-        if barely_moved(w.contacts[at], xf_a, xf_b, extent_a.max(extent_b), tolerance) {
-            w.contacts[at].flags = w.contacts[at].flags | SIM_RECYCLE_HINT
-            if w.contacts[at].manifold_count > 0 {
-                // The solver updates the separations when it reads the points, which saves reading them twice.
-                if will_solve { w.contacts[at].flags = w.contacts[at].flags | SIM_RECYCLED } else {
-                    update_recycled_manifolds(w.contacts[at], mut w.manifolds, w.sets[set_a].sims[index_a], w.sets[set_b].sims[index_b])
-                }
+    if !fast && w.contact_recycle_distance > 0.0 && c.flags & wanted == wanted {
+        let tolerance = if touching { w.contact_recycle_distance } else { min_f32(w.contact_recycle_distance, SPECULATIVE_DISTANCE) }
+        if barely_moved(c, pose_a.transform, pose_b.transform, pose_a.max_extent.max(pose_b.max_extent), tolerance) {
+            // The solver updates the separations when it reads the points, which saves reading them twice.
+            let solver = if touching && will_solve { SIM_RECYCLED } else { 0 }
+            w.contact_sims[at].flags = c.flags | SIM_BOXES_OVERLAP | SIM_RECYCLE_HINT | solver
+            if touching && !will_solve {
+                let a = w.bodies[w.contacts[at].edges[0].body.to_u64()]
+                let b = w.bodies[w.contacts[at].edges[1].body.to_u64()]
+                update_recycled_manifolds(w.contacts[at], c, mut w.manifolds, w.sets[a.set_index.to_u64()].sims[a.local_index.to_u64()],
+                    w.sets[b.set_index.to_u64()].sims[b.local_index.to_u64()])
             }
             w.step.recycled_contacts += 1
             return
         }
     }
+    renew_contact(mut w, mut hooks, id, pose_a, pose_b, touching)
+}
 
-    w.contacts[at].flags = (w.contacts[at].flags & ~(SIM_RECYCLED | SIM_RECYCLE_HINT)) | SIM_RELATIVE_TRANSFORM_VALID
-    w.contacts[at].cached_rotation_a = xf_a.q
-    w.contacts[at].cached_rotation_b = xf_b.q
-    w.contacts[at].cached_relative_pose = xf_a.inv_mul(xf_b)
+/// Computes the points of a contact whose bodies moved, or that is new.
+@inline(never)
+priv fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, pose_a: BodyPose, pose_b: BodyPose, was_touching: bool) {
+    let at = id.to_u64()
+    let xf_a = pose_a.transform
+    let xf_b = pose_b.transform
+    let xf = xf_a.inv_mul(xf_b)
+    let flags = w.contact_sims[at].flags
+    w.contact_sims[at].flags = (flags & ~(SIM_RECYCLED | SIM_RECYCLE_HINT)) | SIM_RELATIVE_TRANSFORM_VALID | SIM_BOXES_OVERLAP
+    w.contact_sims[at].cached_rotation_a = xf_a.q
+    w.contact_sims[at].cached_rotation_b = xf_b.q
+    w.contact_sims[at].cached_position = xf.p
 
-    let touching = update_convex_contact(mut w, mut hooks, id, xf_a, xf_b)
+    let touching = update_convex_contact(mut w, mut hooks, id, xf_a, xf_b, xf)
     if touching {
-        w.contacts[at].flags = w.contacts[at].flags | SIM_TOUCHING
+        w.contact_sims[at].flags = w.contact_sims[at].flags | SIM_TOUCHING
         // From the origins of the bodies to their centers.
-        let center_a = xf_a.q.rotate(w.sets[set_a].sims[index_a].local_center)
-        let center_b = xf_b.q.rotate(w.sets[set_b].sims[index_b].local_center)
+        let center_a = xf_a.q.rotate(pose_a.local_center)
+        let center_b = xf_b.q.rotate(pose_b.local_center)
         let start = w.contacts[at].manifold_start.to_u64()
         for j in 0..w.manifolds.runs[0][start].point_count.to_u64() {
             let mp = w.manifolds.runs[0][start].points[j]
@@ -67,11 +87,11 @@ pub fn update_awake_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, w
             w.manifolds.runs[0][start].points[j].base_separation = mp.separation
         }
     } else {
-        w.contacts[at].flags = w.contacts[at].flags & ~SIM_TOUCHING
+        w.contact_sims[at].flags = w.contact_sims[at].flags & ~SIM_TOUCHING
     }
 
     if touching != was_touching {
-        w.contacts[at].flags = w.contacts[at].flags | (if touching { SIM_STARTED_TOUCHING } else { SIM_STOPPED_TOUCHING })
+        w.contact_sims[at].flags = w.contact_sims[at].flags | (if touching { SIM_STARTED_TOUCHING } else { SIM_STOPPED_TOUCHING })
         w.step.changed.set(id)
     }
 }
@@ -79,17 +99,17 @@ pub fn update_awake_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, w
 /// Whether two bodies moved less than `tolerance` against each other since the points of their contact were computed.
 /// `extent` is how far their shapes reach.
 @inline
-priv fn barely_moved(contact: Contact, xf_a: WorldTransform, xf_b: WorldTransform, extent: Vec3, tolerance: f32) -> bool {
+priv fn barely_moved(contact: ContactSim, xf_a: WorldTransform, xf_b: WorldTransform, extent: Vec3, tolerance: f32) -> bool {
     // The square of the cosine of half the angle that each turned.
     let angle_a = xf_a.q.dot(contact.cached_rotation_a)
     let angle_b = xf_b.q.dot(contact.cached_rotation_b)
     let angular = min_f32(angle_a * angle_a, angle_b * angle_b)
     let xf = xf_a.inv_mul(xf_b)
-    let before = contact.cached_relative_pose
-    let distance_squared = xf.p.distance_squared(before.p)
+    let distance_squared = xf.p.distance_squared(contact.cached_position)
     if !(angular > CONTACT_RECYCLE_ANGULAR_DISTANCE && distance_squared < tolerance * tolerance) { return false }
     let slack = tolerance - distance_squared.sqrt()
-    let arc = before.q.inv_mul(xf.q).v.abs().modified_cross(extent)
+    let before = contact.cached_rotation_a.inv_mul(contact.cached_rotation_b)
+    let arc = before.inv_mul(xf.q).v.abs().modified_cross(extent)
     4.0 * arc.length_squared() < slack * slack
 }
 
@@ -120,11 +140,11 @@ priv fn collide_shapes(mut w: World, contact: u64, a: Geometry, b: Geometry, xf:
 }
 
 /// Computes the points of a contact anew, keeping the impulses of those that were there. Says whether the shapes touch.
-priv fn update_convex_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, xf_a: WorldTransform, xf_b: WorldTransform) -> bool {
+priv fn update_convex_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, xf_a: WorldTransform, xf_b: WorldTransform, xf: Transform) -> bool {
     let at = id.to_u64()
-    let shape_a = w.shapes[w.contacts[at].shape_a.to_u64()]
-    let shape_b = w.shapes[w.contacts[at].shape_b.to_u64()]
-    let local = collide_shapes(mut w, at, shape_a.geometry, shape_b.geometry, xf_a.inv_mul(xf_b))
+    let shape_a = w.shapes[w.contact_sims[at].shape_a.to_u64()]
+    let shape_b = w.shapes[w.contact_sims[at].shape_b.to_u64()]
+    let local = collide_shapes(mut w, at, shape_a.geometry, shape_b.geometry, xf)
     if local.point_count == 0 {
         drop_manifold(mut w, at)
         return false
@@ -180,16 +200,16 @@ priv fn update_convex_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32,
     } else { 0.0 }
     w.contacts[at].tangent_velocity = xf_a.q.rotate(ma.tangent_velocity).sub(xf_b.q.rotate(mb.tangent_velocity))
 
-    if w.contacts[at].flags & SIM_ENABLE_PRE_SOLVE != 0 {
+    if w.contact_sims[at].flags & SIM_ENABLE_PRE_SOLVE != 0 {
         let point = xf_a.p.offset(w.manifolds.runs[0][start].points[0].anchor_a)
-        if !hooks.pre_solve(w.shape_id(w.contacts[at].shape_a), w.shape_id(w.contacts[at].shape_b), point, normal) {
+        if !hooks.pre_solve(w.shape_id(w.contact_sims[at].shape_a), w.shape_id(w.contact_sims[at].shape_b), point, normal) {
             drop_manifold(mut w, at)
-            w.contacts[at].flags = w.contacts[at].flags & ~SIM_RELATIVE_TRANSFORM_VALID
+            w.contact_sims[at].flags = w.contact_sims[at].flags & ~SIM_RELATIVE_TRANSFORM_VALID
             return false
         }
     }
     let hits = (shape_a.flags | shape_b.flags) & SHAPE_HIT_EVENTS != 0
-    w.contacts[at].flags = if hits { w.contacts[at].flags | SIM_ENABLE_HIT_EVENT } else { w.contacts[at].flags & ~SIM_ENABLE_HIT_EVENT }
+    w.contact_sims[at].flags = if hits { w.contact_sims[at].flags | SIM_ENABLE_HIT_EVENT } else { w.contact_sims[at].flags & ~SIM_ENABLE_HIT_EVENT }
     true
 }
 

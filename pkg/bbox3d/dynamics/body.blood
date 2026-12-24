@@ -89,6 +89,20 @@ pub struct BodySim {
     pub body: i32 = NONE,
 }
 
+/// What the narrow phase needs of a body, in a line of memory. Filled from the `BodySim` once in each step.
+@align(64) @derive(Copy)
+pub struct BodyPose {
+    pub transform: WorldTransform = WorldTransform {},
+    pub flags: u32 = 0,
+    pub max_extent: Vec3 = Vec3 {},
+    pub local_center: Vec3 = Vec3 {},
+}
+
+@inline(always)
+pub fn BodyPose.of(sim: BodySim) -> BodyPose {
+    BodyPose { transform: sim.transform, flags: sim.flags, max_extent: sim.max_extent, local_center: sim.local_center }
+}
+
 @inline(always)
 pub fn BodyState.new(linear: Vec3, angular: Vec3, flags: u32) -> BodyState {
     BodyState {

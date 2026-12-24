@@ -125,6 +125,7 @@ pub fn grow_fat_aabb(mut w: World, shape: i32) -> bool {
     let at = shape.to_u64()
     if w.fat_aabbs[at].contains(w.shapes[at].aabb) { return false }
     w.fat_aabbs[at] = w.shapes[at].aabb.inflate(w.shapes[at].aabb_margin)
+    w.step.grown.set_grow(shape)
     true
 }
 

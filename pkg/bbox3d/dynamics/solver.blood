@@ -61,8 +61,8 @@ priv fn prepare_colors(mut w: World, warm: f32) -> bool {
             let lanes: [i32; 8] = [NONE; 8]
             let first = 8 * (i - range.start)
             for lane in 0..std.num.min(8u64, ids.len - first) { lanes[lane] = ids[first + lane] }
-            if prepare_wide_contact(mut w.step.wide[i], mut w.step.wide_rest[i], mut w.step.warm_starts[i], lanes, mut w.contacts, mut w.manifolds.runs[0],
-                w.step.solver_bodies, w.sets[fixed].sims, w.sets[awake].states, warm) { any = true }
+            if prepare_wide_contact(mut w.step.wide[i], mut w.step.wide_rest[i], mut w.step.warm_starts[i], lanes, w.contacts, mut w.contact_sims,
+                mut w.manifolds.runs[0], w.step.solver_bodies, w.sets[fixed].sims, w.sets[awake].states, warm) { any = true }
         }
     }
     any
@@ -79,7 +79,7 @@ pub fn solve_constraints(mut w: World, t: StepTimes) {
     lay_out_colors(mut w)
     prepare_bodies(mut w.step.solver_bodies, mut w.step.motions, mut w.step.gyroscopes, w.sets[awake].sims, w.gravity, t.h)
     let any_restitution = prepare_colors(mut w, warm)
-    if prepare_overflow(mut w.step.overflow, mut w.step.overflow_manifolds, w.graph.colors[overflow].others, mut w.contacts, mut w.manifolds,
+    if prepare_overflow(mut w.step.overflow, mut w.step.overflow_manifolds, w.graph.colors[overflow].others, w.contacts, mut w.contact_sims, mut w.manifolds,
         w.sets[awake].sims, w.sets[fixed].sims, w.sets[awake].states, k, warm) { any_restitution = true }
 
     w.step.velocities.clear()
@@ -113,7 +113,7 @@ pub fn solve_constraints(mut w: World, t: StepTimes) {
 
     let groups = if w.step.colors.is_empty() { 0 } else { w.step.colors[w.step.colors.len() - 1].end }
     w.step.hits.reset(w.contact_ids.capacity().to_u64())
-    let slow = store_overflow(w.step.overflow, w.step.overflow_manifolds, w.contacts, mut w.manifolds, w.hit_event_threshold, mut w.step.hits)
+    let slow = store_overflow(w.step.overflow, w.step.overflow_manifolds, w.contacts, w.contact_sims, mut w.manifolds, w.hit_event_threshold, mut w.step.hits)
     let fast = store_wide(w.step.wide[0..groups], w.step.wide_rest[0..groups], mut w.manifolds.runs[0], w.hit_event_threshold, mut w.step.hits)
     w.step.any_hits = slow || fast
 }
