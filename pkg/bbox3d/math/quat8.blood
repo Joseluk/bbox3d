@@ -40,7 +40,7 @@ pub fn Quatx8.normalize(q: Quatx8) -> Quatx8 {
     let one = std.simd.f32x8.splat(1.0)
     let length_sq = q.dot(q)
     let long = length_sq > std.simd.f32x8.splat(TINY)
-    let s = one / std.simd.f32x8.sqrt(length_sq)
+    let s = one / sqrt_x8(length_sq)
     let v = q.v.scale(s)
     Quatx8 { v: Vec3x8 { x: keep_x8(v.x, long), y: keep_x8(v.y, long), z: keep_x8(v.z, long) }, s: blend_x8(one, s * q.s, long) }
 }
@@ -80,7 +80,7 @@ pub fn Quatx8.twist_angle(q: Quatx8) -> simd<f32, 8> {
 /// As `Quat.swing_angle`.
 @inline(always)
 pub fn Quatx8.swing_angle(q: Quatx8) -> simd<f32, 8> {
-    let x = std.simd.f32x8.sqrt(q.v.z * q.v.z + q.s * q.s)
-    let y = std.simd.f32x8.sqrt(q.v.x * q.v.x + q.v.y * q.v.y)
+    let x = sqrt_x8(q.v.z * q.v.z + q.s * q.s)
+    let y = sqrt_x8(q.v.x * q.v.x + q.v.y * q.v.y)
     std.simd.f32x8.splat(2.0) * atan2_x8(y, x)
 }

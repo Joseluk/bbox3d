@@ -58,7 +58,7 @@ priv fn perp_x8(a: Vec3x8) -> Vec3x8 {
     let mask = (a.x < splat_x8(-0.5)) | (a.x > splat_x8(0.5))
     let p = Vec3x8 { x: keep_x8(a.y, mask), y: blend_x8(a.z, -a.x, mask), z: blend_x8(-a.y, zero, mask) }
     let length_squared = p.dot(p)
-    let s = keep_x8(splat_x8(1.0) / std.simd.f32x8.sqrt(length_squared), length_squared > splat_x8(MIN_DETERMINANT))
+    let s = keep_x8(splat_x8(1.0) / sqrt_x8(length_squared), length_squared > splat_x8(MIN_DETERMINANT))
     p.scale(s)
 }
 
@@ -218,7 +218,7 @@ pub fn prepare_wide_contact(mut c: WideContact, mut rest: WideRest, mut warm_sta
     prepare_warm_start(mut warm_start, c, rest)
 
     // The velocity before the step is only read if somebody needs it.
-    let have_restitution = (rest.restitution > splat_x8(0.0)).any()
+    let have_restitution = any_x8(rest.restitution > splat_x8(0.0))
     if rest.hit_lanes != 0 || have_restitution {
         note_approach(c, mut rest, states.gather_velocities([], c.index_a), states.gather_velocities([], c.index_b))
     }
@@ -359,7 +359,7 @@ priv fn prepare_manifold_x8(mut c: WideContact, mut rest: WideRest, sides: WideS
     c.center_b = center_b
     for j in 0..c.point_count.to_u64() {
         let d = c.points[j].anchor_a.sub(center_a)
-        c.points[j].lever_arm = keep_x8(std.simd.f32x8.sqrt(d.dot(d)), point_counts > std.simd.i32x8.splat(j.to_i32()))
+        c.points[j].lever_arm = keep_x8(sqrt_x8(d.dot(d)), point_counts > std.simd.i32x8.splat(j.to_i32()))
     }
 
     let rt_a1 = center_a.cross(tangent1)
@@ -372,7 +372,7 @@ priv fn prepare_manifold_x8(mut c: WideContact, mut rest: WideRest, sides: WideS
     let kyy = m_a + m_b + rt_a2.dot(i_rt_a2) + rt_b2.dot(i_rt_b2)
     let kxy = rt_a1.dot(i_rt_a2) + rt_b1.dot(i_rt_b2)
     let det = kxx * kyy - kxy * kxy
-    let inv_det = keep_x8(one / det, (std.simd.f32x8.abs(det) > splat_x8(MIN_DETERMINANT)) & friction_valid)
+    let inv_det = keep_x8(one / det, (abs_x8(det) > splat_x8(MIN_DETERMINANT)) & friction_valid)
     c.tangent_mass = SymMatrix2x8 { cxx: inv_det * kyy, cxy: -(inv_det * kxy), cyy: inv_det * kxx }
 
     let k_twist = normal.dot(i_ab.mul_vec(normal))

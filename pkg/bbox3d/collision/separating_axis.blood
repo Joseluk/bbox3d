@@ -66,7 +66,7 @@ priv fn wide_support(soa: [f32], stride: u64, direction: Vec3, bias: f32) -> (f3
     let i: u64 = 0
     while i < stride {
         let value = wide_bias - d.dot(Vec3x8.load(xs, ys, zs, i))
-        least = std.simd.f32x8.min(least, embed_index_x8(value, i.to_u32(), HULL_BIT_COUNT))
+        least = min_x8(least, embed_index_x8(value, i.to_u32(), HULL_BIT_COUNT))
         i = i + 8
     }
     let v = min_index_x8(least, HULL_BIT_COUNT).to_u64()
@@ -113,8 +113,8 @@ priv fn keep_edges(mut masks: [u32; 16], hull: Hull, point: Vec3, bound: f32) ->
         // How far the point is in front of both faces.
         let a1 = e.normal1.dot(p) - e.offset1
         let a2 = e.normal2.dot(p) - e.offset2
-        let hi = std.simd.f32x8.max(a1, a2)
-        let lo = std.simd.f32x8.min(a1, a2)
+        let hi = max_x8(a1, a2)
+        let lo = min_x8(a1, a2)
         // With u above zero the arc goes higher than its ends, and there f(t)^2 (1 - c^2) = hi^2 (1 - c^2) + u^2.
         let u = lo - e.cosine * hi
         let s = one - e.cosine * e.cosine
@@ -394,17 +394,17 @@ priv fn best_edge_pair(
             let bdc = load3(s.n1, k).dot(dc)
             // The arcs between the normals of both edges must cross, and the edges not be parallel.
             let crossing = (cba * dba < eps) & (adc * bdc < eps) & (cba * bdc < eps)
-            let across = std.simd.f32x8.max(cba * cba, dba * dba) > std.simd.f32x8.load_slice(s.tolerance, k)
+            let across = max_x8(cba * cba, dba * dba) > std.simd.f32x8.load_slice(s.tolerance, k)
             let mask = crossing & across
-            if mask.any() {
+            if any_x8(mask) {
                 // Where they cross is between the two normals of B.
                 let t = -cba / (dba - cba)
                 let n = c.mul_add(t, d.sub(c))
-                let inverse = std.simd.f32x8.splat(1.0) / std.simd.f32x8.sqrt(n.dot(n))
+                let inverse = std.simd.f32x8.splat(1.0) / sqrt_x8(n.dot(n))
                 n = n.scale(inverse)
                 let support = load3(s.start, k).add(start_b).dot(n)
                 let separation = -blend_x8(infinity, support, mask)
-                if (separation > std.simd.f32x8.splat(q.edge.separation)).any() {
+                if any_x8(separation > std.simd.f32x8.splat(q.edge.separation)) {
                     // In the order of the lanes, so that of two alike the first wins.
                     let found: [f32; 8] = std.simd.f32x8.to_array(separation)
                     for lane in 0..8 {

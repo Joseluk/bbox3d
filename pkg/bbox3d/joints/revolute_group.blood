@@ -101,7 +101,7 @@ priv fn RevoluteGroup.look(mut g: RevoluteGroup, a: Deltax8, b: Deltax8) {
     let q_a = a.dq.mul(g.q_a)
     // On the same side of the sphere, for an angle from -pi to pi.
     let rel_q = q_a.inv_mul(q_a.nearer(b.dq.mul(g.q_b)))
-    if (g.springs | g.limits).any() {
+    if any_x8(g.springs | g.limits) {
         g.angle = rel_q.twist_angle()
         g.error = unwind_angle_x8(g.angle - g.target_angle)
     }
@@ -125,7 +125,7 @@ priv fn RevoluteGroup.look(mut g: RevoluteGroup, a: Deltax8, b: Deltax8) {
 /// As `RevoluteSolver.solve`, up to the points.
 @inline
 priv fn RevoluteGroup.solve(mut g: RevoluteGroup, mut p: JointPairx8, step: JointStep, use_bias: bool) {
-    if g.axial.any() { g.solve_axis(mut p, step, use_bias) }
+    if any_x8(g.axial) { g.solve_axis(mut p, step, use_bias) }
 
     let speed = p.w_b.sub(p.w_a)
     let bias_x = splat_x8(0.0)
@@ -163,7 +163,7 @@ priv fn RevoluteGroup.solve_axis(mut g: RevoluteGroup, mut p: JointPairx8, step:
     let speed = p.w_b.sub(p.w_a).dot(axis)
     let total = splat_x8(0.0)
 
-    if g.springs.any() {
+    if any_x8(g.springs) {
         let most = h * g.max_spring_torque
         let old = g.spring_impulse
         let impulse = Rowx8.soft(g.spring, g.error).impulse(g.axial_mass, speed, old)
@@ -176,7 +176,7 @@ priv fn RevoluteGroup.solve_axis(mut g: RevoluteGroup, mut p: JointPairx8, step:
         total = blend_x8(total, total + impulse, g.springs)
     }
 
-    if g.motors.any() {
+    if any_x8(g.motors) {
         let old = g.motor_impulse
         let most = g.max_motor_torque * h
         let impulse = clamp_x8(-g.axial_mass * (speed - g.motor_speed), -most - old, most - old)
@@ -185,7 +185,7 @@ priv fn RevoluteGroup.solve_axis(mut g: RevoluteGroup, mut p: JointPairx8, step:
         total = blend_x8(total, total + impulse, g.motors)
     }
 
-    if g.limits.any() {
+    if any_x8(g.limits) {
         let old_lower = g.lower_impulse
         let row = Rowx8.limit(g.angle - g.lower_angle, g.points.softness, step, use_bias)
         let lower = max_x8(row.impulse(g.axial_mass, speed, old_lower), -old_lower)
@@ -207,11 +207,11 @@ priv fn RevoluteGroup.solve_axis(mut g: RevoluteGroup, mut p: JointPairx8, step:
 
 /// As `push_sphericals`.
 pub fn push_revolutes<B: MovingBodies>(mut states: B, shared: [SharedState], mut groups: [RevoluteGroup], step: JointStep) {
-    for i in 0..groups.len {
-        let p = JointPairx8.load(states, shared, groups[i].points)
-        groups[i].solve(mut p, step, true)
-        p.hold_points(mut groups[i].points, true)
-        p.store(mut states, shared, groups[i].points)
+    for g in mut groups {
+        let p = JointPairx8.load(states, shared, g.points)
+        g.solve(mut p, step, true)
+        p.hold_points(mut g.points, true)
+        p.store(mut states, shared, g.points)
     }
 }
 

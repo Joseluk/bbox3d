@@ -195,7 +195,7 @@ pub fn SymMatrix3x8.invert(m: SymMatrix3x8) -> SymMatrix3x8 {
     let cyz = m.cxy * m.cxz - m.cxx * m.cyz
     let czz = m.cxx * m.cyy - m.cxy * m.cxy
     let det = m.cxx * cxx + (m.cxy * cxy + m.cxz * cxz)
-    let inv_det = keep_x8(splat_x8(1.0) / det, std.simd.f32x8.abs(det) > splat_x8(MIN_DETERMINANT))
+    let inv_det = keep_x8(splat_x8(1.0) / det, abs_x8(det) > splat_x8(MIN_DETERMINANT))
     SymMatrix3x8 { cxx: inv_det * cxx, cxy: inv_det * cxy, cxz: inv_det * cxz, cyy: inv_det * cyy, cyz: inv_det * cyz, czz: inv_det * czz }
 }
 
@@ -210,7 +210,7 @@ pub fn inv_rotate_x8(q_v: Vec3x8, q_s: simd<f32, 8>, a: Vec3x8) -> Vec3x8 {
 
 /// Zero in every lane, whatever its sign.
 @inline(always)
-pub fn all_zero_x8(a: simd<f32, 8>) -> bool { (a == splat_x8(0.0)).all() }
+pub fn all_zero_x8(a: simd<f32, 8>) -> bool { all_x8(a == splat_x8(0.0)) }
 
 /// `b` where the mask is set, and `a` elsewhere.
 @inline(always)

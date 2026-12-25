@@ -60,7 +60,7 @@ pub fn Matrix3x8.det(m: Matrix3x8) -> simd<f32, 8> { m.cx.dot(m.cy.cross(m.cz)) 
 @inline(always)
 pub fn Matrix3x8.invert(m: Matrix3x8) -> Matrix3x8 {
     let det = m.det()
-    let has_one = std.simd.f32x8.abs(det) > std.simd.f32x8.splat(TINY)
+    let has_one = abs_x8(det) > std.simd.f32x8.splat(TINY)
     let inv_det = std.simd.f32x8.splat(1.0) / det
     Matrix3x8 {
         cx: keep3_x8(m.cy.cross(m.cz).scale(inv_det), has_one),

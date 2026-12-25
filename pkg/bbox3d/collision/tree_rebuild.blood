@@ -19,8 +19,8 @@ priv fn partition_mid(mut items: [TreeItem], mut below: Vec<u64>) -> u64 {
     let upper = lower
     for i in 1..count {
         let center = item_lanes(items[i])
-        lower = std.simd.f32x4.min(lower, center)
-        upper = std.simd.f32x4.max(upper, center)
+        lower = min_x4(lower, center)
+        upper = max_x4(upper, center)
     }
     let d = Vec3V { v: upper - lower }.to_vec3()
     let c = Vec3V { v: (lower + upper) * std.simd.f32x4.splat(0.5) }.to_vec3()

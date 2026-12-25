@@ -100,7 +100,7 @@ pub struct ContactSurface {
 /// other hull, or the ball around that box's center, stays in front of it, they are known to be apart without looking at either.
 ///
 /// If the second shape is round, the plane touches the first one where they were nearest, `extents` goes from the center of the second one to an
-/// end of it, and `radius` is its radius.
+/// end of it, and `end_radius` is how round it is there.
 @align(16) @derive(Copy)
 pub struct ContactGap {
     /// Of the face, in the frame of its body.
@@ -112,4 +112,5 @@ pub struct ContactGap {
     pub center: Vec3 = Vec3 {},
     pub radius: f32 = 0.0,
     pub extents: Vec3 = Vec3 {},
+    pub end_radius: f32 = 0.0,
 }

@@ -121,14 +121,14 @@ priv fn find_survivors<S: TriangleSurface>(
         let keep: u32 = (1u32 << lanes.to_u32()) - 1
         if has_hull {
             let low = Vec3x8 {
-                x: std.simd.f32x8.min(v[0].x, std.simd.f32x8.min(v[1].x, v[2].x)) - wide_margin,
-                y: std.simd.f32x8.min(v[0].y, std.simd.f32x8.min(v[1].y, v[2].y)) - wide_margin,
-                z: std.simd.f32x8.min(v[0].z, std.simd.f32x8.min(v[1].z, v[2].z)) - wide_margin,
+                x: min_x8(v[0].x, min_x8(v[1].x, v[2].x)) - wide_margin,
+                y: min_x8(v[0].y, min_x8(v[1].y, v[2].y)) - wide_margin,
+                z: min_x8(v[0].z, min_x8(v[1].z, v[2].z)) - wide_margin,
             }
             let high = Vec3x8 {
-                x: std.simd.f32x8.max(v[0].x, std.simd.f32x8.max(v[1].x, v[2].x)) + wide_margin,
-                y: std.simd.f32x8.max(v[0].y, std.simd.f32x8.max(v[1].y, v[2].y)) + wide_margin,
-                z: std.simd.f32x8.max(v[0].z, std.simd.f32x8.max(v[1].z, v[2].z)) + wide_margin,
+                x: max_x8(v[0].x, max_x8(v[1].x, v[2].x)) + wide_margin,
+                y: max_x8(v[0].y, max_x8(v[1].y, v[2].y)) + wide_margin,
+                z: max_x8(v[0].z, max_x8(v[1].z, v[2].z)) + wide_margin,
             }
             let apart = (high.x < lower.x) | (low.x > upper.x) | (high.y < lower.y) | (low.y > upper.y) | (high.z < lower.z) | (low.z > upper.z)
             let gone = keep & apart.bitmask()

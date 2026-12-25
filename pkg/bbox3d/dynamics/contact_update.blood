@@ -153,10 +153,12 @@ priv fn remember_round_gap(w: ShapeViews, contact: Contact, c: ContactSim, norma
     let ends = w.shapes[c.shape_b.to_u64()].geometry.core_points()
     let center = ends[0].lerp(ends[1], 0.5)
     let half = ends[1].sub(center)
-    let radius = w.shapes[c.shape_b.to_u64()].geometry.radius()
+    let end_radius = w.shapes[c.shape_b.to_u64()].geometry.radius()
     // As for faces, much more than what rounding can do.
-    let slack = LINEAR_SLOP + GAP_ROUNDING * (abs_f32(top) + center.abs().add(half.abs()).dot(Vec3.ONE) + radius)
-    gap = ContactGap { normal: normal, offset: top + SPECULATIVE_DISTANCE + slack, center: center, radius: radius, extents: half }
+    let slack = LINEAR_SLOP + GAP_ROUNDING * (abs_f32(top) + center.abs().add(half.abs()).dot(Vec3.ONE) + end_radius)
+    gap = ContactGap {
+        normal: normal, offset: top + SPECULATIVE_DISTANCE + slack, center: center, radius: half.length() + end_radius, extents: half, end_radius: end_radius,
+    }
     SIM_GAP_ROUND
 }
 

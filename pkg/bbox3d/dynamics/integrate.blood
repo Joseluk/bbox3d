@@ -168,7 +168,7 @@ priv fn turn_gyroscopes<B: MovingBodies>(mut states: B, shared: [SharedState], g
 priv fn solve3_x8(cx: Vec3x8, cy: Vec3x8, cz: Vec3x8, a: Vec3x8) -> Vec3x8 {
     let yz = cy.cross(cz)
     let det = cx.dot(yz)
-    let has_inverse = std.simd.f32x8.abs(det) > splat_x8(MIN_DETERMINANT)
+    let has_inverse = abs_x8(det) > splat_x8(MIN_DETERMINANT)
     let inv_det = splat_x8(1.0) / det
     Vec3x8 {
         x: keep_x8(inv_det * yz.dot(a), has_inverse),
@@ -221,13 +221,13 @@ priv fn move_eight(mut s: [BodyState], limits: SpeedLimits) {
     let angular_squared = angular.dot(angular)
     let too_fast = linear_squared > limits.linear_squared
     let turns_too_fast = angular_squared > limits.angular_squared
-    if (too_fast | turns_too_fast).any() {
+    if any_x8(too_fast | turns_too_fast) {
         let one = splat_x8(1.0)
         let bits = to_bits_x8(flags)
         let may_turn_fast = (bits & std.simd.u32x8.splat(BODY_ALLOW_FAST_ROTATION)) != std.simd.u32x8.splat(0)
         turns_too_fast = turns_too_fast & !may_turn_fast
-        linear = linear.scale(blend_x8(one, limits.linear / std.simd.f32x8.sqrt(linear_squared), too_fast))
-        angular = angular.scale(blend_x8(one, limits.angular / std.simd.f32x8.sqrt(angular_squared), turns_too_fast))
+        linear = linear.scale(blend_x8(one, limits.linear / sqrt_x8(linear_squared), too_fast))
+        angular = angular.scale(blend_x8(one, limits.angular / sqrt_x8(angular_squared), turns_too_fast))
         flags = from_bits_x8(std.simd.u32x8.select(too_fast | turns_too_fast, bits | std.simd.u32x8.splat(BODY_IS_SPEED_CAPPED), bits))
         let rows = transpose_x8([linear.x, linear.y, linear.z, splat_x8(0.0), angular.x, angular.y, angular.z, splat_x8(0.0)])
         for i in 0..8u64 { s[i].velocity = rows[i] }

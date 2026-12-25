@@ -198,13 +198,14 @@ priv fn push_manifold_x8(mut c: WideContact, mut a: Velocityx8, mut b: Velocityx
 priv fn solve_one<B: MovingBodies>(mut states: B, shared: [SharedState], mut c: WideContact, mut rest: WideRest, inv_h: simd<f32, 8>) {
     let a = states.gather_velocities(shared, c.index_a)
     let b = states.gather_velocities(shared, c.index_b)
-    solve_manifold_x8(mut c, mut rest, mut a, mut b, states.gather_deltas(shared, c.index_a), states.gather_deltas(shared, c.index_b), inv_h)
+    let drift = Driftx8.new(c.normal, states.gather_deltas(shared, c.index_a), states.gather_deltas(shared, c.index_b))
+    solve_manifold_x8(mut c, mut rest, mut a, mut b, drift, inv_h)
     states.scatter_velocities(shared, c.index_a, a.v, a.w)
     states.scatter_velocities(shared, c.index_b, b.v, b.w)
 }
 
 @inline(always)
-priv fn solve_manifold_x8(mut c: WideContact, mut rest: WideRest, mut a: Velocityx8, mut b: Velocityx8, delta_a: Deltax8, delta_b: Deltax8, inv_h: simd<f32, 8>) {
+priv fn solve_manifold_x8(mut c: WideContact, mut rest: WideRest, mut a: Velocityx8, mut b: Velocityx8, drift: Driftx8, inv_h: simd<f32, 8>) {
     let zero = splat_x8(0.0)
     let one = splat_x8(1.0)
     let epsilon = splat_x8(std.f32.EPSILON)
@@ -215,7 +216,6 @@ priv fn solve_manifold_x8(mut c: WideContact, mut rest: WideRest, mut a: Velocit
 
     let inv_mass = c.inv_mass_a + c.inv_mass_b
     let normal = c.normal
-    let drift = Driftx8.new(normal, delta_a, delta_b)
 
     let dv = v_b.sub(v_a)
     let normal_velocity = normal.dot(dv)
@@ -260,7 +260,7 @@ priv fn solve_manifold_x8(mut c: WideContact, mut rest: WideRest, mut a: Velocit
         let max_impulse = rest.rolling_resistance * total_normal_impulse
         let length_squared = sum.dot(sum)
         let mask = length_squared > epsilon + max_impulse * max_impulse
-        let normalize = max_impulse / (std.simd.f32x8.sqrt(length_squared) + epsilon)
+        let normalize = max_impulse / (sqrt_x8(length_squared) + epsilon)
         let scaled = sum.scale(blend_x8(one, normalize, mask))
         let new = Vec3x8 { x: keep_x8(scaled.x, rest.rolling_mask), y: keep_x8(scaled.y, rest.rolling_mask), z: keep_x8(scaled.z, rest.rolling_mask) }
         rest.rolling_impulse = new
@@ -292,7 +292,7 @@ priv fn solve_manifold_x8(mut c: WideContact, mut rest: WideRest, mut a: Velocit
     let max_impulse = c.friction * total_normal_impulse
     let length_squared = new_x * new_x + new_y * new_y
     let mask = length_squared > max_impulse * max_impulse
-    let normalize = max_impulse / (std.simd.f32x8.sqrt(length_squared) + epsilon)
+    let normalize = max_impulse / (sqrt_x8(length_squared) + epsilon)
     let scale = blend_x8(one, normalize, mask)
     new_x = scale * new_x
     new_y = scale * new_y

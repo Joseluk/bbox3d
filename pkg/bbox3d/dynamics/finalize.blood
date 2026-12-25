@@ -98,7 +98,7 @@ priv fn new_places(states: [BodyState], sims: [BodySim]) -> [NewPlace; 8] {
 }
 
 @inline(always)
-priv fn length_x8(a: Vec3x8) -> simd<f32, 8> { std.simd.f32x8.sqrt(a.dot(a)) }
+priv fn length_x8(a: Vec3x8) -> simd<f32, 8> { sqrt_x8(a.dot(a)) }
 
 /// How far a turn by `a` moves what is `extent` from the center along each axis, at most.
 @inline(always)

@@ -142,13 +142,13 @@ pub fn test_bounds_triangles_overlap(center: Vec3V, extent: Vec3V, corners: [Vec
     let lower = Vec3x8 { x: min_x8(v1.x, min_x8(v2.x, v3.x)), y: min_x8(v1.y, min_x8(v2.y, v3.y)), z: min_x8(v1.z, min_x8(v2.z, v3.z)) }.sub(half)
     let upper = Vec3x8 { x: max_x8(v1.x, max_x8(v2.x, v3.x)), y: max_x8(v1.y, max_x8(v2.y, v3.y)), z: max_x8(v1.z, max_x8(v2.z, v3.z)) }.add(half)
     let apart = above_zero(lower) | (upper.x < zero) | (upper.y < zero) | (upper.z < zero)
-    if apart.all() { return 0 }
+    if all_x8(apart) { return 0 }
 
     let edge1 = v2.sub(v1)
     let edge2 = v3.sub(v2)
     let edge3 = v1.sub(v3)
     let normal = edge1.cross(edge2)
-    apart = apart | (std.simd.f32x8.abs(normal.dot(v1)) - normal.abs().dot(half) > zero)
+    apart = apart | (abs_x8(normal.dot(v1)) - normal.abs().dot(half) > zero)
     apart = apart | edges_part(edge1, v1.add(v3), edge3, half) | edges_part(edge2, v1.add(v2), edge1, half) | edges_part(edge3, v2.add(v3), edge2, half)
     apart.bitmask() ^ 255
 }

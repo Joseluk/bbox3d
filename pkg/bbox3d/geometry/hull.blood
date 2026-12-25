@@ -103,7 +103,7 @@ pub fn Hull.support_vertex(h: Hull, direction: Vec3) -> u64 {
     let least = std.simd.f32x8.splat(-std.f32.MAX)
     if stride == 8 {
         // A box, or not much more. What does not compare is never the most, and if nothing is, it is the first vertex.
-        let dots = std.simd.f32x8.max(d.dot(Vec3x8.load(xs, ys, zs, 0)), least)
+        let dots = max_x8(d.dot(Vec3x8.load(xs, ys, zs, 0)), least)
         return (dots == max_lane_x8(dots)).bitmask().trailing_zeros().to_u64() & 7
     }
     let eight = std.simd.f32x8.splat(8.0)

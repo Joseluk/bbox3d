@@ -92,7 +92,7 @@ priv fn PointMassx8.new(g: JointGroup) -> PointMassx8 {
     let det = kxx * cxx + kxy * cxy + kxz * cxz
     PointMassx8 {
         m: SymMatrix3x8 { cxx: cxx, cxy: cxy, cxz: cxz, cyy: cyy, cyz: cyz, czz: czz },
-        factor: keep_x8(splat_x8(1.0) / det, std.simd.f32x8.abs(det) > splat_x8(TINY)),
+        factor: keep_x8(splat_x8(1.0) / det, abs_x8(det) > splat_x8(TINY)),
     }
 }
 

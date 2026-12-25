@@ -50,7 +50,7 @@ priv fn hull_face_axis(t: TriangleSides, hull: Hull) -> SeparatingAxis {
     let i: u64 = 0
     while i < stride {
         let n = Vec3x8.load(xs, ys, zs, i)
-        let lowest = std.simd.f32x8.min(n.dot(c2), std.simd.f32x8.min(n.dot(c1), n.dot(c0)))
+        let lowest = min_x8(n.dot(c2), min_x8(n.dot(c1), n.dot(c0)))
         let separation = lowest - std.simd.f32x8.load_slice(hull.soa_offsets, i)
         let better = separation > most
         most = blend_x8(most, separation, better)
@@ -97,19 +97,19 @@ priv fn edge_pair_axis(t: TriangleSides, hull: Hull) -> SeparatingAxis {
             let cab = n1.dot(edges[j])
             let dab = n2.dot(edges[j])
             let crossing = (cab * dab < zero) & (cab * bcd > zero)
-            let across = std.simd.f32x8.max(cab * cab, dab * dab) >= std.simd.f32x8.splat(tolerances[j])
+            let across = max_x8(cab * cab, dab * dab) >= std.simd.f32x8.splat(tolerances[j])
             let valid = crossing & across
-            if !valid.any() { continue }
+            if !any_x8(valid) { continue }
             let u = cab / (cab - dab)
             let axis = n1.scale(one - u).mul_add(u, n2)
             let length_squared = axis.x * axis.x + axis.y * axis.y + axis.z * axis.z
-            let inverse = keep_x8(one / std.simd.f32x8.sqrt(length_squared), length_squared > std.simd.f32x8.splat(TINY))
+            let inverse = keep_x8(one / sqrt_x8(length_squared), length_squared > std.simd.f32x8.splat(TINY))
             let separation = axis.scale(inverse).dot(corners[j].sub(lines[group].start))
             let better = valid & (separation > separations)
             separations = blend_x8(separations, separation, better)
             sides = blend_x8(sides, std.simd.f32x8.splat(j.to_f32()), better)
         }
-        if !(separations > std.simd.f32x8.splat(most)).any() { continue }
+        if !any_x8(separations > std.simd.f32x8.splat(most)) { continue }
         let lane = (separations == max_lane_x8(separations)).bitmask().trailing_zeros().to_u64()
         most = separations.lane(lane)
         best_edge = 2 * (8 * group + lane)

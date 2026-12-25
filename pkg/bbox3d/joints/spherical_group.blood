@@ -98,7 +98,7 @@ priv fn SphericalTurn.new(joints: [SphericalJoint], g: JointGroup, frames: Joint
     let lean = cone_axis.cross(frames.q_b.rotate(axis_z)).normalize()
     let swing_axis = blend3_x8(Vec3x8 { x: b[1], y: b[2], z: b[3] }, lean, lanes_of(cones))
     let q = frames.q_a.inv_mul(frames.q_b)
-    let half_tangent = std.simd.f32x8.sqrt((q.v.x * q.v.x + q.v.y * q.v.y) / (q.v.z * q.v.z + q.s * q.s))
+    let half_tangent = sqrt_x8((q.v.x * q.v.x + q.v.y * q.v.y) / (q.v.z * q.v.z + q.s * q.s))
     let twist_axis = blend3_x8(Vec3x8 { x: b[4], y: b[5], z: b[6] }, cone_axis.mul_add(half_tangent, lean.cross(cone_axis)), lanes_of(twists))
 
     let kept = if step.warm_starting { frames.can_turn } else { lanes_of(0) }
@@ -131,21 +131,20 @@ priv fn SphericalTurn.angular_impulse(t: SphericalTurn) -> Vec3x8 {
 priv fn SphericalTurn.look(mut t: SphericalTurn, a: Deltax8, b: Deltax8) {
     let q_a = a.dq.mul(t.q_a)
     let rel_q = q_a.inv_mul(b.dq.mul(t.q_b))
-    if t.springs.any() { t.error = q_a.rotate(rel_q.delta_rotation(t.target_rotation)).neg() }
-    if t.motors.any() { t.wanted = q_a.rotate(t.motor_velocity) }
-    if t.twists.any() { t.twist = rel_q.twist_angle() }
-    if t.cones.any() { t.swing = rel_q.swing_angle() }
+    if any_x8(t.springs) { t.error = q_a.rotate(rel_q.delta_rotation(t.target_rotation)).neg() }
+    if any_x8(t.motors) { t.wanted = q_a.rotate(t.motor_velocity) }
+    if any_x8(t.twists) { t.twist = rel_q.twist_angle() }
+    if any_x8(t.cones) { t.swing = rel_q.swing_angle() }
 }
 
 /// As `solve_spherical_rotation`.
 @inline
 priv fn SphericalTurn.solve(mut t: SphericalTurn, mut p: JointPairx8, g: JointGroup, step: JointStep, use_bias: bool) {
-    let zero = splat_x8(0.0)
     let inv_inertia = g.inv_i_a.add(g.inv_i_b)
     let speed = p.w_b.sub(p.w_a)
     let total = Vec3x8.zero()
 
-    if t.springs.any() {
+    if any_x8(t.springs) {
         let rhs = speed.add(t.error.scale(t.spring.bias_rate))
         let impulse = t.rotation_mass.mul_vec(rhs).scale(-t.spring.mass_scale).mul_sub(t.spring.impulse_scale, t.spring_impulse)
         t.spring_impulse = blend3_x8(t.spring_impulse, t.spring_impulse.add(impulse), t.springs)
@@ -153,7 +152,7 @@ priv fn SphericalTurn.solve(mut t: SphericalTurn, mut p: JointPairx8, g: JointGr
         total = total.add(keep3_x8(impulse, t.springs))
     }
 
-    if t.motors.any() {
+    if any_x8(t.motors) {
         let new = t.motor_impulse.add(t.rotation_mass.mul_vec(speed.sub(t.wanted)).neg())
         let length = new.length()
         let most = t.max_motor_torque * splat_x8(step.h)
@@ -164,7 +163,7 @@ priv fn SphericalTurn.solve(mut t: SphericalTurn, mut p: JointPairx8, g: JointGr
         total = total.add(keep3_x8(impulse, t.motors))
     }
 
-    if t.twists.any() {
+    if any_x8(t.twists) {
         let axis = t.twist_axis
         let response = inv_inertia.mul_vec(axis)
 
@@ -184,7 +183,7 @@ priv fn SphericalTurn.solve(mut t: SphericalTurn, mut p: JointPairx8, g: JointGr
         total = blend3_x8(total, total.mul_sub(upper, axis), t.twists)
     }
 
-    if t.cones.any() {
+    if any_x8(t.cones) {
         let axis = t.swing_axis
         let old = t.swing_impulse
         let row = Rowx8.limit(t.cone_angle - t.swing, g.softness, step, use_bias)
@@ -198,11 +197,11 @@ priv fn SphericalTurn.solve(mut t: SphericalTurn, mut p: JointPairx8, g: JointGr
 
 /// The first solve of a sub-step, with the bodies where `relax_sphericals` left them.
 pub fn push_sphericals<B: MovingBodies>(mut states: B, shared: [SharedState], mut groups: [SphericalGroup], mut turns: Vec<SphericalTurn>, step: JointStep) {
-    for i in 0..groups.len {
-        let p = JointPairx8.load(states, shared, groups[i].points)
-        if groups[i].turn != NONE { turns[groups[i].turn.to_u64()].solve(mut p, groups[i].points, step, true) }
-        p.hold_points(mut groups[i].points, true)
-        p.store(mut states, shared, groups[i].points)
+    for g in mut groups {
+        let p = JointPairx8.load(states, shared, g.points)
+        if g.turn != NONE { turns[g.turn.to_u64()].solve(mut p, g.points, step, true) }
+        p.hold_points(mut g.points, true)
+        p.store(mut states, shared, g.points)
     }
 }
 

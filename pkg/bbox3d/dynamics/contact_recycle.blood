@@ -114,7 +114,9 @@ priv struct SortedOut {
 
 /// Says of the first `count` of `ids` which contacts are still good, because their bodies moved so little against each other since
 /// the points were computed, and which of the others are of shapes that the same plane still parts.
-@inline(always)
+///
+/// By itself, and not a part of who calls it: there the small functions that it uses would be too deep to become a part of the loop.
+@inline(never)
 priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
     let zero = std.simd.f32x8.splat(0.0)
     // A lane that stays zero has no tolerance and no gap, so it is neither.
@@ -144,12 +146,12 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
         if c.flags & SIM_ANY_GAP != 0 {
             let g = w.contact_gaps[at]
             faces[lane] = std.simd.f32x8.from_array([g.normal.x, g.normal.y, g.normal.z, g.offset, g.center.x, g.center.y, g.center.z, g.radius])
-            sizes[lane] = std.simd.f32x8.from_array([g.extents.x, g.extents.y, g.extents.z, 0.0, 0.0, 0.0, 0.0, 0.0])
+            sizes[lane] = std.simd.f32x8.from_array([g.extents.x, g.extents.y, g.extents.z, g.end_radius, 0.0, 0.0, 0.0, 0.0])
         }
         let a = pose_of(w, c.sim_code_a, at, 0)
         let b = pose_of(w, c.sim_code_b, at, 1)
         let (ra, rb, p) = (c.cached_rotation_a, c.cached_rotation_b, c.cached_position)
-        let extent = std.simd.f32x4.max(a.max_extent, b.max_extent)
+        let extent = max_x4(a.max_extent, b.max_extent)
         let tolerance = tolerances[((c.flags / SIM_TOUCHING) & 1).to_u64()]
         turns_before[lane] = std.simd.f32x8.from_array([ra.v.x, ra.v.y, ra.v.z, ra.s, rb.v.x, rb.v.y, rb.v.z, rb.s])
         turns[lane] = join_x4(a.rotation, b.rotation)
@@ -185,14 +187,13 @@ priv fn if_in_front(faces: [simd<f32, 8>; 8], sizes: [simd<f32, 8>; 8], now_a: Q
     let f = transpose_x8(faces)
     let s = transpose_x8(sizes)
     let normal = blend_quat(now_a, now_b, on_b).rotate(Vec3x8 { x: f[0], y: f[1], z: f[2] })
-    let back = between.neg()
-    let way = Vec3x8 { x: blend_x8(between.x, back.x, on_b), y: blend_x8(between.y, back.y, on_b), z: blend_x8(between.z, back.z, on_b) }
-    // The normal in the frame of the other hull, where its box is straight.
+    let way = blend3_x8(between, between.neg(), on_b)
+    // The normal in the frame of the other shape, where its box is straight.
     let local = blend_quat(now_b, now_a, on_b).inv_rotate(normal)
     let center = normal.dot(way) + local.dot(Vec3x8 { x: f[4], y: f[5], z: f[6] })
-    // Both hold all of the hull, so the lesser of them does too.
+    // Both hold all of a hull, so the lesser of them does too.
     let extents = Vec3x8 { x: s[0], y: s[1], z: s[2] }
-    let reach = blend_x8(min_x8(local.abs().dot(extents), f[7]), std.simd.f32x8.abs(local.dot(extents)) + f[7], round)
+    let reach = blend_x8(min_x8(local.abs().dot(extents), f[7]), abs_x8(local.dot(extents)) + s[3], round)
     let far = between.abs()
     (center - reach > f[3] + std.simd.f32x8.splat(GAP_ROUNDING) * (far.x + far.y + far.z)).bitmask()
 }
@@ -211,13 +212,13 @@ priv fn if_barely_moved(turns_before: [simd<f32, 8>; 8], reaches: [simd<f32, 8>;
     // The square of the cosine of half the angle that each turned.
     let angle_a = now_a.dot(before_a)
     let angle_b = now_b.dot(before_b)
-    let angular = std.simd.f32x8.min(angle_a * angle_a, angle_b * angle_b)
+    let angular = min_x8(angle_a * angle_a, angle_b * angle_b)
     let moved = position_before.sub(position)
     let distance_squared = moved.dot(moved)
     let near = (angular > std.simd.f32x8.splat(CONTACT_RECYCLE_ANGULAR_DISTANCE)) & (distance_squared < tolerance * tolerance)
 
     // How far the turn between the two bodies can have moved a point of them.
-    let slack = tolerance - std.simd.f32x8.sqrt(distance_squared)
+    let slack = tolerance - sqrt_x8(distance_squared)
     let turned = before_a.inv_mul(before_b).inv_mul(now_a.inv_mul(now_b)).v.abs()
     let arc = turned.modified_cross(extent)
     (near & (std.simd.f32x8.splat(4.0) * arc.dot(arc) < slack * slack)).bitmask()
