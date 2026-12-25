@@ -1,16 +1,16 @@
-/// The boxes of the leaves of a mesh and the triangles in them, eight side by side. Nearly every question to a mesh begins with which of them a box
-/// overlaps, and eight are looked at in the time of one.
+/// The boxes of the leaves of a mesh, eight side by side, and the triangles in them, four side by side. Nearly every question to a mesh begins with
+/// which of them a box overlaps, and all of these are looked at in the time of one.
 namespace bbox3d
 
 /// Eight boxes. Those that are not there overlap nothing.
 @derive(Copy)
 priv struct BoxBlock { lower: Vec3x8, upper: Vec3x8 }
 
-/// Up to eight triangles of a leaf. `Mesh.from_triangles` never makes one with more, but one that was read can have more, and is in several of these.
+/// Up to four triangles of a leaf. Few leaves have more, and those are in several of these.
 @derive(Copy)
 pub struct Leaf {
     /// The first corner of each triangle, the second and the third.
-    pub corners: [Vec3x8; 3]
+    pub corners: [Vec3x4; 3]
     pub first: u32
     pub count: u32
 }
@@ -37,8 +37,8 @@ pub fn LeafBoxes.of(nodes: [MeshNode], triangles: [MeshTriangle], vertices: [Vec
         let end = first + n.count().to_u64()
         while first < end {
             boxes.push(AABB { lower_bound: n.lower_bound, upper_bound: n.upper_bound })
-            b.leaves.push(Leaf.of(triangles[first..std.num.min(first + 8, end)], vertices, first.to_u32()))
-            first += 8
+            b.leaves.push(Leaf.of(triangles[first..std.num.min(first + 4, end)], vertices, first.to_u32()))
+            first += 4
         }
     }
     while boxes.len() > 0 {
@@ -60,7 +60,7 @@ pub fn LeafBoxes.of(nodes: [MeshNode], triangles: [MeshTriangle], vertices: [Vec
 }
 
 priv fn Leaf.of(triangles: [MeshTriangle], vertices: [Vec3], first: u32) -> Leaf {
-    let columns: [[[f32; 8]; 3]; 3] = [[[0.0; 8]; 3]; 3]
+    let columns: [[[f32; 4]; 3]; 3] = [[[0.0; 4]; 3]; 3]
     for i in 0..triangles.len {
         for k in 0..3u64 {
             let v = vertices[triangles[i].corners[k].to_u64()]
@@ -69,9 +69,8 @@ priv fn Leaf.of(triangles: [MeshTriangle], vertices: [Vec3], first: u32) -> Leaf
             columns[k][2][i] = v.z
         }
     }
-    let none = Vec3x8.zero()
-    let leaf = Leaf { corners: [none, none, none], first: first, count: triangles.len.to_u32() }
-    for k in 0..3u64 { leaf.corners[k] = Vec3x8.load(columns[k][0], columns[k][1], columns[k][2], 0) }
+    let leaf = Leaf { corners: [Vec3x4.zero(); 3], first: first, count: triangles.len.to_u32() }
+    for k in 0..3u64 { leaf.corners[k] = Vec3x4.load(columns[k][0], columns[k][1], columns[k][2], 0) }
     leaf
 }
 
