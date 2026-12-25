@@ -52,6 +52,8 @@ pub struct Mesh {
     pub material_count: i32 = 0
     /// The root is the first.
     pub nodes: Vec<MeshNode> = []
+    /// Made from the nodes and the triangles.
+    pub leaf_boxes: LeafBoxes = LeafBoxes {}
     pub vertices: Vec<Vec3> = []
     /// In the order of the tree.
     pub triangles: Vec<MeshTriangle> = []

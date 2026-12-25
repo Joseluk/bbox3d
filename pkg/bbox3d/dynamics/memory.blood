@@ -55,7 +55,7 @@ pub fn Hull.byte_count(h: Hull) -> u64 {
 
 /// How much memory a mesh holds.
 pub fn Mesh.byte_count(m: Mesh) -> u64 {
-    std.mem.size_of<Mesh>() + bytes_of(m.nodes) + bytes_of(m.vertices) + bytes_of(m.triangles) + bytes_of(m.material_indices) + bytes_of(m.flags) +
+    std.mem.size_of<Mesh>() + bytes_of(m.nodes) + m.leaf_boxes.byte_count() + bytes_of(m.vertices) + bytes_of(m.triangles) + bytes_of(m.material_indices) + bytes_of(m.flags) +
         bytes_of(m.edge_angles) + bytes_of(m.vertex_flags) + bytes_of(m.ring_starts) + bytes_of(m.ring_cliffs) + bytes_of(m.ring_codes)
 }
 

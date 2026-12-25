@@ -129,6 +129,43 @@ priv fn edge_overlaps(edge: Vec3V, sum: Vec3V, other: Vec3V, extent: Vec3V) -> b
     !separation.any_greater(Vec3V.splat(0.0))
 }
 
+/// Of eight triangles, a bit for each that `test_bounds_triangle_overlap` says yes to.
+@inline
+pub fn test_bounds_triangles_overlap(center: Vec3V, extent: Vec3V, corners: [Vec3x8; 3]) -> u32 {
+    let zero = splat_x8(0.0)
+    let middle = Vec3x8.splat(center.to_vec3())
+    let half = Vec3x8.splat(extent.to_vec3())
+    let v1 = corners[0].sub(middle)
+    let v2 = corners[1].sub(middle)
+    let v3 = corners[2].sub(middle)
+
+    let lower = Vec3x8 { x: min_x8(v1.x, min_x8(v2.x, v3.x)), y: min_x8(v1.y, min_x8(v2.y, v3.y)), z: min_x8(v1.z, min_x8(v2.z, v3.z)) }.sub(half)
+    let upper = Vec3x8 { x: max_x8(v1.x, max_x8(v2.x, v3.x)), y: max_x8(v1.y, max_x8(v2.y, v3.y)), z: max_x8(v1.z, max_x8(v2.z, v3.z)) }.add(half)
+    let apart = above_zero(lower) | (upper.x < zero) | (upper.y < zero) | (upper.z < zero)
+    if apart.all() { return 0 }
+
+    let edge1 = v2.sub(v1)
+    let edge2 = v3.sub(v2)
+    let edge3 = v1.sub(v3)
+    let normal = edge1.cross(edge2)
+    apart = apart | (std.simd.f32x8.abs(normal.dot(v1)) - normal.abs().dot(half) > zero)
+    apart = apart | edges_part(edge1, v1.add(v3), edge3, half) | edges_part(edge2, v1.add(v2), edge1, half) | edges_part(edge3, v2.add(v3), edge2, half)
+    apart.bitmask() ^ 255
+}
+
+/// The other answer of `edge_overlaps`, for eight.
+@inline(always)
+priv fn edges_part(edge: Vec3x8, sum: Vec3x8, other: Vec3x8, extent: Vec3x8) -> simd<bool, 8> {
+    above_zero(edge.cross(sum).abs().sub(edge.cross(other).abs()).sub(edge.abs().modified_cross(extent).scale(splat_x8(2.0))))
+}
+
+/// Where any of the three is.
+@inline(always)
+priv fn above_zero(a: Vec3x8) -> simd<bool, 8> {
+    let zero = splat_x8(0.0)
+    (a.x > zero) | (a.y > zero) | (a.z > zero)
+}
+
 /// How far along a ray it meets the front of a triangle, as a fraction, or 1 if it does not.
 pub fn intersect_ray_triangle(start: Vec3V, delta: Vec3V, vertex1: Vec3V, vertex2: Vec3V, vertex3: Vec3V) -> f32 {
     let zero = Vec3V.splat(0.0)

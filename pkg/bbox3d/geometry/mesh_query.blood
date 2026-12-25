@@ -20,37 +20,20 @@ priv fn unscale_box(box: AABB, scale: Vec3) -> UnscaledBox {
     UnscaledBox { bounds: BoxV { lower: lower.v, upper: upper.v }, center: center, extent: upper.sub(center) }
 }
 
-@inline(always)
-priv fn overlaps_node(node: MeshNode, box: BoxV) -> bool {
-    let b = node.bounds()
-    ((b.lower <= box.upper) & (box.lower <= b.upper)).bitmask() & 7 == 7
-}
-
 /// Tells `f` of each triangle that overlaps a box, in their order, until it says no. `turned` looks at them the other way around, which can
 /// round otherwise.
 @inline(always)
 priv fn visit_triangles(m: Mesh, box: UnscaledBox, turned: bool, f: |u64| -> bool) {
-    let (second, third) = if turned { (2u64, 1u64) } else { (1u64, 2u64) }
-    let nodes: [MeshNode] = m.nodes
-    let i: u64 = 0
-    while i < nodes.len {
-        let node = nodes[i]
-        if !overlaps_node(node, box.bounds) {
-            // Past all that is in it.
-            i += if node.is_leaf() { 1 } else { node.link.to_u64() }
-            continue
+    m.leaf_boxes.visit((Vec3V { v: box.bounds.lower }).to_vec3(), (Vec3V { v: box.bounds.upper }).to_vec3(), { leaf =>
+        let c = leaf.corners
+        let found = test_bounds_triangles_overlap(box.center, box.extent, if turned { [c[0], c[2], c[1]] } else { c }) & ((1u32 << leaf.count) - 1)
+        let more = true
+        while more && found != 0 {
+            more = f((leaf.first + found.trailing_zeros()).to_u64())
+            found = found & (found - 1)
         }
-        i += 1
-        if !node.is_leaf() { continue }
-        let first = node.link.to_u64()
-        for t in first..first + node.count().to_u64() {
-            let c = m.triangles[t].corners
-            let v1 = Vec3V.from_vec3(m.vertices[c[0].to_u64()])
-            let v2 = Vec3V.from_vec3(m.vertices[c[second].to_u64()])
-            let v3 = Vec3V.from_vec3(m.vertices[c[third].to_u64()])
-            if test_bounds_triangle_overlap(box.center, box.extent, v1, v2, v3) && !f(t) { return }
-        }
-    }
+        more
+    })
 }
 
 /// Tells `f` of each triangle that overlaps a box, with its corners, until it says no. Some may only be near it. In the order that

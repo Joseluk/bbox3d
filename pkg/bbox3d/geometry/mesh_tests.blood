@@ -275,3 +275,32 @@ test "meshes that are different have different hashes" {
     assert hashes.len() == 181 && hashes[0] != 0
     for i in 1..hashes.len() { assert hashes[i] != hashes[i - 1] }
 }
+
+test "every triangle is found where it is, also in leaves that are larger than ours" {
+    // Triangles in a row, with leaves of 1, 21, 8 and 300 of them.
+    let vertices: Vec<Vec3> = []
+    let triangles: Vec<MeshTriangle> = []
+    for i in 0..330u32 {
+        let x = i.to_f32()
+        for v in [Vec3.new(x, 0.0, 0.0), Vec3.new(x + 0.5, 0.0, 0.0), Vec3.new(x, 0.0, 0.5)] { vertices.push(v) }
+        triangles.push(MeshTriangle { corners: [3 * i, 3 * i + 1, 3 * i + 2] })
+    }
+    let nodes: Vec<MeshNode> = [MeshNode { upper_bound: Vec3.new(330.0, 0.0, 1.0), data: 1 << 2, link: 5 }]
+    let first: u32 = 0
+    for count in [1u32, 21, 8, 300] {
+        nodes.push(MeshNode {
+            lower_bound: Vec3.new(first.to_f32(), 0.0, 0.0), upper_bound: Vec3.new((first + count).to_f32() - 0.5, 0.0, 0.5), data: (count << 2) | 3, link: first,
+        })
+        first += count
+    }
+    let mesh = Mesh { nodes: nodes, triangles: triangles, vertices: vertices, leaf_boxes: LeafBoxes.of(nodes, triangles, vertices) }
+    let found: Vec<i32> = []
+    mesh.triangles_in(Vec3.ONE, AABB { lower_bound: Vec3.new(-1.0, -1.0, -1.0), upper_bound: Vec3.new(400.0, 1.0, 1.0) }, mut found)
+    assert found.len() == 330
+    for i in 0..found.len() { assert found[i] == i.to_i32() }
+    for i in 0..330i32 {
+        let x = i.to_f32() + 0.1
+        mesh.triangles_in(Vec3.ONE, AABB { lower_bound: Vec3.new(x, -0.1, 0.1), upper_bound: Vec3.new(x + 0.1, 0.1, 0.2) }, mut found)
+        assert found == [i]
+    }
+}

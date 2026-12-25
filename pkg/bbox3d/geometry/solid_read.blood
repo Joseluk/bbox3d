@@ -114,6 +114,7 @@ pub fn Mesh.from_bytes(data: [u8]) -> Option<Mesh> {
 
     for v in m.vertices { if !v.is_valid() { return .None } }
     if m.hash == 0 || !link_nodes(mut m.nodes) || !is_shallow_enough(m.nodes) || !m.is_valid() { return .None }
+    m.leaf_boxes = LeafBoxes.of(m.nodes, m.triangles, m.vertices)
     .Some(move m)
 }
 

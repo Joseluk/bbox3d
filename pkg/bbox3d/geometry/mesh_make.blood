@@ -73,6 +73,7 @@ pub fn Mesh.from_triangles_listing(vertices: [Vec3], indices: [u32], options: Me
         mesh.material_indices.push(if has_materials { options.material_indices[i] } else { 0 })
         mesh.flags.push(0)
     }
+    mesh.leaf_boxes = LeafBoxes.of(mesh.nodes, mesh.triangles, mesh.vertices)
     if options.identify_edges {
         let normals = identify_edges(mut mesh)
         build_vertex_rings(mut mesh, normals)
