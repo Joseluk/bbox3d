@@ -244,7 +244,8 @@ priv struct WideSides {
     turn_a: WideTurn, turn_b: WideTurn,
 }
 
-@inline(always)
+/// By itself for the reason that `sort_out` has.
+@inline(never)
 priv fn read_bodies(mut c: WideContact, rest: WideRest, bodies: [SolverBody], static_sims: [BodySim]) -> WideSides {
     let zero = splat_x8(0.0)
     let masses_a: [simd<f32, 8>; 8] = [zero; 8]
