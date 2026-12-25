@@ -102,17 +102,17 @@ priv fn collide_shapes(w: ShapeViews, mut contact: Contact, mut s: NarrowScratch
                     s.sat_calls += 1
                     if contact.sat_cache.hit { s.sat_cache_hits += 1 }
                 }
-                .Capsule { capsule } => s.local = collide_hull_and_capsule(mut contact.simplex_cache, w.solids.hulls.items[first], capsule, xf),
-                .Sphere { sphere } => s.local = collide_hull_and_sphere(mut contact.simplex_cache, w.solids.hulls.items[first], sphere, xf),
+                .Capsule { capsule } => write_hull_capsule_contact(mut s.local, mut contact.simplex_cache, w.solids.hulls.items[first], capsule, xf),
+                .Sphere { sphere } => write_hull_sphere_contact(mut s.local, mut contact.simplex_cache, w.solids.hulls.items[first], sphere, xf),
                 .Mesh { .. } | .HeightField { .. } | .Compound { .. } => s.local.point_count = 0,
             }
         }
         .Capsule { capsule } => match w.shapes[shape_b].geometry {
-            .Capsule { capsule: other } => s.local = collide_capsules(capsule, other, xf),
-            .Sphere { sphere } => s.local = collide_capsule_and_sphere(capsule, sphere, xf),
+            .Capsule { capsule: other } => write_capsule_contact(mut s.local, capsule, other, xf),
+            .Sphere { sphere } => write_capsule_sphere_contact(mut s.local, capsule, sphere, xf),
             .Hull { .. } | .Mesh { .. } | .HeightField { .. } | .Compound { .. } => s.local.point_count = 0,
         }
-        .Sphere { sphere } => if w.shapes[shape_b].geometry is .Sphere { sphere: other } { s.local = collide_spheres(sphere, other, xf) } else { s.local.point_count = 0 }
+        .Sphere { sphere } => if w.shapes[shape_b].geometry is .Sphere { sphere: other } { write_sphere_contact(mut s.local, sphere, other, xf) } else { s.local.point_count = 0 }
         .Mesh { .. } | .HeightField { .. } | .Compound { .. } => s.local.point_count = 0,
     }
 }

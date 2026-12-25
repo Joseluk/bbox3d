@@ -313,15 +313,14 @@ priv fn solve_manifold_x8(mut c: WideContact, mut rest: WideRest, mut a: Velocit
 priv fn restitution_one<B: MovingBodies>(mut states: B, shared: [SharedState], mut c: WideContact, mut rest: WideRest, inv_h: simd<f32, 8>, threshold: simd<f32, 8>, propagate: bool) {
     let a = states.gather_velocities(shared, c.index_a)
     let b = states.gather_velocities(shared, c.index_b)
-    bounce_manifold_x8(mut c, mut rest, mut a, mut b, states.gather_deltas(shared, c.index_a), states.gather_deltas(shared, c.index_b), inv_h, threshold, propagate)
+    bounce_manifold_x8(mut c, mut rest, mut a, mut b, inv_h, threshold, propagate)
     states.scatter_velocities(shared, c.index_a, a.v, a.w)
     states.scatter_velocities(shared, c.index_b, b.v, b.w)
 }
 
 @inline(always)
 priv fn bounce_manifold_x8(
-    mut c: WideContact, mut rest: WideRest, mut a: Velocityx8, mut b: Velocityx8, delta_a: Deltax8, delta_b: Deltax8, inv_h: simd<f32, 8>,
-    threshold: simd<f32, 8>, propagate: bool,
+    mut c: WideContact, mut rest: WideRest, mut a: Velocityx8, mut b: Velocityx8, inv_h: simd<f32, 8>, threshold: simd<f32, 8>, propagate: bool,
 ) {
     let zero = splat_x8(0.0)
     let v_a = a.v
@@ -331,12 +330,12 @@ priv fn bounce_manifold_x8(
 
     let bounces = rest.restitution > zero
     let normal = c.normal
-    let drift = Driftx8.new(normal, delta_a, delta_b)
 
     for j in 0..c.point_count.to_u64() {
         let r_a = c.points[j].anchor_a
         let r_b = c.points[j].anchor_b
-        let s = drift.separation(c.points[j])
+        // No body moved since the last solve.
+        let s = c.points[j].separation
         let normal_mass = if propagate { c.points[j].normal_mass } else { keep_x8(c.points[j].normal_mass, bounces) }
 
         let compression = c.points[j].total_normal_impulse - rest.restitution_impulse[j]

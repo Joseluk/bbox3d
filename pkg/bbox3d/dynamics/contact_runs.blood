@@ -242,12 +242,10 @@ pub fn restitution_runs<B: MovingBodies>(mut states: B, shared: [SharedState], m
         if !step.propagate_restitution && all_zero_x8(r.rest[start].restitution) { continue }
         let index_a = r.warm[g].index_a
         let index_b = r.warm[g].index_b
-        let delta_a = states.gather_deltas(shared, index_a)
-        let delta_b = states.gather_deltas(shared, index_b)
         let a = states.gather_velocities(shared, index_a)
         let b = states.gather_velocities(shared, index_b)
         for i in start..start + run.count.to_u64() {
-            bounce_manifold_x8(mut r.wide[i], mut r.rest[i], mut a, mut b, delta_a, delta_b, inv_h, threshold, step.propagate_restitution)
+            bounce_manifold_x8(mut r.wide[i], mut r.rest[i], mut a, mut b, inv_h, threshold, step.propagate_restitution)
         }
         states.scatter_velocities(shared, index_a, a.v, a.w)
         states.scatter_velocities(shared, index_b, b.v, b.w)

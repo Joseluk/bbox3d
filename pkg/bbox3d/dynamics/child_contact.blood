@@ -96,15 +96,15 @@ priv fn collide_touchers(mut local: LocalManifold, mut contact: Contact, mut scr
                 write_hull_contact(mut local, mut contact.sat_cache, mut scratch, first.hull, second.hull, xf)
                 return true
             }
-            .Capsule { capsule } => local = collide_hull_and_capsule(mut contact.simplex_cache, first.hull, capsule, xf)
-            .Sphere { sphere } => local = collide_hull_and_sphere(mut contact.simplex_cache, first.hull, sphere, xf)
+            .Capsule { capsule } => write_hull_capsule_contact(mut local, mut contact.simplex_cache, first.hull, capsule, xf)
+            .Sphere { sphere } => write_hull_sphere_contact(mut local, mut contact.simplex_cache, first.hull, sphere, xf)
         }
         .Capsule { capsule } => match second.kind {
-            .Capsule { capsule: other } => local = collide_capsules(capsule, other, xf)
-            .Sphere { sphere } => local = collide_capsule_and_sphere(capsule, sphere, xf)
+            .Capsule { capsule: other } => write_capsule_contact(mut local, capsule, other, xf)
+            .Sphere { sphere } => write_capsule_sphere_contact(mut local, capsule, sphere, xf)
             .Hull => local.point_count = 0
         }
-        .Sphere { sphere } => if second.kind is .Sphere { sphere: other } { local = collide_spheres(sphere, other, xf) } else { local.point_count = 0 }
+        .Sphere { sphere } => if second.kind is .Sphere { sphere: other } { write_sphere_contact(mut local, sphere, other, xf) } else { local.point_count = 0 }
     }
     false
 }

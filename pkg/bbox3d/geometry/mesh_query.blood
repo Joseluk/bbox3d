@@ -23,7 +23,7 @@ priv fn unscale_box(box: AABB, scale: Vec3) -> UnscaledBox {
 @inline(always)
 priv fn overlaps_node(node: MeshNode, box: BoxV) -> bool {
     let b = node.bounds()
-    test_bounds_overlap(Vec3V { v: b.lower }, Vec3V { v: b.upper }, Vec3V { v: box.lower }, Vec3V { v: box.upper })
+    ((b.lower <= box.upper) & (box.lower <= b.upper)).bitmask() & 7 == 7
 }
 
 /// Tells `f` of each triangle that overlaps a box, in their order, until it says no. `turned` looks at them the other way around, which can

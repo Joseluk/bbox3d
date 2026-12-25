@@ -30,13 +30,15 @@ pub fn Vec3V.div(a: Vec3V, b: Vec3V) -> Vec3V { Vec3V { v: a.v / b.v } }
 pub fn Vec3V.neg(a: Vec3V) -> Vec3V { Vec3V { v: std.simd.f32x4.splat(0.0) - a.v } }
 
 @inline(always)
-pub fn Vec3V.abs(a: Vec3V) -> Vec3V { Vec3V { v: std.simd.f32x4.max(std.simd.f32x4.splat(0.0) - a.v, a.v) } }
+pub fn Vec3V.abs(a: Vec3V) -> Vec3V { a.neg().max(a) }
 
+/// The smaller of each lane, and `b` if they are equal. Never a call, for the loops over boxes.
 @inline(always)
-pub fn Vec3V.min(a: Vec3V, b: Vec3V) -> Vec3V { Vec3V { v: std.simd.f32x4.min(a.v, b.v) } }
+pub fn Vec3V.min(a: Vec3V, b: Vec3V) -> Vec3V { Vec3V { v: std.simd.f32x4.select(a.v < b.v, a.v, b.v) } }
 
+/// The greater of each lane, and `b` if they are equal.
 @inline(always)
-pub fn Vec3V.max(a: Vec3V, b: Vec3V) -> Vec3V { Vec3V { v: std.simd.f32x4.max(a.v, b.v) } }
+pub fn Vec3V.max(a: Vec3V, b: Vec3V) -> Vec3V { Vec3V { v: std.simd.f32x4.select(a.v > b.v, a.v, b.v) } }
 
 /// (y, z, x)
 @inline(always)

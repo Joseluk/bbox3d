@@ -69,12 +69,12 @@ pub struct LocalManifold {
     pub feature: TriangleFeature = .None
 }
 
-/// A manifold of one point.
+/// Makes it a manifold of one point.
 @inline
-priv fn one_point(normal: Vec3, point: Vec3, separation: f32, pair: FeaturePair) -> LocalManifold {
-    let m = LocalManifold { normal: normal, point_count: 1 }
+pub fn LocalManifold.write_one_point(mut m: LocalManifold, normal: Vec3, point: Vec3, separation: f32, pair: FeaturePair) {
+    m.normal = normal
+    m.point_count = 1
     m.points[0] = LocalManifoldPoint { point: point, separation: separation, pair: pair }
-    m
 }
 
 /// An end of a segment that is being clipped.
