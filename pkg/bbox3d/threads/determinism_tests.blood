@@ -66,13 +66,19 @@ priv fn assert_alike(mut one: World, mut some: World, mut many: World, threads: 
 
 test "a mix of rolling shapes comes out alike with 1 to 8 threads" {
     provide { std.tasks.PoolTasks } {
-        for threads in [1u64, 2, 3, 4, 5, 8] { assert_alike(mut rolling_mix()?, mut rolling_mix()?, mut rolling_mix()?, threads, 120)? }
+        for threads in [1u64, 2, 3, 4, 5, 8] {
+            let (one, some, many) = (rolling_mix()?, rolling_mix()?, rolling_mix()?)
+            assert_alike(mut one, mut some, mut many, threads, 120)?
+        }
     }
 }
 
 test "a mix on a mesh comes out alike with 1 to 8 threads" {
     provide { std.tasks.PoolTasks } {
-        for threads in [1u64, 2, 3, 4, 5, 8] { assert_alike(mut mesh_mix()?, mut mesh_mix()?, mut mesh_mix()?, threads, 180)? }
+        for threads in [1u64, 2, 3, 4, 5, 8] {
+            let (one, some, many) = (mesh_mix()?, mesh_mix()?, mesh_mix()?)
+            assert_alike(mut one, mut some, mut many, threads, 180)?
+        }
     }
 }
 
