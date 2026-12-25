@@ -30,6 +30,9 @@ jobs:
       - run: blood test --release
       - name: look for data races in the steps with threads
         run: blood test --tsan --release -k threads -k "a world can go" -k "every part"
+      - name: install it in another project, as the README says
+        if: github.event_name == 'push'
+        run: sh tools/try-package.sh "$GITHUB_SHA"
 
   compare:
     name: compare with Box3D

@@ -57,7 +57,7 @@ The same scenes, Ryzen 7 9800X3D, one thread, fastest of 5 runs.
 You need [Blood 0.0.22](https://github.com/anomalyco/blood#get-started) or later.
 
 ```sh
-blood pkg add github:Joseluk/bbox3d@v0.2.0 --name=bbox3d --path=pkg/bbox3d
+blood pkg add github:Joseluk/bbox3d@v0.2.1 --name=bbox3d --path=pkg/bbox3d --caps=Scheduler
 ```
 
 This drops a box on the ground, and says how high its center is after a second and a half:
@@ -78,7 +78,7 @@ pub fn drop_a_box() -> f32 fails { bbox3d.WorldError } {
 ```
 
 With `World.step_threads` a step uses several threads, and the result is the same whatever their number. Only the root of a program can
-give threads: `provide { std.tasks.PoolTasks } { .. }` in `main`, and the package needs `caps: [.Scheduler]`.
+give threads: `provide { std.tasks.PoolTasks } { .. }` in `main`. That is what `--caps=Scheduler` is for, the only thing that the package asks for.
 
 ```blood
 fn step_with_threads(mut world: bbox3d.World) needs { std.tasks.Tasks } fails { bbox3d.WorldError } {
