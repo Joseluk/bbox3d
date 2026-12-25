@@ -47,14 +47,17 @@ on Windows and on Linux. CI runs it for every change.
 
 ## Performance
 
-Its times beside Box3D's, on the same scenes and on one thread, come with the next version.
+<img src="assets/speed.svg" width="830" alt="bbox3d against Box3D. large pyramid: 1.2× faster, many pyramids: 1.2× faster, convex pile: 1.1× faster, sleep: 1.1× faster, junkyard: 1.1× faster, washer: 1.1× faster, shower: 1.2× faster, joint grid: 2.9× faster, ragdoll rain: 2.0× faster, box spinner: the same, trees: 1.1× faster, mesh drop: 1.1× faster, rain: 1.7× faster, spinner: 12% slower, trees on field: 1.1× faster, village: 1.1× faster.">
+
+The same scenes, Ryzen 7 9800X3D, one thread, fastest of 5 runs.
+[The report](https://joseluk.github.io/bbox3d/) has every time and how to repeat it.
 
 ## Getting started
 
 You need [Blood 0.0.22](https://github.com/anomalyco/blood#get-started) or later.
 
 ```sh
-blood pkg add github:Joseluk/bbox3d@v0.1.0 --name=bbox3d --path=pkg/bbox3d
+blood pkg add github:Joseluk/bbox3d@v0.2.0 --name=bbox3d --path=pkg/bbox3d
 ```
 
 This drops a box on the ground, and says how high its center is after a second and a half:

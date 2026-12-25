@@ -37,10 +37,10 @@
   Erin Catto's 3D physics engine for games, from C.<br>
   the <span class="stamp">same bits</span>, after every step.</p>
   <div class="tabs">
-    <p class="command"><code>blood pkg add github:Joseluk/bbox3d@v0.1.0 <span style="white-space:nowrap">--name=bbox3d</span> <span style="white-space:nowrap">--path=pkg/bbox3d</span></code></p>
+    <p class="command"><code>blood pkg add github:Joseluk/bbox3d@v0.2.0 <span style="white-space:nowrap">--name=bbox3d</span> <span style="white-space:nowrap">--path=pkg/bbox3d</span></code></p>
   </div>
   <p class="facts"><span>MIT</span><span>pure Blood</span><span>no FFI</span><span>Blood 0.0.22</span><br>
-  <a href="https://github.com/Joseluk/bbox3d" class="out">github</a><a href="https://github.com/erincatto/box3d" class="out">box3d</a><a href="#status">status</a></p>
+  <a href="https://github.com/Joseluk/bbox3d" class="out">github</a><a href="https://github.com/erincatto/box3d" class="out">box3d</a><a href="#status">status</a><a href="results.tsv">results.tsv</a></p>
   </div>
   <img class="pile" src="pile.svg" width="760" height="500" alt="Boxes in a pile, with blood.">
 </header>
@@ -71,6 +71,40 @@
   </dl>
 </section>
 
+<section aria-labelledby="speed">
+  <div class="rail">
+    <h2 id="speed">Speed</h2>
+    <p><b>bbox3d</b> beside <b>Box3D</b>, on the same scenes.</p>
+  </div>
+  <div>
+    <table class="bars" role="table">
+      <caption class="hidden">Time taken by bbox3d and by Box3D</caption>
+      <colgroup><col class="c-work"><col class="c-bar"><col class="c-gain"><col class="c-time"><col class="c-time"></colgroup>
+      <thead><tr role="row"><th scope="col">scene</th><th scope="col" class="bar"><span class="red">bbox3d</span> <span>Box3D</span></th><th scope="col">difference</th><th scope="col">bbox3d</th><th scope="col">Box3D</th></tr></thead>
+      <tbody>
+<tr role="row"><th scope="row" role="rowheader">large pyramid</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:82.0%"></span></td><td role="cell" class="gain">1.2× faster</td><td role="cell" class="ours">451 ms</td><td role="cell" class="theirs">550 ms</td></tr>
+<tr role="row"><th scope="row" role="rowheader">many pyramids</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:80.4%"></span></td><td role="cell" class="gain">1.2× faster</td><td role="cell" class="ours">409 ms</td><td role="cell" class="theirs">509 ms</td></tr>
+<tr role="row"><th scope="row" role="rowheader">convex pile</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:83.4%"></span></td><td role="cell" class="gain">1.1× faster</td><td role="cell" class="ours">2.45 s</td><td role="cell" class="theirs">2.93 s</td></tr>
+<tr role="row"><th scope="row" role="rowheader">sleep</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:83.9%"></span></td><td role="cell" class="gain">1.1× faster</td><td role="cell" class="ours">250 ms</td><td role="cell" class="theirs">298 ms</td></tr>
+<tr role="row"><th scope="row" role="rowheader">junkyard</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:83.5%"></span></td><td role="cell" class="gain">1.1× faster</td><td role="cell" class="ours">4.50 s</td><td role="cell" class="theirs">5.39 s</td></tr>
+<tr role="row"><th scope="row" role="rowheader">washer</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:89.8%"></span></td><td role="cell" class="gain">1.1× faster</td><td role="cell" class="ours">7.69 s</td><td role="cell" class="theirs">8.56 s</td></tr>
+<tr role="row"><th scope="row" role="rowheader">shower</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:82.7%"></span></td><td role="cell" class="gain">1.2× faster</td><td role="cell" class="ours">359 ms</td><td role="cell" class="theirs">434 ms</td></tr>
+<tr role="row"><th scope="row" role="rowheader">joint grid</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:34.1%"></span></td><td role="cell" class="gain">2.9× faster</td><td role="cell" class="ours">1.05 s</td><td role="cell" class="theirs">3.10 s</td></tr>
+<tr role="row"><th scope="row" role="rowheader">ragdoll rain</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:47.9%"></span></td><td role="cell" class="gain">2.0× faster</td><td role="cell" class="ours">1.07 s</td><td role="cell" class="theirs">2.23 s</td></tr>
+<tr role="row"><th scope="row" role="rowheader">box spinner</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:98.5%"></span></td><td role="cell" class="gain">the same</td><td role="cell" class="ours">503 ms</td><td role="cell" class="theirs">510 ms</td></tr>
+<tr role="row"><th scope="row" role="rowheader">trees</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:90.0%"></span></td><td role="cell" class="gain">1.1× faster</td><td role="cell" class="ours">207 ms</td><td role="cell" class="theirs">229 ms</td></tr>
+<tr role="row"><th scope="row" role="rowheader">mesh drop</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:89.2%"></span></td><td role="cell" class="gain">1.1× faster</td><td role="cell" class="ours">751 ms</td><td role="cell" class="theirs">842 ms</td></tr>
+<tr role="row"><th scope="row" role="rowheader">rain</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:56.1%"></span></td><td role="cell" class="gain">1.7× faster</td><td role="cell" class="ours">583 ms</td><td role="cell" class="theirs">1.04 s</td></tr>
+<tr role="row"><th scope="row" role="rowheader">spinner</th><td class="bar" aria-hidden="true"><span class="track" style="width:89.7%"></span><span class="fill" style="width:100.0%"></span></td><td role="cell" class="gain">12% slower</td><td role="cell" class="ours">1.54 s</td><td role="cell" class="theirs">1.38 s</td></tr>
+<tr role="row"><th scope="row" role="rowheader">trees on field</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:86.1%"></span></td><td role="cell" class="gain">1.1× faster</td><td role="cell" class="ours">199 ms</td><td role="cell" class="theirs">231 ms</td></tr>
+<tr role="row"><th scope="row" role="rowheader">village</th><td class="bar" aria-hidden="true"><span class="track" style="width:100.0%"></span><span class="fill" style="width:90.4%"></span></td><td role="cell" class="gain">1.1× faster</td><td role="cell" class="ours">1.08 s</td><td role="cell" class="theirs">1.19 s</td></tr>
+      </tbody>
+    </table>
+    <p class="foot"><em>Ryzen 7 9800X3D · one thread · fastest of 5 runs</em> <a class="red" href="#verify">verify ↓</a></p>
+    <p class="foot"><em>bbox3d <a href="https://github.com/Joseluk/bbox3d/commit/ee4d2ed226792b1145a338d345b4e9f61ad541d9">ee4d2ed</a> · box3d <a href="https://github.com/erincatto/box3d/commit/804557eb957ae77454c33f09b34a23bd4ffb0708">804557e</a></em></p>
+  </div>
+</section>
+
 <section aria-labelledby="status">
   <div class="rail">
     <h2 id="status">Status</h2>
@@ -80,7 +114,7 @@
     <div><dt>first stage</dt><dd><b>done.</b> shapes, triangle meshes, terrain, compounds, contacts, stacking, sleep, forces, queries, events, snapshots, recordings and threads</dd></div>
     <div><dt>joints</dt><dd><b>done.</b> all thirteen kinds, with sensors and characters too</dd></div>
     <div><dt>same bits</dt><dd><b>done.</b> CI compares them for every change</dd></div>
-    <div><dt>speed</dt><dd><b>next.</b> beside those of Box3D, with the next version</dd></div>
+    <div><dt>speed</dt><dd><b>first times,</b> above</dd></div>
     <div><dt>after that</dt><dd>a step in phases, queries while a step runs, and double precision</dd></div>
   </dl>
 </section>
