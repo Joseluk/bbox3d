@@ -2,6 +2,6 @@
 Package {
     name: "bbox3d-scene"
     src: "."
-    deps: [Dep { name: "bbox3d" }]
-    caps: []
+    deps: [Dep { name: "bbox3d", caps: [.Scheduler] }]
+    caps: [.Scheduler]
 }

@@ -3,6 +3,6 @@ Package {
     name: "bbox3d-parity"
     src: "."
     entry: "bbox3d_parity.main"
-    deps: [Dep { name: "bbox3d" }, Dep { name: "bbox3d-scene" }]
+    deps: [Dep { name: "bbox3d", caps: [.Scheduler] }, Dep { name: "bbox3d-scene", caps: [.Scheduler] }]
     caps: [.Env, .Fs, .Scheduler, .Stdio]
 }

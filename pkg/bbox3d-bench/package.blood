@@ -3,6 +3,6 @@ Package {
     name: "bbox3d-bench"
     src: "."
     entry: "bbox3d_bench.main"
-    deps: [Dep { name: "bbox3d-scene" }]
+    deps: [Dep { name: "bbox3d-scene", caps: [.Scheduler] }]
     caps: [.Scheduler, .Clock, .Env, .Fs, .Stdio]
 }
