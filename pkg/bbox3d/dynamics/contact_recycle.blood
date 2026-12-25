@@ -50,7 +50,8 @@ pub fn update_awake_contacts<H: StepHooks>(mut w: World, mut hooks: H, ids: [i32
     }
     bits = ~(found.again | found.apart) & ((1u32 << count.to_u32()) - 1)
     while bits != 0 {
-        renew_contact(mut w, mut hooks, ids[bits.trailing_zeros().to_u64()])
+        let lane = bits.trailing_zeros().to_u64()
+        renew_contact(mut w, mut hooks, ids[lane], found.between(lane))
         bits = bits & (bits - 1)
     }
 }
@@ -104,12 +105,22 @@ priv fn join_x4(a: simd<f32, 4>, b: simd<f32, 4>) -> simd<f32, 8> {
 
 /// What `sort_out` found: a bit for each contact that can be used again, and for each that is still apart.
 @derive(Copy)
-priv struct SortedOut {
+pub struct SortedOut {
     again: u32
     apart: u32
-    /// The rotations of both bodies of each contact, and in lanes where the second is in the frame of the first.
+    /// The lanes of which the rest is known. That is not so for contacts that had to be looked at anyway.
+    known: u32
+    /// The rotations of both bodies of each contact, and in lanes where the second is in the frame of the first and how it is turned there.
     turns: [simd<f32, 8>; 8]
     position: Vec3x8
+    rotation: Quatx8
+}
+
+/// The second body of a contact in the frame of the first, if it is known.
+@inline(always)
+pub fn SortedOut.between(s: SortedOut, lane: u64) -> Option<Transform> {
+    if (s.known >> lane.to_u32()) & 1 == 0 { return .None }
+    .Some(Transform { p: s.position.lane(lane), q: Quat { v: s.rotation.v.lane(lane), s: s.rotation.s.lane(lane) } })
 }
 
 /// Says of the first `count` of `ids` which contacts are still good, because their bodies moved so little against each other since
@@ -129,6 +140,7 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
     let wanted = SIM_RELATIVE_TRANSFORM_VALID | CONTACT_RECYCLE
     // For shapes that do not touch, and for those that do. Looked up, since which it is cannot be foreseen.
     let tolerances: [f32; 2] = [min_f32(w.contact_recycle_distance, SPECULATIVE_DISTANCE), w.contact_recycle_distance]
+    let known: u32 = 0
     let recycling: u32 = 0
     let on_a: u32 = 0
     let on_b: u32 = 0
@@ -139,6 +151,7 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
         let bit = 1u32 << lane.to_u32()
         let recycle = c.flags & wanted == wanted && w.contact_recycle_distance > 0.0
         if (!recycle && c.flags & SIM_ANY_GAP == 0) || boxes_parted(w, c) { continue }
+        known = known | bit
         recycling = recycling | (if recycle { bit } else { 0 })
         on_a = on_a | ((c.flags / SIM_GAP_A) & 1) << lane.to_u32()
         on_b = on_b | ((c.flags / SIM_GAP_B) & 1) << lane.to_u32()
@@ -158,7 +171,9 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
         origins[lane] = join_x4(a.origin, b.origin)
         reaches[lane] = std.simd.f32x8.from_array([p.x, p.y, p.z, tolerance, extent.lane(0), extent.lane(1), extent.lane(2), 0.0])
     }
-    if recycling | on_a | on_b | round == 0 { return SortedOut { again: 0, apart: 0, turns: turns, position: Vec3x8.zero() } }
+    if recycling | on_a | on_b | round == 0 {
+        return SortedOut { again: 0, apart: 0, known: 0, turns: turns, position: Vec3x8.zero(), rotation: Quatx8 { v: Vec3x8.zero(), s: zero } }
+    }
 
     let q = transpose_x8(turns)
     let o = transpose_x8(origins)
@@ -166,11 +181,12 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
     let now_b = Quatx8 { v: Vec3x8 { x: q[4], y: q[5], z: q[6] }, s: q[7] }
     let between = Vec3x8 { x: o[4] - o[0], y: o[5] - o[1], z: o[6] - o[2] }
     let position = now_a.inv_rotate(between)
+    let rotation = now_a.inv_mul(now_b)
     let slow = ((to_bits_x8(o[3]) | to_bits_x8(o[7])) & std.simd.u32x8.splat(BODY_IS_FAST)) == std.simd.u32x8.splat(0)
-    let again = recycling & slow.bitmask() & if_barely_moved(turns_before, reaches, now_a, now_b, position)
+    let again = recycling & slow.bitmask() & if_barely_moved(turns_before, reaches, now_a, now_b, position, rotation)
     let others = (on_a | on_b | round) & ~again
     let apart = if others == 0 { 0 } else { others & if_in_front(faces, sizes, now_a, now_b, between, lanes_of(on_b), lanes_of(round)) }
-    SortedOut { again: again, apart: apart, turns: turns, position: position }
+    SortedOut { again: again, apart: apart, known: known, turns: turns, position: position, rotation: rotation }
 }
 
 @inline(always)
@@ -198,9 +214,10 @@ priv fn if_in_front(faces: [simd<f32, 8>; 8], sizes: [simd<f32, 8>; 8], now_a: Q
     (center - reach > f[3] + std.simd.f32x8.splat(GAP_ROUNDING) * (far.x + far.y + far.z)).bitmask()
 }
 
-/// Where two bodies moved less than the tolerance in `reaches` against each other.
+/// Where two bodies moved less than the tolerance in `reaches` against each other. `position` and `rotation` are of the second one in the frame of the first.
 @inline(always)
-priv fn if_barely_moved(turns_before: [simd<f32, 8>; 8], reaches: [simd<f32, 8>; 8], now_a: Quatx8, now_b: Quatx8, position: Vec3x8) -> u32 {
+priv fn if_barely_moved(turns_before: [simd<f32, 8>; 8], reaches: [simd<f32, 8>; 8], now_a: Quatx8, now_b: Quatx8, position: Vec3x8,
+    rotation: Quatx8) -> u32 {
     let r = transpose_x8(turns_before)
     let e = transpose_x8(reaches)
     let before_a = Quatx8 { v: Vec3x8 { x: r[0], y: r[1], z: r[2] }, s: r[3] }
@@ -219,7 +236,7 @@ priv fn if_barely_moved(turns_before: [simd<f32, 8>; 8], reaches: [simd<f32, 8>;
 
     // How far the turn between the two bodies can have moved a point of them.
     let slack = tolerance - sqrt_x8(distance_squared)
-    let turned = before_a.inv_mul(before_b).inv_mul(now_a.inv_mul(now_b)).v.abs()
+    let turned = before_a.inv_mul(before_b).inv_mul(rotation).v.abs()
     let arc = turned.modified_cross(extent)
     (near & (std.simd.f32x8.splat(4.0) * arc.dot(arc) < slack * slack)).bitmask()
 }

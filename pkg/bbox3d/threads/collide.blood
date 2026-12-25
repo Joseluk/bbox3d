@@ -203,13 +203,14 @@ priv fn look_at_contacts<H: StepHooks>(w: World, mut hooks: H, mut found: Narrow
     }
     bits = ~(sorted.again | sorted.apart) & ((1u32 << count.to_u32()) - 1)
     while bits != 0 {
-        look_again(w, mut hooks, mut found, ids[bits.trailing_zeros().to_u64()])
+        let lane = bits.trailing_zeros().to_u64()
+        look_again(w, mut hooks, mut found, ids[lane], sorted.between(lane))
         bits = bits & (bits - 1)
     }
 }
 
 /// As `renew_contact`, with a copy of the contact and of what it has in the pools.
-priv fn look_again<H: StepHooks>(w: World, mut hooks: H, mut found: NarrowFindings, id: i32) {
+priv fn look_again<H: StepHooks>(w: World, mut hooks: H, mut found: NarrowFindings, id: i32, between: Option<Transform>) {
     let at = id.to_u64()
     let sim = w.contact_sims[at]
     if boxes_parted(w, sim) {
@@ -233,7 +234,7 @@ priv fn look_again<H: StepHooks>(w: World, mut hooks: H, mut found: NarrowFindin
     let pose_a = pose_of(w, sim.sim_code_a, at, 0)
     let pose_b = pose_of(w, sim.sim_code_b, at, 1)
     let changed = collide_again(views, mut hooks, mut contact, mut sim, mut surface, mut gap, mut found.own_manifolds[0], mut found.own_patches, 0,
-        mut found.scratch[0], pose_a, pose_b)
+        mut found.scratch[0], pose_a, pose_b, between)
     if changed { found.changed.push(id) }
 
     let taken = count_of(found.own_manifolds[0].all) - old_count

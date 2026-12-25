@@ -29,8 +29,9 @@ pub fn NarrowScratch.new() -> NarrowScratch {
     NarrowScratch { hulls: CollideScratch.new(), surfaces: SurfaceScratch.new(), local: LocalManifold {}, sat_calls: 0, sat_cache_hits: 0 }
 }
 
-/// Updates one awake contact that could not be used again, and marks it if its state changed.
-pub fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32) {
+/// Updates one awake contact that could not be used again, and marks it if its state changed. `between` is the second body in the frame of the first, if
+/// that is known.
+pub fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, between: Option<Transform>) {
     let at = id.to_u64()
     if boxes_parted(w, w.contact_sims[at]) {
         w.contact_sims[at].flags = part_flags(w.contact_sims[at].flags)
@@ -42,7 +43,7 @@ pub fn renew_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32) {
     w.step.outdated.set_grow(id)
     let views = ShapeViews { shapes: w.shapes[..], solids: w.solids, materials: w.shape_materials[..], world_id: w.world_id }
     let changed = collide_again(views, mut hooks, mut w.contacts[at], mut w.contact_sims[at], mut w.contact_surfaces[at], mut w.contact_gaps[at], mut w.manifolds,
-        mut w.patches, id, mut w.step.narrow[0], pose_a, pose_b)
+        mut w.patches, id, mut w.step.narrow[0], pose_a, pose_b, between)
     if changed { w.step.changed.set(id) }
 }
 
@@ -53,16 +54,17 @@ pub fn part_flags(flags: u32) -> u32 { (flags | SIM_DISJOINT) & ~SIM_TOUCHING }
 /// Finds where the shapes of a contact touch now. Says whether they began or stopped to.
 ///
 /// It changes only what it gets: with one thread that is the contact as the world has it, and with several what a
-/// thread has for itself. `patch` is the place of the contact in `patches`.
+/// thread has for itself. `patch` is the place of the contact in `patches`, and `between` as for `renew_contact`.
 pub fn collide_again<H: StepHooks>(
     w: ShapeViews, mut hooks: H, mut contact: Contact, mut sim: ContactSim, mut surface: ContactSurface, mut gap: ContactGap, mut manifolds: ManifoldPool,
     mut patches: PatchPool, patch: i32, mut s: NarrowScratch, pose_a: BodyPose, pose_b: BodyPose,
+    between: Option<Transform>,
 ) -> bool {
     let before = sim.flags
     let was_touching = before & SIM_TOUCHING != 0
     let xf_a = pose_a.transform()
     let xf_b = pose_b.transform()
-    let xf = xf_a.inv_mul(xf_b)
+    let xf = between ?? xf_a.inv_mul(xf_b)
     sim.flags = (before & ~(SIM_RECYCLED | SIM_RECYCLE_HINT)) | SIM_RELATIVE_TRANSFORM_VALID | SIM_BOXES_OVERLAP
     sim.cached_rotation_a = xf_a.q
     sim.cached_rotation_b = xf_b.q
