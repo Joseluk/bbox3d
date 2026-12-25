@@ -1,4 +1,4 @@
-/// Which contacts need no look at their shapes: those whose bodies barely moved against each other, and those of hulls that are
+/// Which contacts need no look at their shapes: those whose bodies barely moved against each other, and those of shapes that are
 /// still apart. Eight at a time: most contacts are one or the other, and then it is the memory of the bodies that takes the time,
 /// which is waited for only once for all eight.
 namespace bbox3d
@@ -55,15 +55,20 @@ pub fn update_awake_contacts<H: StepHooks>(mut w: World, mut hooks: H, ids: [i32
     }
 }
 
-/// Does what `renew_contact` does for two hulls that did not touch and that the face of the last step still parts.
+/// Does what `renew_contact` does for two shapes that did not touch and that what `ContactGap` has still parts.
 @inline(always)
 priv fn keep_apart(mut w: World, id: i32, found: SortedOut, lane: u64) {
+    let calls = sat_calls_saved(w.contact_sims[id.to_u64()])
     w.contact_sims[id.to_u64()] = still_apart(w.contact_sims[id.to_u64()], found, lane)
-    w.step.sat_calls += 1
-    w.step.sat_cache_hits += 1
+    w.step.sat_calls += calls
+    w.step.sat_cache_hits += calls
 }
 
-/// The contact in a lane, whose hulls are still apart.
+/// Two hulls that are known to be apart count as if the axis of the last step had parted them.
+@inline(always)
+pub fn sat_calls_saved(sim: ContactSim) -> i32 { ((sim.flags / SIM_GAP_A | sim.flags / SIM_GAP_B) & 1).to_i32() }
+
+/// The contact in a lane, whose shapes are still apart.
 @inline(always)
 pub fn still_apart(sim: ContactSim, found: SortedOut, lane: u64) -> ContactSim {
     let q: [f32; 8] = std.simd.f32x8.to_array(found.turns[lane])
@@ -108,7 +113,7 @@ priv struct SortedOut {
 }
 
 /// Says of the first `count` of `ids` which contacts are still good, because their bodies moved so little against each other since
-/// the points were computed, and which of the others are of hulls that the same face still parts.
+/// the points were computed, and which of the others are of shapes that the same plane still parts.
 @inline(always)
 priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
     let zero = std.simd.f32x8.splat(0.0)
@@ -125,16 +130,18 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
     let recycling: u32 = 0
     let on_a: u32 = 0
     let on_b: u32 = 0
+    let round: u32 = 0
     for lane in 0..count {
         let at = ids[lane].to_u64()
         let c = w.contact_sims[at]
         let bit = 1u32 << lane.to_u32()
         let recycle = c.flags & wanted == wanted && w.contact_recycle_distance > 0.0
-        if (!recycle && c.flags & (SIM_GAP_A | SIM_GAP_B) == 0) || boxes_parted(w, c) { continue }
+        if (!recycle && c.flags & SIM_ANY_GAP == 0) || boxes_parted(w, c) { continue }
         recycling = recycling | (if recycle { bit } else { 0 })
         on_a = on_a | ((c.flags / SIM_GAP_A) & 1) << lane.to_u32()
         on_b = on_b | ((c.flags / SIM_GAP_B) & 1) << lane.to_u32()
-        if c.flags & (SIM_GAP_A | SIM_GAP_B) != 0 {
+        round = round | (c.flags / SIM_GAP_ROUND) << lane.to_u32()
+        if c.flags & SIM_ANY_GAP != 0 {
             let g = w.contact_gaps[at]
             faces[lane] = std.simd.f32x8.from_array([g.normal.x, g.normal.y, g.normal.z, g.offset, g.center.x, g.center.y, g.center.z, g.radius])
             sizes[lane] = std.simd.f32x8.from_array([g.extents.x, g.extents.y, g.extents.z, 0.0, 0.0, 0.0, 0.0, 0.0])
@@ -149,7 +156,7 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
         origins[lane] = join_x4(a.origin, b.origin)
         reaches[lane] = std.simd.f32x8.from_array([p.x, p.y, p.z, tolerance, extent.lane(0), extent.lane(1), extent.lane(2), 0.0])
     }
-    if recycling | on_a | on_b == 0 { return SortedOut { again: 0, apart: 0, turns: turns, position: Vec3x8.zero() } }
+    if recycling | on_a | on_b | round == 0 { return SortedOut { again: 0, apart: 0, turns: turns, position: Vec3x8.zero() } }
 
     let q = transpose_x8(turns)
     let o = transpose_x8(origins)
@@ -159,8 +166,8 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
     let position = now_a.inv_rotate(between)
     let slow = ((to_bits_x8(o[3]) | to_bits_x8(o[7])) & std.simd.u32x8.splat(BODY_IS_FAST)) == std.simd.u32x8.splat(0)
     let again = recycling & slow.bitmask() & if_barely_moved(turns_before, reaches, now_a, now_b, position)
-    let hulls = (on_a | on_b) & ~again
-    let apart = if hulls == 0 { 0 } else { hulls & if_in_front(faces, sizes, now_a, now_b, between, lanes_of(on_b)) }
+    let others = (on_a | on_b | round) & ~again
+    let apart = if others == 0 { 0 } else { others & if_in_front(faces, sizes, now_a, now_b, between, lanes_of(on_b), lanes_of(round)) }
     SortedOut { again: again, apart: apart, turns: turns, position: position }
 }
 
@@ -169,10 +176,12 @@ priv fn blend_quat(a: Quatx8, b: Quatx8, mask: simd<bool, 8>) -> Quatx8 {
     Quatx8 { v: Vec3x8 { x: blend_x8(a.v.x, b.v.x, mask), y: blend_x8(a.v.y, b.v.y, mask), z: blend_x8(a.v.z, b.v.z, mask) }, s: blend_x8(a.s, b.s, mask) }
 }
 
-/// Where the box or the ball around one hull is in front of a face of the other. `faces` and `sizes` have what `ContactGap` has. The face
-/// is of the first body, or of the second in the lanes of `on_b`. `between` goes from the first body to the second.
+/// Where a shape is in front of a plane that touches the other: the box or the ball around a hull, or in the lanes of `round` a sphere or a capsule.
+/// `faces` and `sizes` have what `ContactGap` has. The plane is of the first body, or of the second in the lanes of `on_b`. `between` goes from the
+/// first body to the second.
 @inline(always)
-priv fn if_in_front(faces: [simd<f32, 8>; 8], sizes: [simd<f32, 8>; 8], now_a: Quatx8, now_b: Quatx8, between: Vec3x8, on_b: simd<bool, 8>) -> u32 {
+priv fn if_in_front(faces: [simd<f32, 8>; 8], sizes: [simd<f32, 8>; 8], now_a: Quatx8, now_b: Quatx8, between: Vec3x8, on_b: simd<bool, 8>,
+    round: simd<bool, 8>) -> u32 {
     let f = transpose_x8(faces)
     let s = transpose_x8(sizes)
     let normal = blend_quat(now_a, now_b, on_b).rotate(Vec3x8 { x: f[0], y: f[1], z: f[2] })
@@ -182,7 +191,8 @@ priv fn if_in_front(faces: [simd<f32, 8>; 8], sizes: [simd<f32, 8>; 8], now_a: Q
     let local = blend_quat(now_b, now_a, on_b).inv_rotate(normal)
     let center = normal.dot(way) + local.dot(Vec3x8 { x: f[4], y: f[5], z: f[6] })
     // Both hold all of the hull, so the lesser of them does too.
-    let reach = std.simd.f32x8.min(local.abs().dot(Vec3x8 { x: s[0], y: s[1], z: s[2] }), f[7])
+    let extents = Vec3x8 { x: s[0], y: s[1], z: s[2] }
+    let reach = blend_x8(min_x8(local.abs().dot(extents), f[7]), std.simd.f32x8.abs(local.dot(extents)) + f[7], round)
     let far = between.abs()
     (center - reach > f[3] + std.simd.f32x8.splat(GAP_ROUNDING) * (far.x + far.y + far.z)).bitmask()
 }

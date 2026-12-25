@@ -13,7 +13,8 @@ pub fn collide_spheres(a: Sphere, b: Sphere, xf: Transform) -> LocalManifold {
     m
 }
 
-/// As `collide_spheres`, into a manifold that may have been used before, as `write_hull_contact` does. So do the others here.
+/// As `collide_spheres`, into a manifold that may have been used before, as `write_hull_contact` does. So do the others here. Without points the
+/// normal still is the way from the first shape to the second, or zero if that is not known.
 pub fn write_sphere_contact(mut m: LocalManifold, a: Sphere, b: Sphere, xf: Transform) {
     m.point_count = 0
     let center = xf.point(b.center)
@@ -21,7 +22,10 @@ pub fn write_sphere_contact(mut m: LocalManifold, a: Sphere, b: Sphere, xf: Tran
     let max_distance = total_radius + SPECULATIVE_DISTANCE
     let offset = center.sub(a.center)
     let distance_sq = offset.length_squared()
-    if distance_sq > max_distance * max_distance { return }
+    if distance_sq > max_distance * max_distance {
+        m.normal = offset.normalize()
+        return
+    }
     let distance = distance_sq.sqrt()
     let normal = normal_between(offset, distance)
     let point = a.center.mul_add(a.radius, normal).add(center).mul_sub(b.radius, normal).scale(0.5)
@@ -42,7 +46,10 @@ pub fn write_capsule_sphere_contact(mut m: LocalManifold, a: Capsule, b: Sphere,
     let closest = point_to_segment_distance(a.center1, a.center2, center)
     let offset = center.sub(closest)
     let distance_sq = offset.length_squared()
-    if distance_sq > max_distance * max_distance { return }
+    if distance_sq > max_distance * max_distance {
+        m.normal = offset.normalize()
+        return
+    }
     let distance = distance_sq.sqrt()
     let normal = normal_between(offset, distance)
     let point = center.mul_sub(b.radius, normal).add(closest).mul_add(a.radius, normal).scale(0.5)
@@ -63,6 +70,7 @@ pub fn write_hull_sphere_contact(mut m: LocalManifold, mut cache: SimplexCache, 
     let d = shape_distance(ShapeProxy.new(a.points, 0.0), ShapeProxy.new(points, 0.0), Transform.IDENTITY, false, mut cache)
     if d.distance > b.radius + SPECULATIVE_DISTANCE {
         cache = SimplexCache {}
+        m.normal = d.point_b.sub(d.point_a).normalize()
         return
     }
     let distance = d.distance
@@ -107,7 +115,12 @@ pub fn write_capsule_contact(mut m: LocalManifold, a: Capsule, b: Capsule, xf: T
     let offset = nearest.point2.sub(nearest.point1)
     let distance_sq = offset.length_squared()
     let min_distance: f32 = 0.01 * LINEAR_SLOP
-    if distance_sq > max_distance * max_distance || distance_sq < min_distance * min_distance { return }
+    m.normal = Vec3.ZERO
+    if distance_sq > max_distance * max_distance {
+        m.normal = offset.normalize()
+        return
+    }
+    if distance_sq < min_distance * min_distance { return }
     let (length_a, edge_a) = a.center2.sub(a.center1).length_and_normal()
     if length_a < MIN_CAPSULE_LENGTH { return }
     let (length_b, edge_b) = b2.sub(b1).length_and_normal()
@@ -237,6 +250,7 @@ pub fn write_hull_capsule_contact(mut m: LocalManifold, mut cache: SimplexCache,
     let d = shape_distance(ShapeProxy.new(a.points, 0.0), ShapeProxy.new(centers, 0.0), xf, false, mut cache)
     if d.distance > b.radius + SPECULATIVE_DISTANCE {
         cache = SimplexCache {}
+        m.normal = d.point_b.sub(d.point_a).normalize()
         return
     }
     let p = xf.point(b.center1)
@@ -253,6 +267,7 @@ pub fn write_hull_capsule_contact(mut m: LocalManifold, mut cache: SimplexCache,
     }
 
     // The segment itself is in the hull.
+    m.normal = Vec3.ZERO
     let face_axis = deepest_face_for_segment(a, p, q)
     if face_axis.index_a == -1 || face_axis.separation > b.radius { return }
     let edge_axis = deepest_edge_for_segment(a, p, q)

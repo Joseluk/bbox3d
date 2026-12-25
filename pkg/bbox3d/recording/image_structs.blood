@@ -174,7 +174,7 @@ priv fn read_shape(b: [u8]) -> (Shape, u32) {
 /// What a contact of ours knows and one of Box3D does not. It is worked out again when it is missing: the boxes are looked at, and the faces that
 /// parted two hulls are found with the axis of the last step. That a shape is a compound is seen in the shape. That a contact was used again counts only while a step runs, and Box3D has forgotten it
 /// at its end.
-priv const OWN_CONTACT_FLAGS: u32 = SIM_BOXES_OVERLAP | SIM_GAP_A | SIM_GAP_B | SIM_RECYCLED | SIM_COMPOUND
+priv const OWN_CONTACT_FLAGS: u32 = SIM_BOXES_OVERLAP | SIM_ANY_GAP | SIM_RECYCLED | SIM_COMPOUND
 
 priv const FEATURE_KINDS: [SeparatingFeature; 9] = [.Invalid, .Backside, .FaceA, .FaceB, .EdgePair, .ClosestPoints, .ManualFaceA, .ManualFaceB, .ManualEdgePair]
 priv const TRIANGLE_FEATURES: [TriangleFeature; 9] = [.None, .TriangleFace, .HullFace, .Edge1, .Edge2, .Edge3, .Vertex1, .Vertex2, .Vertex3]

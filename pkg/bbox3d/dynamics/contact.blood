@@ -32,6 +32,9 @@ pub const SIM_BOXES_OVERLAP: u32 = 0x8000000
 /// The shapes do not touch and `ContactGap` has a face that parted them: one of the first shape, or one of the second.
 pub const SIM_GAP_A: u32 = 0x10000000
 pub const SIM_GAP_B: u32 = 0x20000000
+/// They do not touch either, and the second one is a sphere or a capsule. `ContactGap` has the plane between them that is nearest to the first one.
+pub const SIM_GAP_ROUND: u32 = 0x80000000
+pub const SIM_ANY_GAP: u32 = SIM_GAP_A | SIM_GAP_B | SIM_GAP_ROUND
 /// The first shape is a compound, and `Contact.child_index` says which child of it the second one is near.
 pub const SIM_COMPOUND: u32 = 0x40000000
 
@@ -95,6 +98,9 @@ pub struct ContactSurface {
 
 /// For two hulls that do not touch, the face that parted them last, in a list that goes with `World.contacts`. As long as the box of the
 /// other hull, or the ball around that box's center, stays in front of it, they are known to be apart without looking at either.
+///
+/// If the second shape is round, the plane touches the first one where they were nearest, `extents` goes from the center of the second one to an
+/// end of it, and `radius` is its radius.
 @align(16) @derive(Copy)
 pub struct ContactGap {
     /// Of the face, in the frame of its body.

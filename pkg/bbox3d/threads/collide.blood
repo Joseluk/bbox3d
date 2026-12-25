@@ -197,8 +197,9 @@ priv fn look_at_contacts<H: StepHooks>(w: World, mut hooks: H, mut found: Narrow
         bits = bits & (bits - 1)
         found.apart.push(ids[lane])
         found.apart_sims.push(still_apart(w.contact_sims[ids[lane].to_u64()], sorted, lane))
-        found.scratch[0].sat_calls += 1
-        found.scratch[0].sat_cache_hits += 1
+        let calls = sat_calls_saved(w.contact_sims[ids[lane].to_u64()])
+        found.scratch[0].sat_calls += calls
+        found.scratch[0].sat_cache_hits += calls
     }
     bits = ~(sorted.again | sorted.apart) & ((1u32 << count.to_u32()) - 1)
     while bits != 0 {
