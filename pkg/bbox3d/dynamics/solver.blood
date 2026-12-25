@@ -141,10 +141,10 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
         }
 
         hooks.phase(.Solve)
-        solve_joints(mut w.step.joints, mut w.sets[awake].states[..], [], w.step.joints.overflow, joint_step, true)
+        solve_joints(mut w.step.joints, mut w.sets[awake].states[..], [], w.step.joints.overflow, joint_step, true, false)
         push_overflow(mut w.sets[awake].states[..], [], w.step.overflow, mut w.step.overflow_manifolds, k)
         for c in w.step.colors {
-            solve_joints(mut w.step.joints, mut w.sets[awake].states[..], [], c, joint_step, true)
+            solve_joints(mut w.step.joints, mut w.sets[awake].states[..], [], c, joint_step, true, false)
             note_loud_joints(w.step.joints, mut w.step.joints.loud, w.joints.sims, c, t.inv_h)
             push_wide(mut w.sets[awake].states[..], [], mut w.step.wide[c.start..c.end], k)
             push_runs(mut w.sets[awake].states[..], [], mut w.step.runs, c.contact_runs, k)
@@ -154,11 +154,11 @@ pub fn solve_constraints<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes)
         integrate_positions(mut w.sets[awake].states[..], t.h, w.max_linear_speed, t.inv_dt)
 
         hooks.phase(.Relax)
-        solve_joints(mut w.step.joints, mut w.sets[awake].states[..], [], w.step.joints.overflow, joint_step, false)
-        solve_overflow(mut w.sets[awake].states[..], [], w.step.overflow, mut w.step.overflow_manifolds, k)
         let last = sub_step == t.sub_steps - 1
+        solve_joints(mut w.step.joints, mut w.sets[awake].states[..], [], w.step.joints.overflow, joint_step, false, last)
+        solve_overflow(mut w.sets[awake].states[..], [], w.step.overflow, mut w.step.overflow_manifolds, k)
         for c in w.step.colors {
-            solve_joints(mut w.step.joints, mut w.sets[awake].states[..], [], c, joint_step, false)
+            solve_joints(mut w.step.joints, mut w.sets[awake].states[..], [], c, joint_step, false, last)
             solve_wide(mut w.sets[awake].states[..], [], mut w.step.wide[c.start..c.end], mut w.step.wide_rest[c.start..c.end],
                 mut w.step.warm_starts[c.start..c.end], k, last)
             solve_runs(mut w.sets[awake].states[..], [], mut w.step.runs, c.contact_runs, k, last)

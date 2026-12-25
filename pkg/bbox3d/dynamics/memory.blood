@@ -146,5 +146,6 @@ priv fn JointStore.byte_count(j: JointStore) -> u64 {
 pub fn JointBuffers.byte_count(b: JointBuffers) -> u64 {
     bytes_of(b.runs) + b.loud.byte_count() + bytes_of(b.parallels) + bytes_of(b.distances) + bytes_of(b.motors) + bytes_of(b.prismatics) +
         bytes_of(b.revolutes) + bytes_of(b.sphericals) + bytes_of(b.welds) + bytes_of(b.wheels) + bytes_of(b.movers) + bytes_of(b.pogos) +
-        bytes_of(b.motion_locks) + bytes_of(b.tires)
+        bytes_of(b.motion_locks) + bytes_of(b.tires) + bytes_of(b.spherical_groups) + bytes_of(b.spherical_turns) + bytes_of(b.spherical_starts) +
+        bytes_of(b.revolute_groups) + bytes_of(b.revolute_starts) + bytes_of(b.spherical_ids) + bytes_of(b.revolute_ids)
 }

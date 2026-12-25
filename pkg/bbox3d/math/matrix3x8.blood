@@ -48,3 +48,23 @@ pub fn Matrix3x8.transpose(m: Matrix3x8) -> Matrix3x8 {
         cz: Vec3x8 { x: m.cx.z, y: m.cy.z, z: m.cz.z },
     }
 }
+
+@inline(always)
+pub fn Matrix3x8.add(a: Matrix3x8, b: Matrix3x8) -> Matrix3x8 { Matrix3x8 { cx: a.cx.add(b.cx), cy: a.cy.add(b.cy), cz: a.cz.add(b.cz) } }
+
+/// As `Matrix3.det`.
+@inline(always)
+pub fn Matrix3x8.det(m: Matrix3x8) -> simd<f32, 8> { m.cx.dot(m.cy.cross(m.cz)) }
+
+/// As `Matrix3.invert`: zero where there is no inverse.
+@inline(always)
+pub fn Matrix3x8.invert(m: Matrix3x8) -> Matrix3x8 {
+    let det = m.det()
+    let has_one = std.simd.f32x8.abs(det) > std.simd.f32x8.splat(TINY)
+    let inv_det = std.simd.f32x8.splat(1.0) / det
+    Matrix3x8 {
+        cx: keep3_x8(m.cy.cross(m.cz).scale(inv_det), has_one),
+        cy: keep3_x8(m.cz.cross(m.cx).scale(inv_det), has_one),
+        cz: keep3_x8(m.cx.cross(m.cy).scale(inv_det), has_one),
+    }.transpose()
+}

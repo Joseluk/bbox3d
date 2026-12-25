@@ -115,11 +115,11 @@ priv fn run_slow(work: SolverWork, mut b: SlowBlock, s: SolverStage) {
             warm_start_overflow(mut bodies, work.shared, b.contacts, b.manifolds)
         }
         .Push => {
-            solve_joints(mut b.joints, mut bodies, work.shared, b.joints.overflow, work.joint_step, true)
+            solve_joints(mut b.joints, mut bodies, work.shared, b.joints.overflow, work.joint_step, true, false)
             push_overflow(mut bodies, work.shared, b.contacts, mut b.manifolds, work.contact_step)
         }
         .Relax => {
-            solve_joints(mut b.joints, mut bodies, work.shared, b.joints.overflow, work.joint_step, false)
+            solve_joints(mut b.joints, mut bodies, work.shared, b.joints.overflow, work.joint_step, false, s.is_last)
             solve_overflow(mut bodies, work.shared, b.contacts, mut b.manifolds, work.contact_step)
         }
         .Bounce => restitution_overflow(mut bodies, work.shared, b.contacts, mut b.manifolds, work.contact_step)
@@ -239,10 +239,10 @@ priv fn run_joints(work: SolverWork, mut b: JointBlock, s: SolverStage) {
         }
         .WarmStart => warm_start_joints(b.joints, mut bodies, work.shared, b.range)
         .Push => {
-            solve_joints(mut b.joints, mut bodies, work.shared, b.range, work.joint_step, true)
+            solve_joints(mut b.joints, mut bodies, work.shared, b.range, work.joint_step, true, false)
             note_loud_joints(b.joints, mut b.loud, work.w.joints.sims, b.range, work.times.inv_h)
         }
-        .Relax => solve_joints(mut b.joints, mut bodies, work.shared, b.range, work.joint_step, false)
+        .Relax => solve_joints(mut b.joints, mut bodies, work.shared, b.range, work.joint_step, false, s.is_last)
         .Bounce | .IntegrateVelocities | .IntegratePositions => ()
     }
 }

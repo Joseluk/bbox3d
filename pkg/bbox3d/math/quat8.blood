@@ -51,3 +51,36 @@ pub fn Quatx8.integrate(q1: Quatx8, delta_rotation: Vec3x8) -> Quatx8 {
     let qd = Quatx8 { v: delta_rotation.scale(std.simd.f32x8.splat(0.5)), s: std.simd.f32x8.splat(0.0) }.mul(q1)
     Quatx8 { v: q1.v.add(qd.v), s: qd.s + q1.s }.normalize()
 }
+
+/// As `nearer`: `other`, or the same rotation from the side of the sphere where `q` is.
+@inline(always)
+pub fn Quatx8.nearer(q: Quatx8, other: Quatx8) -> Quatx8 {
+    let far = q.dot(other) < std.simd.f32x8.splat(0.0)
+    Quatx8 {
+        v: Vec3x8 { x: blend_x8(other.v.x, -other.v.x, far), y: blend_x8(other.v.y, -other.v.y, far), z: blend_x8(other.v.z, -other.v.z, far) },
+        s: blend_x8(other.s, -other.s, far),
+    }
+}
+
+/// As `Quat.delta_rotation`.
+@inline(always)
+pub fn Quatx8.delta_rotation(q: Quatx8, target: Quatx8) -> Vec3x8 {
+    let s = target.nearer(q)
+    let diff = Quatx8 { v: target.v.sub(s.v), s: target.s - s.s }
+    diff.mul(Quatx8 { v: s.v.neg(), s: s.s }).v.scale(std.simd.f32x8.splat(2.0))
+}
+
+/// As `Quat.twist_angle`.
+@inline(always)
+pub fn Quatx8.twist_angle(q: Quatx8) -> simd<f32, 8> {
+    let far = q.s < std.simd.f32x8.splat(0.0)
+    atan2_x8(blend_x8(q.v.z, -q.v.z, far), blend_x8(q.s, -q.s, far)) * std.simd.f32x8.splat(2.0)
+}
+
+/// As `Quat.swing_angle`.
+@inline(always)
+pub fn Quatx8.swing_angle(q: Quatx8) -> simd<f32, 8> {
+    let x = std.simd.f32x8.sqrt(q.v.z * q.v.z + q.s * q.s)
+    let y = std.simd.f32x8.sqrt(q.v.x * q.v.x + q.v.y * q.v.y)
+    std.simd.f32x8.splat(2.0) * atan2_x8(y, x)
+}

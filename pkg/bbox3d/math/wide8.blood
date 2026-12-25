@@ -73,6 +73,50 @@ pub fn Vec3x8.modified_cross(a: Vec3x8, b: Vec3x8) -> Vec3x8 {
 @inline(always)
 pub fn Vec3x8.abs(a: Vec3x8) -> Vec3x8 { Vec3x8 { x: std.simd.f32x8.abs(a.x), y: std.simd.f32x8.abs(a.y), z: std.simd.f32x8.abs(a.z) } }
 
+/// As `Vec3.normalize`: zero where there is almost no length.
+@inline(always)
+pub fn Vec3x8.normalize(a: Vec3x8) -> Vec3x8 {
+    let length_squared = a.dot(a)
+    keep3_x8(a.scale(std.simd.f32x8.splat(1.0) / std.simd.f32x8.sqrt(length_squared)), length_squared > std.simd.f32x8.splat(TINY))
+}
+
+/// As `Vec3.length`.
+@inline(always)
+pub fn Vec3x8.length(a: Vec3x8) -> simd<f32, 8> { std.simd.f32x8.sqrt(a.dot(a)) }
+
+/// As `atan2`, to the bit.
+@inline
+pub fn atan2_x8(y: simd<f32, 8>, x: simd<f32, 8>) -> simd<f32, 8> {
+    let zero = std.simd.f32x8.splat(0.0)
+    let ax = blend_x8(x, -x, x < zero)
+    let ay = blend_x8(y, -y, y < zero)
+    let mx = max_x8(ay, ax)
+    let mn = min_x8(ay, ax)
+    let a = mn / mx
+
+    let s = a * a
+    let c = s * a
+    let q = s * s
+    let r = std.simd.f32x8.splat(0.024840285) * q + std.simd.f32x8.splat(0.18681418)
+    let t = std.simd.f32x8.splat(-0.094097948) * q - std.simd.f32x8.splat(0.33213072)
+    r = r * s + t
+    r = r * c + a
+
+    r = blend_x8(r, std.simd.f32x8.splat(1.57079637) - r, ay > ax)
+    r = blend_x8(r, std.simd.f32x8.splat(3.14159274) - r, x < zero)
+    r = blend_x8(r, -r, y < zero)
+    blend_x8(r, zero, (x == zero) & (y == zero))
+}
+
+/// As `unwind_angle`.
+@inline(always)
+pub fn unwind_angle_x8(radians: simd<f32, 8>) -> simd<f32, 8> {
+    if (std.simd.f32x8.abs(radians) <= std.simd.f32x8.splat(PI)).all() { return radians }
+    let each: [f32; 8] = std.simd.f32x8.to_array(radians)
+    for i in 0..8u64 { each[i] = unwind_angle(each[i]) }
+    std.simd.f32x8.from_array(each)
+}
+
 /// `a` where the mask is set, and zero elsewhere.
 @inline(always)
 pub fn keep_x8(a: simd<f32, 8>, mask: simd<bool, 8>) -> simd<f32, 8> { std.simd.f32x8.select(mask, a, std.simd.f32x8.splat(0.0)) }
@@ -88,6 +132,12 @@ pub fn max_x8(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8
 /// The smaller of each lane, and `b` if they are equal.
 @inline(always)
 pub fn min_x8(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.select(a < b, a, b) }
+
+/// As `clamp_f32`.
+@inline(always)
+pub fn clamp_x8(a: simd<f32, 8>, lower: simd<f32, 8>, upper: simd<f32, 8>) -> simd<f32, 8> {
+    blend_x8(blend_x8(a, upper, upper < a), lower, a < lower)
+}
 
 /// The greatest lane, in every lane.
 @inline(always)

@@ -2,13 +2,15 @@
 ///
 /// The joints of a color hold no dynamic body twice, so they can be solved in any order, and are laid out by kind: each kind has a list of its own
 /// with all that its stages read, and a color is a few runs of these lists. In the overflow the order counts, and a run ends where the kind changes.
-/// So eight that follow each other in a run of a color can become one of eight lanes, and nothing outside of the file of a kind has to know.
+/// The ball joints and the hinges of a color are solved eight at a time, so what they have is in groups.
 namespace bbox3d
 
 /// Joints of one kind that follow each other in the list of that kind.
 @derive(Copy)
 pub struct JointRun {
     kind: JointType = .Filter,
+    /// In the list of groups, and not in that of single joints.
+    grouped: bool = false,
     start: u64 = 0, end: u64 = 0,
     /// One of them has a threshold for events.
     watched: bool = false,
@@ -33,12 +35,21 @@ pub struct JointBuffers {
     priv pogos: Vec<PogoSolver>
     priv motion_locks: Vec<MotionLockSolver>
     priv tires: Vec<TireSolver>
+    priv spherical_groups: Vec<SphericalGroup>
+    priv spherical_turns: Vec<SphericalTurn>
+    priv spherical_starts: Vec<WarmStart>
+    priv revolute_groups: Vec<RevoluteGroup>
+    priv revolute_starts: Vec<WarmStart>
+    /// The ball joints and the hinges of the color that is laid out.
+    priv spherical_ids: Vec<i32>
+    priv revolute_ids: Vec<i32>
 }
 
 pub fn JointBuffers.new() -> JointBuffers {
     JointBuffers {
         runs: [], overflow: ColorRange {}, loud: BitSet.new(0), parallels: [], distances: [], motors: [], prismatics: [], revolutes: [], sphericals: [],
-        welds: [], wheels: [], movers: [], pogos: [], motion_locks: [], tires: [],
+        welds: [], wheels: [], movers: [], pogos: [], motion_locks: [], tires: [], spherical_groups: [], spherical_turns: [], spherical_starts: [],
+        revolute_groups: [], revolute_starts: [], spherical_ids: [], revolute_ids: [],
     }
 }
 
@@ -58,6 +69,11 @@ pub fn JointBuffers.clear(mut b: JointBuffers) {
     b.pogos.clear()
     b.motion_locks.clear()
     b.tires.clear()
+    b.spherical_groups.clear()
+    b.spherical_turns.clear()
+    b.spherical_starts.clear()
+    b.revolute_groups.clear()
+    b.revolute_starts.clear()
 }
 
 /// Lays out the awake joints and gives each color of `w.step.colors` its runs.
@@ -81,15 +97,41 @@ priv fn prepare_joints(mut w: World, step: JointStep) {
 /// otherwise there is one for each kind.
 priv fn add_joints(mut joints: JointBuffers, w: World, ids: [i32], step: JointStep, in_order: bool) -> ColorRange {
     let first = joints.runs.len()
+    joints.spherical_ids.clear()
+    joints.revolute_ids.clear()
+    let spherical_run = JointRun { kind: .Spherical, grouped: true, start: joints.spherical_groups.len() }
+    let revolute_run = JointRun { kind: .Revolute, grouped: true, start: joints.revolute_groups.len() }
     for id in ids {
-        let sim = w.joints.sims[id.to_u64()]
+        let sim: view JointSim = w.joints.sims[id.to_u64()]
+        let kind = sim.joint_type
+        let watched = sim.force_threshold < std.f32.MAX || sim.torque_threshold < std.f32.MAX
+        if !in_order && kind == .Spherical {
+            joints.spherical_ids.push(id)
+            spherical_run.watched = spherical_run.watched || watched
+            continue
+        }
+        if !in_order && kind == .Revolute {
+            joints.revolute_ids.push(id)
+            revolute_run.watched = revolute_run.watched || watched
+            continue
+        }
         let place = prepare_joint(mut joints, w, id, sim, step)
         if place == std.u64.MAX { continue }
         let run = if in_order { std.num.max(joints.runs.len(), first + 1) - 1 } else { first }
-        while run < joints.runs.len() && joints.runs[run].kind != sim.joint_type { run += 1 }
-        if run == joints.runs.len() { joints.runs.push(JointRun { kind: sim.joint_type, start: place }) }
+        while run < joints.runs.len() && joints.runs[run].kind != kind { run += 1 }
+        if run == joints.runs.len() { joints.runs.push(JointRun { kind: kind, start: place }) }
         joints.runs[run].end = place + 1
-        if sim.force_threshold < std.f32.MAX || sim.torque_threshold < std.f32.MAX { joints.runs[run].watched = true }
+        if watched { joints.runs[run].watched = true }
+    }
+    if joints.spherical_ids.len() > 0 {
+        add_sphericals(mut joints.spherical_groups, mut joints.spherical_turns, mut joints.spherical_starts, w, joints.spherical_ids[..], step)
+        spherical_run.end = joints.spherical_groups.len()
+        joints.runs.push(spherical_run)
+    }
+    if joints.revolute_ids.len() > 0 {
+        add_revolutes(mut joints.revolute_groups, mut joints.revolute_starts, w, joints.revolute_ids[..], step)
+        revolute_run.end = joints.revolute_groups.len()
+        joints.runs.push(revolute_run)
     }
     ColorRange { color: OVERFLOW_COLOR, first_run: first, last_run: joints.runs.len() }
 }
@@ -139,6 +181,11 @@ priv fn joint_base(w: World, id: i32, sim: JointSim, step: JointStep) -> JointBa
 /// Gives the bodies what the joints of a color did in the sub-step before.
 priv fn warm_start_joints<B: MovingBodies>(b: JointBuffers, mut states: B, shared: [SharedState], color: ColorRange) {
     for run in b.runs[color.first_run..color.last_run] {
+        if run.grouped {
+            let starts: [WarmStart] = if run.kind == .Spherical { b.spherical_starts[run.start..run.end] } else { b.revolute_starts[run.start..run.end] }
+            warm_start_wide(mut states, shared, starts)
+            continue
+        }
         match run.kind {
             .Filter => ()
             .Parallel => for s in b.parallels[run.start..run.end] { s.warm_start(mut states, shared) }
@@ -157,10 +204,24 @@ priv fn warm_start_joints<B: MovingBodies>(b: JointBuffers, mut states: B, share
     }
 }
 
-/// Solves the joints of a color.
-priv fn solve_joints<B: MovingBodies>(mut b: JointBuffers, mut states: B, shared: [SharedState], color: ColorRange, step: JointStep, use_bias: bool) {
+/// Solves the joints of a color. First with bias, and once the bodies moved without. `is_last` says that no sub-step follows.
+priv fn solve_joints<B: MovingBodies>(mut b: JointBuffers, mut states: B, shared: [SharedState], color: ColorRange, step: JointStep, use_bias: bool,
+    is_last: bool) {
     for i in color.first_run..color.last_run {
         let run = b.runs[i]
+        if run.grouped {
+            if run.kind == .Spherical && use_bias {
+                push_sphericals(mut states, shared, mut b.spherical_groups[run.start..run.end], mut b.spherical_turns, step)
+            } else if run.kind == .Spherical {
+                relax_sphericals(mut states, shared, mut b.spherical_groups[run.start..run.end], mut b.spherical_turns,
+                    mut b.spherical_starts[run.start..run.end], step, is_last)
+            } else if use_bias {
+                push_revolutes(mut states, shared, mut b.revolute_groups[run.start..run.end], step)
+            } else {
+                relax_revolutes(mut states, shared, mut b.revolute_groups[run.start..run.end], mut b.revolute_starts[run.start..run.end], step, is_last)
+            }
+            continue
+        }
         match run.kind {
             .Filter => ()
             .Parallel => for k in run.start..run.end { b.parallels[k].solve(mut states, shared, step) }
@@ -184,6 +245,22 @@ priv fn note_loud_joints<M: Marks>(b: JointBuffers, mut loud: M, sims: [JointSim
     for i in color.first_run..color.last_run {
         let run = b.runs[i]
         if !run.watched { continue }
+        if run.grouped {
+            for k in run.start..run.end {
+                for lane in 0..8u64 {
+                    if run.kind == .Spherical {
+                        let j = SphericalJoint {}
+                        b.spherical_groups[k].write(b.spherical_turns[..], lane, mut j)
+                        note_if_loud(mut loud, sims, b.spherical_groups[k].points.joints[lane], j.reaction(inv_h))
+                    } else {
+                        let j = RevoluteJoint {}
+                        b.revolute_groups[k].write(lane, mut j)
+                        note_if_loud(mut loud, sims, b.revolute_groups[k].points.joints[lane], j.reaction(inv_h))
+                    }
+                }
+            }
+            continue
+        }
         match run.kind {
             .Filter => ()
             .Parallel => for s in b.parallels[run.start..run.end] { note_if_loud(mut loud, sims, s.base.joint, s.j.reaction(inv_h)) }
@@ -204,6 +281,7 @@ priv fn note_loud_joints<M: Marks>(b: JointBuffers, mut loud: M, sims: [JointSim
 
 @inline
 priv fn note_if_loud<M: Marks>(mut loud: M, sims: [JointSim], joint: i32, reaction: (f32, f32)) {
+    if joint == NONE { return }
     let sim = sims[joint.to_u64()]
     if sim.force_threshold == std.f32.MAX && sim.torque_threshold == std.f32.MAX { return }
     if reaction.0 >= sim.force_threshold || reaction.1 >= sim.torque_threshold { loud.mark(joint) }
@@ -223,6 +301,18 @@ priv fn store_joints(mut store: JointStore, b: JointBuffers) {
     for s in b.pogos { store.pogos.items[s.base.slot.to_u64()] = s.j }
     for s in b.motion_locks { store.motion_locks.items[s.base.slot.to_u64()] = s.j }
     for s in b.tires { store.tires.items[s.base.slot.to_u64()] = s.j }
+    for g in b.spherical_groups {
+        for lane in 0..8u64 {
+            let slot = g.points.slots[lane]
+            if slot != NONE { g.write(b.spherical_turns[..], lane, mut store.sphericals.items[slot.to_u64()]) }
+        }
+    }
+    for g in b.revolute_groups {
+        for lane in 0..8u64 {
+            let slot = g.points.slots[lane]
+            if slot != NONE { g.write(lane, mut store.revolutes.items[slot.to_u64()]) }
+        }
+    }
 }
 
 /// Writes an event for each joint that was noted, in the order of their places.
