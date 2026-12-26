@@ -18,6 +18,6 @@ body:
     id: version
     attributes:
       label: Versions
-      description: The bbox3d commit, `blood --version`, and your operating system.
+      description: The bbox3d version or commit, `blood --version`, and your operating system.
     validations:
       required: true
