@@ -13,7 +13,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-dc1f3a?style=flat-square"></a>
   <br>
   <a href="#the-same-as-box3d"><img alt="The same bits as Box3D" src="https://img.shields.io/badge/same%20bits%20as-Box3D-dc1f3a?style=flat-square"></a>
-  <a href="#getting-started"><img alt="No FFI, no capabilities, no dependencies" src="https://img.shields.io/badge/needs-no%20FFI%20%7C%20no%20capabilities%20%7C%20no%20dependencies-dc1f3a?style=flat-square"></a>
+  <a href="#getting-started"><img alt="No FFI, no dependencies" src="https://img.shields.io/badge/needs-no%20FFI%20%7C%20no%20dependencies-dc1f3a?style=flat-square"></a>
   <a href="https://joseluk.github.io/bbox3d/"><img alt="The report" src="https://img.shields.io/badge/report-joseluk.github.io%2Fbbox3d-dc1f3a?style=flat-square"></a>
 </p>
 
@@ -22,7 +22,8 @@
 [Box3D](https://github.com/erincatto/box3d) is Erin Catto's 3D physics engine for games. bbox3d is a port of it from
 C to [Blood](https://github.com/anomalyco/blood). It gives the same result as Box3D, bit for bit, after every step.
 
-It is pure Blood, with no FFI, no capabilities and no dependencies, so any project can add it.
+It is pure Blood, with no FFI and no dependencies, so any project can add it. The only capability that it asks for is `.Scheduler`, to step with
+several threads.
 
 ## Status
 
