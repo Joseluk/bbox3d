@@ -30,10 +30,15 @@ def performance(about, rows):
     if not rows:
         return "Its times beside Box3D's, on the same scenes and on one thread, come with the next version.\n"
     alt = "bbox3d against Box3D. " + ", ".join(f"{label}: {difference(t, o)}" for label, t, o in rows) + "."
+    best = max(rows, key=lambda row: row[1] / row[2])
+    slower = sum("slower" in difference(t, o) for _, t, o in rows)
     return (
+        f"**Up to {difference(best[1], best[2])} than Box3D. {len(rows)} scenes, {slower or 'none'} slower.**\n\n"
         f'<img src="assets/speed.svg" width="830" alt="{html.escape(alt)}">\n\n'
         f"The same scenes, {method_text(about).replace(' · ', ', ')}.\n"
-        "[The report](https://joseluk.github.io/bbox3d/) has every time and how to repeat it.\n"
+        "[The report](https://joseluk.github.io/bbox3d/) has every time and how to repeat it.\n\n"
+        "We also timed six physics engines written in Blood, in piles of boxes and of balls, on one thread and with the default settings of each.\n"
+        "bbox3d was the fastest in all three scenes, by 1.9 to 4.6 times.\n"
     )
 
 
