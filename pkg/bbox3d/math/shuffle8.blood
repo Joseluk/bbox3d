@@ -1,49 +1,6 @@
-/// Moves eight numbers between registers by whole bytes, which compiles to the instructions made for it. Going through
-/// arrays gives the same numbers, but as a long chain of single moves.
+/// Moves eight numbers between registers by pairs and halves, which compiles to the unpack and zip instructions made for it
+/// on both x86-64 and ARM64 without byte-shuffle mask tables.
 namespace bbox3d
-
-priv const LO_A: [u8; 32] = [
-    0, 1, 2, 3, 255, 255, 255, 255, 4, 5, 6, 7, 255, 255, 255, 255, 0, 1, 2, 3, 255, 255, 255, 255, 4, 5, 6, 7, 255, 255, 255, 255,
-]
-priv const LO_B: [u8; 32] = [
-    255, 255, 255, 255, 0, 1, 2, 3, 255, 255, 255, 255, 4, 5, 6, 7, 255, 255, 255, 255, 0, 1, 2, 3, 255, 255, 255, 255, 4, 5, 6, 7,
-]
-priv const HI_A: [u8; 32] = [
-    8, 9, 10, 11, 255, 255, 255, 255, 12, 13, 14, 15, 255, 255, 255, 255, 8, 9, 10, 11, 255, 255, 255, 255, 12, 13, 14, 15, 255, 255, 255, 255,
-]
-priv const HI_B: [u8; 32] = [
-    255, 255, 255, 255, 8, 9, 10, 11, 255, 255, 255, 255, 12, 13, 14, 15, 255, 255, 255, 255, 8, 9, 10, 11, 255, 255, 255, 255, 12, 13, 14, 15,
-]
-priv const PAIR_LO_A: [u8; 32] = [
-    0, 1, 2, 3, 4, 5, 6, 7, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7, 255, 255, 255, 255, 255, 255, 255, 255,
-]
-priv const PAIR_LO_B: [u8; 32] = [
-    255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 4, 5, 6, 7,
-]
-priv const PAIR_HI_A: [u8; 32] = [
-    8, 9, 10, 11, 12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255, 8, 9, 10, 11, 12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255,
-]
-priv const PAIR_HI_B: [u8; 32] = [
-    255, 255, 255, 255, 255, 255, 255, 255, 8, 9, 10, 11, 12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255, 8, 9, 10, 11, 12, 13, 14, 15,
-]
-priv const FIRST_HALF: [bool; 32] = [
-    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-    false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false,
-]
-
-@inline(always)
-priv fn bytes_x8(v: simd<f32, 8>) -> simd<u8, 32> {
-    let b: [u8; 32] = [0; 32]
-    std.simd.f32x8.store(v, mut b, 0)
-    std.simd.u8x32.load(b, 0)
-}
-
-@inline(always)
-priv fn floats_x8(v: simd<u8, 32>) -> simd<f32, 8> {
-    let b: [u8; 32] = [0; 32]
-    std.simd.u8x32.store(v, mut b, 0)
-    std.simd.f32x8.load(b, 0)
-}
 
 /// The bits of eight numbers.
 @inline(always)
@@ -61,37 +18,30 @@ pub fn from_bits_x8(v: simd<u32, 8>) -> simd<f32, 8> {
     std.simd.f32x8.load(b, 0)
 }
 
-/// The bytes that `from_a` picks from `a` and `from_b` from `b`, in each half. 255 picks none.
-@inline(always)
-priv fn weave(a: simd<u8, 32>, b: simd<u8, 32>, from_a: [u8; 32], from_b: [u8; 32]) -> simd<u8, 32> {
-    std.simd.u8x32.swizzle(a, std.simd.u8x32.from_array(from_a)) | std.simd.u8x32.swizzle(b, std.simd.u8x32.from_array(from_b))
-}
-
 /// Rows into columns. As short as it can be, and with no function of its own: how much of such things becomes part of a loop is limited, both by how
 /// deep the calls go and by how much there is. The compiler writes these loops out.
 @inline(always)
 pub fn transpose_x8(rows: [simd<f32, 8>; 8]) -> [simd<f32, 8>; 8] {
     let a: [u8; 256] = [0; 256]
     let b: [u8; 256] = [0; 256]
-    for i in 0..8u64 { std.simd.f32x8.store(rows[i], mut a, 32 * i) }
-    // Two rows each, then four, and then all eight.
+    // Two rows each, then four (as pairs of floats), and then all eight.
     for i in 0..4u64 {
-        let (x, y) = (std.simd.u8x32.load(a, 64 * i), std.simd.u8x32.load(a, 64 * i + 32))
-        std.simd.u8x32.store(std.simd.u8x32.swizzle(x, std.simd.u8x32.from_array(LO_A)) | std.simd.u8x32.swizzle(y, std.simd.u8x32.from_array(LO_B)), mut b, 64 * i)
-        std.simd.u8x32.store(std.simd.u8x32.swizzle(x, std.simd.u8x32.from_array(HI_A)) | std.simd.u8x32.swizzle(y, std.simd.u8x32.from_array(HI_B)), mut b, 64 * i + 32)
+        let (x, y) = (rows[2 * i], rows[2 * i + 1])
+        std.simd.f32x8.store(std.simd.f32x8.from_array([x.lane(0), y.lane(0), x.lane(1), y.lane(1), x.lane(4), y.lane(4), x.lane(5), y.lane(5)]), mut a, 64 * i)
+        std.simd.f32x8.store(std.simd.f32x8.from_array([x.lane(2), y.lane(2), x.lane(3), y.lane(3), x.lane(6), y.lane(6), x.lane(7), y.lane(7)]), mut a, 64 * i + 32)
     }
     for i in 0..4u64 {
         let at = 32 * (i + (i & 2))
-        let (x, y) = (std.simd.u8x32.load(b, at), std.simd.u8x32.load(b, at + 64))
-        std.simd.u8x32.store(std.simd.u8x32.swizzle(x, std.simd.u8x32.from_array(PAIR_LO_A)) | std.simd.u8x32.swizzle(y, std.simd.u8x32.from_array(PAIR_LO_B)), mut a, 64 * i)
-        std.simd.u8x32.store(std.simd.u8x32.swizzle(x, std.simd.u8x32.from_array(PAIR_HI_A)) | std.simd.u8x32.swizzle(y, std.simd.u8x32.from_array(PAIR_HI_B)), mut a, 64 * i + 32)
+        let (x, y) = (std.simd.f64x4.load(a, at), std.simd.f64x4.load(a, at + 64))
+        std.simd.f64x4.store(std.simd.f64x4.from_array([x.lane(0), y.lane(0), x.lane(2), y.lane(2)]), mut b, 64 * i)
+        std.simd.f64x4.store(std.simd.f64x4.from_array([x.lane(1), y.lane(1), x.lane(3), y.lane(3)]), mut b, 64 * i + 32)
     }
     for i in 0..4u64 {
-        let (x, y) = (std.simd.u8x32.load(a, 32 * i), std.simd.u8x32.load(a, 32 * i + 128))
-        std.simd.u8x32.store(std.simd.u8x32.select(std.simd.boolx32.from_array(FIRST_HALF), x, std.simd.u8x32.alignr(y, y, 16)), mut b, 32 * i)
-        std.simd.u8x32.store(std.simd.u8x32.select(std.simd.boolx32.from_array(FIRST_HALF), std.simd.u8x32.alignr(x, x, 16), y), mut b, 32 * i + 128)
+        let (x, y) = (std.simd.f64x4.load(b, 32 * i), std.simd.f64x4.load(b, 32 * i + 128))
+        std.simd.f64x4.store(std.simd.f64x4.from_array([x.lane(0), x.lane(1), y.lane(0), y.lane(1)]), mut a, 32 * i)
+        std.simd.f64x4.store(std.simd.f64x4.from_array([x.lane(2), x.lane(3), y.lane(2), y.lane(3)]), mut a, 32 * i + 128)
     }
     let columns: [simd<f32, 8>; 8] = rows
-    for i in 0..8u64 { columns[i] = std.simd.f32x8.load(b, 32 * i) }
+    for i in 0..8u64 { columns[i] = std.simd.f32x8.load(a, 32 * i) }
     columns
 }
