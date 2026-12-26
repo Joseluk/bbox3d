@@ -143,12 +143,14 @@ priv fn store_part(mut own: [Manifold], first: u64, b: SolverBlocks, hit_thresho
         if unit.kind == .Contacts {
             let block = b.contacts[unit.index]
             for i in 0..(block.end - block.start + 7) / 8 {
-                if store_group(block.wide[i], block.rest[i], mut own, first, hit_threshold, mut marks) { any = true }
+                let mine = lanes_in(block.rest[i], first, own.len)
+                if mine != 0 && store_lanes(block.wide[i], block.rest[i], mut own, first, mine, hit_threshold, mut marks) { any = true }
             }
         } else if unit.kind == .Runs {
             let block = b.runs[unit.index]
             for i in 0..block.used {
-                if store_group(block.runs.wide[i], block.runs.rest[i], mut own, first, hit_threshold, mut marks) { any = true }
+                let mine = lanes_in(block.runs.rest[i], first, own.len)
+                if mine != 0 && store_lanes(block.runs.wide[i], block.runs.rest[i], mut own, first, mine, hit_threshold, mut marks) { any = true }
             }
         }
     }

@@ -375,7 +375,7 @@ priv fn bounce_manifold_x8(
 pub fn store_wide(cs: [WideContact], mut rest: [WideRest], mut manifolds: [Manifold], hit_threshold: f32, mut hits: BitSet) -> bool {
     let any = false
     for i in 0..cs.len {
-        if store_group(cs[i], rest[i], mut manifolds, 0, hit_threshold, mut hits) { any = true }
+        if store_group(cs[i], rest[i], mut manifolds, hit_threshold, mut hits) { any = true }
         close_group(cs[i], mut rest[i])
     }
     any
@@ -393,10 +393,50 @@ pub fn close_group(c: WideContact, mut rest: WideRest) {
 @inline(always)
 priv fn total_friction(c: WideContact) -> Vec3x8 { c.tangent1.scale(c.friction_impulse_x).add(c.tangent2.scale(c.friction_impulse_y)) }
 
-/// Does what `store_wide` does for a group. `manifolds` is a part of the list of all, which starts at `first`: the lanes with a manifold in
-/// another part are left out.
+/// Does what `store_group` does for the lanes of `mine`, whose manifolds are in a part of the list that starts at `first`. It takes each number
+/// by itself, so that a thread does not turn around eight lanes to write one.
 @inline
-pub fn store_group<M: Marks>(c: WideContact, rest: WideRest, mut manifolds: [Manifold], first: u64, hit_threshold: f32, mut hits: M) -> bool {
+pub fn store_lanes<M: Marks>(c: WideContact, rest: WideRest, mut manifolds: [Manifold], first: u64, mine: u32, hit_threshold: f32, mut hits: M) -> bool {
+    let any = false
+    let friction = total_friction(c)
+    let bits: u32 = mine
+    while bits != 0 {
+        let lane = bits.trailing_zeros().to_u64()
+        bits = bits & (bits - 1)
+        let at = rest.manifolds[lane].to_u64().wrapping_sub(first)
+        let has_hits = (rest.hit_lanes >> lane.to_u32()) & 1 != 0
+        let recycled = (rest.recycled_lanes >> lane.to_u32()) & 1 != 0
+        manifolds[at].friction_impulse = friction.lane(lane)
+        manifolds[at].twist_impulse = c.twist_impulse.lane(lane)
+        manifolds[at].rolling_impulse = rest.rolling_impulse.lane(lane)
+        for j in 0..std.num.min(rest.point_counts[lane], 4).to_u64() {
+            manifolds[at].points[j].separation = rest.separation[j].lane(lane)
+            manifolds[at].points[j].normal_impulse = c.points[j].normal_impulse.lane(lane)
+            manifolds[at].points[j].total_normal_impulse = c.points[j].total_normal_impulse.lane(lane)
+            manifolds[at].points[j].normal_velocity = if has_hits { rest.relative_velocity[j].lane(lane) } else { 0.0 }
+            if recycled { manifolds[at].points[j].persisted = true }
+        }
+        if has_hits && hits_faster_than(manifolds[at], hit_threshold) {
+            hits.mark(rest.contacts[lane])
+            any = true
+        }
+    }
+    any
+}
+
+/// The lanes of a group whose manifolds are among the `count` from `first` on.
+@inline(always)
+pub fn lanes_in(rest: WideRest, first: u64, count: u64) -> u32 {
+    let mine: u32 = 0
+    for lane in 0..8u64 {
+        if rest.manifolds[lane] != NONE && rest.manifolds[lane].to_u64().wrapping_sub(first) < count { mine = mine | (1u32 << lane.to_u32()) }
+    }
+    mine
+}
+
+/// Does what `store_wide` does for a group.
+@inline
+priv fn store_group<M: Marks>(c: WideContact, rest: WideRest, mut manifolds: [Manifold], hit_threshold: f32, mut hits: M) -> bool {
     let any = false
     let zero = splat_x8(0.0)
     let friction = total_friction(c)
@@ -415,8 +455,7 @@ pub fn store_group<M: Marks>(c: WideContact, rest: WideRest, mut manifolds: [Man
     }
     for lane in 0..8u64 {
         if rest.manifolds[lane] == NONE { continue }
-        let at = rest.manifolds[lane].to_u64().wrapping_sub(first)
-        if at >= manifolds.len { continue }
+        let at = rest.manifolds[lane].to_u64()
         let head: [f32; 8] = std.simd.f32x8.to_array(heads[lane])
         manifolds[at].friction_impulse = Vec3.new(head[0], head[1], head[2])
         manifolds[at].twist_impulse = head[3]
