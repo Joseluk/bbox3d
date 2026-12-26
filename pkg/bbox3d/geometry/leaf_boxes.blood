@@ -107,20 +107,31 @@ pub fn LeafBoxes.visit(b: LeafBoxes, lower_bound: Vec3, upper_bound: Vec3, f: |L
     let left: [u32; 11] = [0; 11]
     left[top] = b.blocks[b.starts[top].to_u64()].overlaps(lower, upper)
     loop {
-        if left[level] == 0 {
-            if level == top { return }
-            level += 1
-            continue
+        // The next block of leaves, which is the only one if there is one level.
+        let block: u64 = 0
+        let bits: u32 = left[0]
+        if top > 0 {
+            if left[level] == 0 {
+                if level == top { return }
+                level += 1
+                continue
+            }
+            let child = base[level] + left[level].trailing_zeros().to_u64()
+            left[level] = left[level] & (left[level] - 1)
+            if level > 1 {
+                level -= 1
+                base[level] = 8 * child
+                left[level] = b.blocks[b.starts[level].to_u64() + child].overlaps(lower, upper)
+                continue
+            }
+            block = child
+            bits = b.blocks[child].overlaps(lower, upper)
         }
-        let child = base[level] + left[level].trailing_zeros().to_u64()
-        left[level] = left[level] & (left[level] - 1)
-        if level > 0 {
-            level -= 1
-            base[level] = 8 * child
-            left[level] = b.blocks[b.starts[level].to_u64() + child].overlaps(lower, upper)
-            continue
+        while bits != 0 {
+            if !f(b.leaves[8 * block + bits.trailing_zeros().to_u64()]) { return }
+            bits = bits & (bits - 1)
         }
-        if !f(b.leaves[child]) { return }
+        if top == 0 { return }
     }
 }
 

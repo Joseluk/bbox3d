@@ -8,7 +8,7 @@ namespace bbox3d
 @derive(Copy)
 priv struct UnscaledBox { bounds: BoxV, center: Vec3V, extent: Vec3V }
 
-@inline
+@inline(always)
 priv fn unscale_box(box: AABB, scale: Vec3) -> UnscaledBox {
     let inverse = Vec3V.splat(1.0).div(Vec3V.from_vec3(scale))
     let a = inverse.mul(Vec3V.from_vec3(box.lower_bound))
@@ -42,6 +42,24 @@ pub fn Mesh.query(m: Mesh, scale: Vec3, bounds: AABB, f: |Vec3, Vec3, Vec3, i32|
     visit_triangles(m, unscale_box(bounds, scale), false, { t =>
         let c = m.corners(scale, t)
         f(c[0], c[1], c[2], t.to_i32())
+    })
+}
+
+/// Tells `f` of the triangles that overlap a box, up to four at once: their corners as `Mesh.corners` gives them, and a bit for each that does. In the
+/// order that they have in the mesh, until it says no.
+pub fn Mesh.query_four(m: Mesh, scale: Vec3, bounds: AABB, f: |[Vec3x4; 3], u32| -> bool) {
+    let box = unscale_box(bounds, scale)
+    let mirrored = is_mirrored(scale)
+    let by = Vec3x4.splat(scale)
+    m.leaf_boxes.visit((Vec3V { v: box.bounds.lower }).to_vec3(), (Vec3V { v: box.bounds.upper }).to_vec3(), { leaf =>
+        let c = leaf.corners
+        let found = test_bounds_triangles_overlap(box.center, box.extent, c) & ((1u32 << leaf.count) - 1)
+        if found == 0 { true } else {
+            let a = Vec3x4 { x: by.x * c[0].x, y: by.y * c[0].y, z: by.z * c[0].z }
+            let b = Vec3x4 { x: by.x * c[1].x, y: by.y * c[1].y, z: by.z * c[1].z }
+            let d = Vec3x4 { x: by.x * c[2].x, y: by.y * c[2].y, z: by.z * c[2].z }
+            f(if mirrored { [a, d, b] } else { [a, b, d] }, found)
+        }
     })
 }
 

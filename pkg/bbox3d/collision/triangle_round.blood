@@ -26,6 +26,44 @@ priv fn feature_of_simplex(cache: SimplexCache) -> TriangleFeature {
     FEATURE_OF_CORNERS[corners & 7]
 }
 
+/// What `collide_triangle_and_sphere` gives for eight triangles, to the bit.
+@derive(Copy)
+pub struct SphereTouches {
+    /// A bit for each triangle that has a point. The rest is only right for those.
+    pub near: u32
+    /// A row for each triangle: the normal and the separation, and then the point and a place in `FEATURES_IN_LANES`.
+    pub touches: [simd<f32, 8>; 8]
+    /// The normal of the triangle.
+    pub faces: [simd<f32, 8>; 8]
+}
+
+/// By itself, so that the small functions that it uses are a part of it.
+@inline(never)
+pub fn collide_triangles_and_sphere(triangle: [Vec3x8; 3], sphere: Sphere) -> SphereTouches {
+    let zero = splat_x8(0.0)
+    let none = SphereTouches { near: 0, touches: [zero; 8], faces: [zero; 8] }
+    let (a, b, c) = (triangle[0], triangle[1], triangle[2])
+    let center = Vec3x8.splat(sphere.center)
+    let face = b.sub(a).cross(c.sub(a)).normalize()
+    let behind = face.dot(center) - face.dot(a) < zero
+    if all_x8(behind) { return none }
+    let closest = closest_points_on_triangles(a, b, c, center)
+    let way = center.sub(closest.point)
+    let most = sphere.radius + SPECULATIVE_DISTANCE
+    let distance_squared = way.dot(way)
+    let near = (behind | (distance_squared > splat_x8(most * most))).bitmask() ^ 255
+    if near == 0 { return none }
+
+    let distance = sqrt_x8(distance_squared)
+    let normal = blend3_x8(face, way.scale(splat_x8(1.0) / distance), distance * distance > splat_x8(TINY))
+    let radius = splat_x8(sphere.radius)
+    let point = center.sub(normal.scale(radius)).add(closest.point).scale(splat_x8(0.5))
+    SphereTouches {
+        near: near, touches: transpose_x8([normal.x, normal.y, normal.z, distance - radius, point.x, point.y, point.z, closest.feature]),
+        faces: transpose_x8([face.x, face.y, face.z, zero, zero, zero, zero, zero]),
+    }
+}
+
 pub fn collide_triangle_and_sphere(mut points: [LocalManifoldPoint], triangle: [Vec3; 3], sphere: Sphere) -> TriangleManifold {
     if points.len == 0 { return TriangleManifold {} }
     let plane = Plane.from_points(triangle[0], triangle[1], triangle[2])

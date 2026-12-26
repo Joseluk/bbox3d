@@ -26,8 +26,8 @@ priv fn update_surface_contact<H: StepHooks>(
     mut s: NarrowScratch, sides: SurfaceSides, is_fast: bool,
 ) -> bool {
     let c = sim
-    let shape_a = w.shapes[c.shape_a.to_u64()]
-    let shape_b = w.shapes[c.shape_b.to_u64()]
+    let shape_a: view Shape = w.shapes[c.shape_a.to_u64()]
+    let shape_b: view Shape = w.shapes[c.shape_b.to_u64()]
     let toucher: Toucher = match shape_b.geometry {
         .Sphere { sphere } => Toucher { kind: .Sphere { sphere: sphere }, hull: w.solids.no_hull },
         .Capsule { capsule } => Toucher { kind: .Capsule { capsule: capsule }, hull: w.solids.no_hull },
@@ -72,6 +72,12 @@ priv fn touch_surface<H: StepHooks, S: TriangleSurface>(
 
     let old_start = record.manifold_start
     let old_count = record.manifold_count
+    if count == 1 && old_count == 1 {
+        // As most contacts are from one step to the next. It is written where it was.
+        rewrite_manifold(mut manifolds, s, old_start.to_u64(), sides)
+        mix_materials(mut hooks, mut record, manifolds, surface, materials, material_map, shape_b, toucher, sides)
+        return true
+    }
     record.manifold_start = manifolds.alloc(count)
     record.manifold_count = count
     // The old ones are read until the new ones are written.
@@ -148,6 +154,63 @@ priv fn write_manifolds(mut pool: ManifoldPool, s: SurfaceScratch, start: u64, o
             }
             pool.all[to].points[j] = point
         }
+    }
+}
+
+/// Does what `write_manifolds` does for a contact that had one manifold and still has one, in its place. What it has no points for is zero, as in a new
+/// one: a snapshot holds that too.
+priv fn rewrite_manifold(mut pool: ManifoldPool, s: SurfaceScratch, at: u64, sides: SurfaceSides) {
+    let turn = Matrix3.from_quat(sides.xf_b.q)
+    let between = sides.xf_b.p.sub(sides.xf_a.p)
+    let is_child = sides.offset is .Some(_)
+    let offset = sides.offset ?? Vec3.ZERO
+    let count = s.clusters[0].count.to_u64()
+    let start = s.clusters[0].start.to_u64()
+    let normal = turn.mul_vec(s.clusters[0].normal)
+    // The old points that can go on, before they are written over.
+    let had = pool.all[at].point_count.to_u64()
+    let old_points: u64 = 0
+    let old_ids: [u32; 4] = [0; 4]
+    let old_triangles: [i32; 4] = [0; 4]
+    let old_impulses: [f32; 4] = [0.0; 4]
+    if pool.all[at].normal.dot(normal) > NORMAL_MATCH_TOLERANCE {
+        old_points = had
+        for k in 0..old_points {
+            old_ids[k] = pool.all[at].points[k].feature_id
+            old_triangles[k] = pool.all[at].points[k].triangle_index
+            old_impulses[k] = pool.all[at].points[k].normal_impulse
+        }
+    } else {
+        pool.all[at].friction_impulse = Vec3.ZERO
+        pool.all[at].rolling_impulse = Vec3.ZERO
+        pool.all[at].twist_impulse = 0.0
+    }
+    pool.all[at].normal = normal
+    pool.all[at].point_count = count.to_i32()
+    let claimed: [bool; 4] = [false; 4]
+    for j in 0..count {
+        let source = s.cluster_points[start + j]
+        let anchor = turn.mul_vec(source.point)
+        let from_a = anchor.add(between)
+        if is_child { from_a = from_a.add(offset) }
+        let separation = source.separation - MESH_REST_OFFSET
+        let point = ManifoldPoint {
+            anchor_a: from_a.sub(sides.center_a), anchor_b: anchor.sub(sides.center_b), separation: separation, base_separation: separation,
+            feature_id: source.pair.id(), triangle_index: source.triangle_index, triangle_feature: source.triangle_feature, mesh_flags: source.mesh_flags,
+        }
+        for k in 0..old_points {
+            if !claimed[k] && old_ids[k] == point.feature_id && old_triangles[k] == point.triangle_index {
+                point.normal_impulse = old_impulses[k]
+                point.persisted = true
+                claimed[k] = true
+                break
+            }
+        }
+        pool.all[at].points[j] = point
+    }
+    while had > count {
+        had -= 1
+        pool.all[at].points[had] = ManifoldPoint {}
     }
 }
 

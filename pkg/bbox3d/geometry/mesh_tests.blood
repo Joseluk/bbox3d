@@ -304,3 +304,46 @@ test "every triangle is found where it is, also in leaves that are larger than o
         assert found == [i]
     }
 }
+
+test "of eight triangles, a sphere is near those that it has a point with alone" {
+    let r = TestRandom { state: 4711 }
+    let seen: [u32; 2] = [0; 2]
+    for _ in 0..4000 {
+        let sphere = Sphere { center: random_vec3(mut r, -0.6, 0.6), radius: random_in(mut r, 0.05, 0.6) }
+        let corners: [[Vec3; 3]; 8] = [[Vec3.ZERO; 3]; 8]
+        let rows: [[[f32; 8]; 3]; 3] = [[[0.0; 8]; 3]; 3]
+        for lane in 0..8u64 {
+            for k in 0..3u64 {
+                let v = random_vec3(mut r, -1.0, 1.0)
+                // Some are long and thin, some have no area, and of some a corner is nearest.
+                if lane == 3 { v = v.mul(Vec3.new(20.0, 0.01, 1.0)) }
+                if lane == 4 && k == 2 { v = corners[lane][0].lerp(corners[lane][1], 0.5) }
+                if lane == 5 { v = sphere.center.add(v.abs().scale(0.5)) }
+                corners[lane][k] = v
+                rows[k][0][lane] = v.x
+                rows[k][1][lane] = v.y
+                rows[k][2][lane] = v.z
+            }
+        }
+        let wide: [Vec3x8; 3] = [Vec3x8.zero(); 3]
+        for k in 0..3u64 { wide[k] = Vec3x8.load(rows[k][0], rows[k][1], rows[k][2], 0) }
+        let touches = collide_triangles_and_sphere(wide, sphere)
+        let points = closest_points_on_triangles(wide[0], wide[1], wide[2], Vec3x8.splat(sphere.center))
+        for lane in 0..8u64 {
+            let c = corners[lane]
+            let nearest = closest_point_on_triangle(c[0], c[1], c[2], sphere.center)
+            assert points.point.lane(lane) == nearest.point && FEATURES_IN_LANES[points.feature.lane(lane).to_u64()] == nearest.feature
+            let made: [LocalManifoldPoint; 4] = [LocalManifoldPoint {}; 4]
+            let m = collide_triangle_and_sphere(mut made, c, sphere)
+            let alone = m.point_count == 1
+            assert alone == ((touches.near >> lane.to_u32()) & 1 == 1)
+            if alone {
+                let (row, face) = (std.simd.f32x8.to_array(touches.touches[lane]), std.simd.f32x8.to_array(touches.faces[lane]))
+                assert m.normal == Vec3.new(row[0], row[1], row[2]) && made[0].separation == row[3] && made[0].point == Vec3.new(row[4], row[5], row[6])
+                assert m.feature == FEATURES_IN_LANES[row[7].to_u64()] && normal_from_points(c[0], c[1], c[2]) == Vec3.new(face[0], face[1], face[2])
+            }
+            seen[if alone { 1u64 } else { 0u64 }] += 1
+        }
+    }
+    assert seen[0] > 3000 && seen[1] > 3000
+}

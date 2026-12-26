@@ -260,3 +260,36 @@ test "a cylinder slides down a slide of narrow triangles, along an edge between 
         assert steps < 900
     }
 }
+
+test "what a manifold of a mesh has no points for is zero, also after it had more" {
+    let w = world_on(made(Mesh.from_grid(40, 40, 0.5, 0, true)), Vec3.ONE)?
+    let r = TestRandom { state: 7 }
+    for i in 0..12i32 {
+        let at = Pos.new(random_in(mut r, -4.0, 4.0), 1.5 + i.to_f32(), random_in(mut r, -4.0, 4.0))
+        let id = w.create_body(BodyDef { body_type: .Dynamic, position: at, rotation: random_quat(mut r), angular_velocity: random_vec3(mut r, -6.0, 6.0) })?
+        let _ = w.create_hull(id, ShapeDef {}, Hull.from_box(0.5, 0.3, 0.4))?
+    }
+    let had: Vec<i32> = []
+    let fewer: u64 = 0
+    for _ in 0..240 {
+        step_checked(mut w, 1)?
+        for i in 0..w.contacts.len() {
+            let s = w.contact_surfaces[i]
+            let count: i32 = 0
+            if w.contacts[i].id != NONE && w.contact_sims[i].flags & SIM_MESH != 0 {
+                for m in w.manifolds.run(s.manifold_start, s.manifold_count) {
+                    count = m.point_count
+                    for j in m.point_count.to_u64()..4 {
+                        let p = m.points[j]
+                        assert p.anchor_a == Vec3.ZERO && p.anchor_b == Vec3.ZERO && p.separation == 0.0 && p.normal_impulse == 0.0 && p.feature_id == 0
+                    }
+                }
+                if s.manifold_count != 1 { count = 0 }
+            }
+            if i == had.len() { had.push(0) }
+            if 0 < count && count < had[i] { fewer += 1 }
+            had[i] = count
+        }
+    }
+    assert fewer > 0
+}
