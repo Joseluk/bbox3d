@@ -172,6 +172,7 @@ priv fn change_geometry(mut w: World, shape: i32, geometry: Geometry) {
     let at = shape.to_u64()
     release_geometry(mut w, shape)
     w.shapes[at].geometry = geometry
+    w.round_shapes[at] = RoundShape.of(geometry)
     w.shapes[at].local_centroid = geometry.centroid(w.solids)
     w.shapes[at].aabb_margin = geometry.aabb_margin(w.solids)
     reset_proxy(mut w, shape)

@@ -53,6 +53,14 @@ pub fn BitSet.clear(mut set: BitSet, bit: i32) {
     set.words[b / 64] = set.words[b / 64] & ~(1u64 << (b % 64))
 }
 
+/// 1 or 0.
+@inline(always)
+pub fn BitSet.bit(set: BitSet, bit: i32) -> u64 {
+    let b = bit.to_u64()
+    if b / 64 >= set.word_count { return 0 }
+    (set.words[b / 64] >> (b % 64)) & 1
+}
+
 @inline
 pub fn BitSet.get(set: BitSet, bit: i32) -> bool {
     let b = bit.to_u64()

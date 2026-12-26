@@ -75,6 +75,7 @@ pub fn create_contact(mut w: World, first: i32, second: i32, child: i32) {
     if both & SHAPE_SPECULATIVE != 0 { flags = flags | SIM_SPECULATIVE }
     if both & SHAPE_SPECULATIVE != 0 && body_a.flags & body_b.flags & BODY_ENABLE_CONTACT_RECYCLING != 0 { flags = flags | CONTACT_RECYCLE }
     if either & SHAPE_PRE_SOLVE_EVENTS != 0 { flags = flags | SIM_ENABLE_PRE_SOLVE }
+    if shape_a.geometry.is_round() && shape_b.geometry.is_round() { flags = flags | CONTACT_ROUND }
 
     let radius = max_f32(shape_a.geometry.radius(), shape_b.geometry.radius())
     w.contacts[at] = Contact {

@@ -93,7 +93,7 @@ pub fn World.memory_use(w: World) -> MemoryUse {
     let m = MemoryUse {
         bodies: bytes_of(w.bodies) + bytes_of(w.body_names) + w.body_ids.byte_count(),
         sets: bytes_of(w.sets) + w.set_ids.byte_count(),
-        shapes: bytes_of(w.shapes) + bytes_of(w.shape_names) + bytes_of(w.shape_materials) + bytes_of(w.fat_aabbs) + w.shape_ids.byte_count(),
+        shapes: bytes_of(w.shapes) + bytes_of(w.shape_names) + bytes_of(w.shape_materials) + bytes_of(w.fat_aabbs) + bytes_of(w.round_shapes) + w.shape_ids.byte_count(),
         hulls: w.solids.hulls.byte_count(),
         meshes: w.solids.meshes.byte_count(),
         height_fields: w.solids.fields.byte_count(),

@@ -292,7 +292,13 @@ priv fn give_places(mut w: World, mut findings: Vec<NarrowFindings>) {
     }
     for found in mut findings {
         for id in found.changed { w.step.changed.set(id) }
-        for id in found.renewed { w.step.outdated.set_grow(id) }
+        for i in 0..found.renewed.len() {
+            let id = found.renewed[i]
+            w.step.outdated.set_grow(id)
+            // The box is another one also if the triangles in it are the same, and stay where they are.
+            let patch = found.renewals[i].patch
+            if patch != NONE { w.patches.patches[id.to_u64()].bounds = found.patches[patch.to_u64()].bounds }
+        }
         w.step.recycled_contacts += found.recycled
         w.step.sat_calls += found.scratch[0].sat_calls
         w.step.sat_cache_hits += found.scratch[0].sat_cache_hits

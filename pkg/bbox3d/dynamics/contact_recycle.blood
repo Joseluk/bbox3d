@@ -26,7 +26,8 @@ priv fn sleeping_pose(w: World, body: i32) -> BodyPose { BodyPose.of(w.sim_at(bo
 /// Whether the boxes of the two shapes no longer overlap. Those that did still do if none is new, which saves reading them.
 @inline(always)
 pub fn boxes_parted(w: World, c: ContactSim) -> bool {
-    if c.flags & SIM_BOXES_OVERLAP != 0 && !w.step.grown.get(c.shape_a) && !w.step.grown.get(c.shape_b) { return false }
+    // One question and not two, since nobody can foresee which of the shapes it is.
+    if c.flags & SIM_BOXES_OVERLAP != 0 && w.step.grown.bit(c.shape_a) | w.step.grown.bit(c.shape_b) == 0 { return false }
     !BoxV.from_aabb(w.fat_aabbs[c.shape_a.to_u64()]).overlaps(BoxV.from_aabb(w.fat_aabbs[c.shape_b.to_u64()]))
 }
 
@@ -49,11 +50,40 @@ pub fn update_awake_contacts<H: StepHooks>(mut w: World, mut hooks: H, ids: [i32
         bits = bits & (bits - 1)
     }
     bits = ~(found.again | found.apart) & ((1u32 << count.to_u32()) - 1)
+    let round = round_lanes(w, ids, bits & found.known)
+    let rounds = if round.popcount() > 1 { RoundLanes.of(w, ids, round, found) } else { RoundLanes.none() }
     while bits != 0 {
         let lane = bits.trailing_zeros().to_u64()
-        renew_contact(mut w, mut hooks, ids[lane], found.between(lane))
+        if (rounds.done >> lane.to_u32()) & 1 != 0 { renew_round_contact(mut w, mut hooks, ids[lane], rounds, found, lane) } else {
+            renew_contact(mut w, mut hooks, ids[lane], found.between(lane))
+        }
         bits = bits & (bits - 1)
     }
+}
+
+/// Those of the lanes whose contacts `RoundLanes` can look at.
+@inline(always)
+pub fn round_lanes(w: World, ids: [i32; 8], lanes: u32) -> u32 {
+    let round: u32 = 0
+    let bits: u32 = lanes
+    while bits != 0 {
+        let lane = bits.trailing_zeros()
+        bits = bits & (bits - 1)
+        let flags = w.contact_sims[ids[lane.to_u64()].to_u64()].flags
+        round = round | (if flags & (CONTACT_ROUND | SIM_ENABLE_PRE_SOLVE) == CONTACT_ROUND { 1u32 << lane } else { 0 })
+    }
+    round
+}
+
+/// Does what `renew_contact` does for a contact that `RoundLanes` looked at.
+@inline
+priv fn renew_round_contact<H: StepHooks>(mut w: World, mut hooks: H, id: i32, rounds: RoundLanes, found: SortedOut, lane: u64) {
+    let at = id.to_u64()
+    w.step.outdated.set_grow(id)
+    let views = ShapeViews { shapes: w.shapes[..], solids: w.solids, materials: w.shape_materials[..], world_id: w.world_id }
+    let changed = finish_round_contact(views, mut hooks, mut w.contact_sims[at], mut w.contact_surfaces[at], mut w.contact_gaps[at], mut w.manifolds,
+        rounds, found, lane)
+    if changed { w.step.changed.set(id) }
 }
 
 /// Does what `renew_contact` does for two shapes that did not touch and that what `ContactGap` has still parts.
@@ -114,6 +144,10 @@ pub struct SortedOut {
     turns: [simd<f32, 8>; 8]
     position: Vec3x8
     rotation: Quatx8
+    /// In lanes, how both are turned in the world, and the way from the first to the second.
+    now_a: Quatx8
+    now_b: Quatx8
+    between: Vec3x8
 }
 
 /// The second body of a contact in the frame of the first, if it is known.
@@ -172,7 +206,8 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
         reaches[lane] = std.simd.f32x8.from_array([p.x, p.y, p.z, tolerance, extent.lane(0), extent.lane(1), extent.lane(2), 0.0])
     }
     if recycling | on_a | on_b | round == 0 {
-        return SortedOut { again: 0, apart: 0, known: 0, turns: turns, position: Vec3x8.zero(), rotation: Quatx8 { v: Vec3x8.zero(), s: zero } }
+        let none = Quatx8 { v: Vec3x8.zero(), s: zero }
+        return SortedOut { again: 0, apart: 0, known: 0, turns: turns, position: none.v, rotation: none, now_a: none, now_b: none, between: none.v }
     }
 
     let q = transpose_x8(turns)
@@ -186,7 +221,9 @@ priv fn sort_out(w: World, ids: [i32; 8], count: u64) -> SortedOut {
     let again = recycling & slow.bitmask() & if_barely_moved(turns_before, reaches, now_a, now_b, position, rotation)
     let others = (on_a | on_b | round) & ~again
     let apart = if others == 0 { 0 } else { others & if_in_front(faces, sizes, now_a, now_b, between, lanes_of(on_b), lanes_of(round)) }
-    SortedOut { again: again, apart: apart, known: known, turns: turns, position: position, rotation: rotation }
+    SortedOut {
+        again: again, apart: apart, known: known, turns: turns, position: position, rotation: rotation, now_a: now_a, now_b: now_b, between: between,
+    }
 }
 
 @inline(always)

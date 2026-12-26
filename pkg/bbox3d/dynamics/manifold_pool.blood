@@ -30,9 +30,8 @@ pub struct ManifoldPoint {
 }
 
 /// Up to four points with one normal.
-@derive(Copy)
+@repr(C) @derive(Copy)
 pub struct Manifold {
-    pub points: [ManifoldPoint; 4] = [ManifoldPoint {}; 4],
     /// From the first shape to the second.
     pub normal: Vec3 = Vec3 {},
     /// Friction against turning around the normal, sliding and rolling, each for all points at once.
@@ -40,6 +39,8 @@ pub struct Manifold {
     pub friction_impulse: Vec3 = Vec3 {},
     pub rolling_impulse: Vec3 = Vec3 {},
     pub point_count: i32 = 0,
+    /// Last, so that the first one is beside the rest: most contacts of round shapes have no other.
+    pub points: [ManifoldPoint; 4] = [ManifoldPoint {}; 4],
 }
 
 /// One list for all, and a list of free runs for each length, so that a freed run always fits the next contact that needs one as long.

@@ -17,6 +17,8 @@ pub struct World {
     priv shape_materials: Vec<Vec<SurfaceMaterial>>
     /// The boxes of the shapes in the trees. Apart, for the narrow phase.
     priv fat_aabbs: Vec<AABB>
+    /// What contacts between round shapes read of them.
+    priv round_shapes: Vec<RoundShape>
     priv solids: Solids
     /// Of the shapes that are sensors.
     priv sensors: Vec<Sensor>

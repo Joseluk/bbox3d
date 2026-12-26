@@ -20,6 +20,7 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
         bodies: Vec.with_capacity<Body>(body_count), body_ids: IdPool.new(), body_names: [],
         sets: move sets, set_ids: move set_ids,
         shapes: Vec.with_capacity<Shape>(shape_count), shape_ids: IdPool.new(), shape_names: [], shape_materials: [], fat_aabbs: Vec.with_capacity<AABB>(shape_count),
+        round_shapes: Vec.with_capacity<RoundShape>(shape_count),
         solids: Solids.new(), sensors: [], nobody: [],
         contacts: Vec.with_capacity<Contact>(at_least(16, c.contact_count)),
         contact_sims: Vec.with_capacity<ContactSim>(at_least(16, c.contact_count)),
@@ -290,6 +291,7 @@ priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometr
     if id == count_of(w.shapes) {
         w.shapes.push(Shape {})
         w.fat_aabbs.push(AABB {})
+        w.round_shapes.push(RoundShape.of(geometry))
         w.shape_names.push("")
         w.shape_materials.push([])
     }
@@ -306,6 +308,7 @@ priv fn World.create_shape(mut w: World, body_id: BodyId, def: ShapeDef, geometr
     let head = w.bodies[b].head_shape
     w.shape_names[at] = def.name.clone()
     w.fat_aabbs[at] = AABB {}
+    w.round_shapes[at] = RoundShape.of(geometry)
     w.shape_materials[at].clear()
     let is_compound = false
     if geometry is .Compound { compound } {

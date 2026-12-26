@@ -144,12 +144,15 @@ priv fn remember_gap(w: ShapeViews, contact: Contact, c: ContactSim, normal: Vec
 /// Keeps the plane between two shapes of which the second one is a sphere or a capsule. `normal` goes from where the first one is nearest to it, or is
 /// zero if nothing is known.
 priv fn remember_round_gap(w: ShapeViews, contact: Contact, c: ContactSim, normal: Vec3, mut gap: ContactGap) -> u32 {
-    // The next search would begin from the cache, so it has to be made.
-    if contact.simplex_cache.count != 0 || normal == Vec3.ZERO { return 0 }
+    if normal == Vec3.ZERO { return 0 }
     let top = match w.shapes[c.shape_a.to_u64()].geometry {
         .Sphere { sphere } => normal.dot(sphere.center) + sphere.radius,
         .Capsule { capsule } => max_f32(normal.dot(capsule.center1), normal.dot(capsule.center2)) + capsule.radius,
-        .Hull { hull } => normal.dot(w.solids.hulls.items[hull.to_u64()].points[w.solids.hulls.items[hull.to_u64()].support_vertex(normal)]),
+        .Hull { hull } => {
+            // The next search would begin from the cache, so it has to be made. Round shapes have no search, and their contact is not read here.
+            if contact.simplex_cache.count != 0 { return 0 }
+            normal.dot(w.solids.hulls.items[hull.to_u64()].points[w.solids.hulls.items[hull.to_u64()].support_vertex(normal)])
+        }
         .Mesh { .. } | .HeightField { .. } | .Compound { .. } => return 0,
     }
     let ends = w.shapes[c.shape_b.to_u64()].geometry.core_points()
@@ -218,18 +221,8 @@ priv fn update_convex_contact<H: StepHooks>(
         manifolds.all[start].points[j] = point
     }
 
-    let a = sim.shape_a.to_u64()
-    let b = sim.shape_b.to_u64()
-    let ma = w.shapes[a].material
-    let mb = w.shapes[b].material
-    surface.friction = hooks.mix_friction(ma.friction, ma.user_material_id, mb.friction, mb.user_material_id)
-    surface.restitution = hooks.mix_restitution(ma.restitution, ma.user_material_id, mb.restitution, mb.user_material_id)
-    let rolling = max_f32(ma.rolling_resistance, mb.rolling_resistance)
-    surface.rolling_resistance = if ma.rolling_resistance > 0.0 || mb.rolling_resistance > 0.0 {
-        rolling * max_f32(roundness(w.shapes[a].geometry, w.solids), roundness(w.shapes[b].geometry, w.solids))
-    } else { 0.0 }
-    surface.tangent_velocity = xf_a.q.rotate(ma.tangent_velocity).sub(xf_b.q.rotate(mb.tangent_velocity))
-
+    let is_plain = are_materials_plain(w, sim)
+    mix_two_materials(w, mut hooks, sim, mut surface, xf_a.q, xf_b.q, is_plain)
     if sim.flags & SIM_ENABLE_PRE_SOLVE != 0 {
         let point = xf_a.p.offset(matrix.mul_vec(local.points[0].point))
         if !hooks.pre_solve(w.id(sim.shape_a), w.id(sim.shape_b), point, normal) {
@@ -238,9 +231,47 @@ priv fn update_convex_contact<H: StepHooks>(
             return false
         }
     }
-    let hits = (w.shapes[a].flags | w.shapes[b].flags) & SHAPE_HIT_EVENTS != 0
-    sim.flags = if hits { sim.flags | SIM_ENABLE_HIT_EVENT } else { sim.flags & ~SIM_ENABLE_HIT_EVENT }
+    sim.flags = if has_hit_events(w, sim) { sim.flags | SIM_ENABLE_HIT_EVENT } else { sim.flags & ~SIM_ENABLE_HIT_EVENT }
     true
+}
+
+/// Whether the materials of two shapes neither resist rolling nor move. All bits are zero then, since -0 would give another zero.
+@inline(always)
+pub fn are_materials_plain(w: ShapeViews, sim: ContactSim) -> bool {
+    let a: view SurfaceMaterial = w.shapes[sim.shape_a.to_u64()].material
+    let b: view SurfaceMaterial = w.shapes[sim.shape_b.to_u64()].material
+    let (p, q) = (a.tangent_velocity, b.tangent_velocity)
+    let all = to_bits_x8(std.simd.f32x8.from_array([a.rolling_resistance, p.x, p.y, p.z, b.rolling_resistance, q.x, q.y, q.z]))
+    (all == std.simd.u32x8.splat(0)).bitmask() == 255
+}
+
+/// How the surfaces of two convex shapes meet, whose bodies are turned by `q_a` and `q_b`. `is_plain` is what `are_materials_plain` says.
+@inline
+priv fn mix_two_materials<H: StepHooks>(
+    w: ShapeViews, mut hooks: H, sim: ContactSim, mut surface: ContactSurface, q_a: Quat, q_b: Quat, is_plain: bool,
+) {
+    let a: view Shape = w.shapes[sim.shape_a.to_u64()]
+    let b: view Shape = w.shapes[sim.shape_b.to_u64()]
+    let ma: view SurfaceMaterial = a.material
+    let mb: view SurfaceMaterial = b.material
+    surface.friction = hooks.mix_friction(ma.friction, ma.user_material_id, mb.friction, mb.user_material_id)
+    surface.restitution = hooks.mix_restitution(ma.restitution, ma.user_material_id, mb.restitution, mb.user_material_id)
+    if is_plain {
+        surface.rolling_resistance = 0.0
+        surface.tangent_velocity = Vec3.ZERO
+        return
+    }
+    let rolling = max_f32(ma.rolling_resistance, mb.rolling_resistance)
+    surface.rolling_resistance = if ma.rolling_resistance > 0.0 || mb.rolling_resistance > 0.0 {
+        rolling * max_f32(roundness(a.geometry, w.solids), roundness(b.geometry, w.solids))
+    } else { 0.0 }
+    surface.tangent_velocity = q_a.rotate(ma.tangent_velocity).sub(q_b.rotate(mb.tangent_velocity))
+}
+
+/// Whether one of the shapes of a contact wants to know when they hit each other.
+@inline
+priv fn has_hit_events(w: ShapeViews, sim: ContactSim) -> bool {
+    (w.shapes[sim.shape_a.to_u64()].flags | w.shapes[sim.shape_b.to_u64()].flags) & SHAPE_HIT_EVENTS != 0
 }
 
 /// Gives back the manifold of a contact, if it has one.

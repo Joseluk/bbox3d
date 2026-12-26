@@ -158,6 +158,7 @@ priv fn read_shape_list(mut w: World, mut r: ByteReader, mut shapes: GeometryTab
             // Its children say which of them they have.
             if shape.geometry is .Compound { compound } && count_of(w.solids.compounds.items[compound.to_u64()].materials) != shape.material_count { fail .Broken }
         } else if !materials.is_empty() || kind != NONE { fail .Broken }
+        w.round_shapes.push(RoundShape.of(shape.geometry))
         w.shapes.push(shape)
         w.shape_names.push("")
         w.shape_materials.push(move materials)
@@ -270,6 +271,7 @@ priv fn read_contacts(mut w: World, mut r: ByteReader, data: [u8]) fails { Recor
         let .Some(first) = count_parts(w, a, c.child_index) else { fail .Broken }
         let second = count_parts(w, shape_b, 0) ?? PartCounts {}
         if a is .Compound { .. } { sim.flags = sim.flags | SIM_COMPOUND }
+        if a.is_round() && shape_b.is_round() { sim.flags = sim.flags | CONTACT_ROUND }
         if is_mesh == (first.points > 0) || second.points == 0 || manifolds < 0 || manifolds > (if is_mesh { MAX_MANIFOLDS.to_i32() } else { 1 }) { fail .Broken }
 
         let surface = read_contact_surface(b)

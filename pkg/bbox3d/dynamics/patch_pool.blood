@@ -91,10 +91,19 @@ priv fn alloc_run(mut pool: PatchPool, count: i32) -> (i32, i32) {
     (start.to_i32(), size)
 }
 
+/// Often the shape moved, and still is over the triangles that it was over.
+@inline
+priv fn same_triangles(a: [i32], b: [i32]) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len { if a[i] != b[i] { return false } }
+    true
+}
+
 /// Makes the triangles of a contact those in `found`. The ones that it has already keep what is known of them. Both go from the least to the
 /// greatest.
 pub fn PatchPool.replace(mut pool: PatchPool, contact: i32, found: [i32]) {
     let old = pool.patches[contact.to_u64()]
+    if old.size != NONE && same_triangles(pool.caches.triangles[old.start.to_u64()..(old.start + old.count).to_u64()], found) { return }
     pool.has_replaced = true
     // Into another run, since the old one is read meanwhile.
     let (start, size) = alloc_run(mut pool, found.len.to_i32())

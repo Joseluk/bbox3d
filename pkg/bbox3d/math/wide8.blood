@@ -137,10 +137,11 @@ pub fn min_x8(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8
 
 @inline(always)
 pub fn abs_x8(a: simd<f32, 8>) -> simd<f32, 8> {
-    let v: [f32; 8] = std.simd.f32x8.to_array(a)
-    std.simd.f32x8.from_array([
-        std.f32.abs(v[0]), std.f32.abs(v[1]), std.f32.abs(v[2]), std.f32.abs(v[3]), std.f32.abs(v[4]), std.f32.abs(v[5]), std.f32.abs(v[6]), std.f32.abs(v[7]),
-    ])
+    // The bits without that of the sign, in one operation.
+    let b: [u8; 32] = [0; 32]
+    std.simd.f32x8.store(a, mut b, 0)
+    std.simd.u32x8.store(std.simd.u32x8.load(b, 0) & std.simd.u32x8.splat(0x7fffffff), mut b, 0)
+    std.simd.f32x8.load(b, 0)
 }
 
 @inline(always)

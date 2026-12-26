@@ -9,6 +9,8 @@ pub const CONTACT_ENABLE_EVENTS: u32 = 0x4
 pub const CONTACT_STATIC: u32 = 0x8
 /// Both bodies let the contact be used again as it was.
 pub const CONTACT_RECYCLE: u32 = 0x10
+/// Both shapes are spheres or capsules.
+pub const CONTACT_ROUND: u32 = 0x20
 /// The rest are for the narrow phase and the solver.
 pub const SIM_TOUCHING: u32 = 0x10000
 /// The boxes no longer overlap: the contact will be destroyed.

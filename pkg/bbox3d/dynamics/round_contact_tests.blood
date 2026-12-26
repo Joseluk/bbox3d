@@ -1,0 +1,77 @@
+/// Balls and capsules that are looked at eight at a time touch as those that are looked at one by one.
+namespace bbox3d
+
+/// Balls and capsules of many sizes that churn in a box around a hinge, with all that a surface can have. Says for each step what the bodies and all
+/// contacts have. With `one_by_one` no contact is looked at together with others.
+priv fn churn(one_by_one: bool, threads: u64) -> Vec<u32> needs { std.tasks.Tasks } fails { WorldError } {
+    let w = World.new(WorldDef {})?
+    let ground = w.create_body(BodyDef {})?
+    for wall in [(0.0f32, -0.5f32, 0.0f32, 3.0f32, 0.5f32, 3.0f32), (-3.5, 3.0, 0.0, 0.5, 6.0, 3.0), (3.5, 3.0, 0.0, 0.5, 6.0, 3.0), (0.0, 3.0, -3.5, 3.0, 6.0, 0.5), (0.0, 3.0, 3.5, 3.0, 6.0, 0.5)] {
+        let _ = w.create_hull(ground, ShapeDef {}, Hull.from_offset_box(wall.3, wall.4, wall.5, Vec3.new(wall.0, wall.1, wall.2)))?
+    }
+    let paddle = w.create_body(BodyDef { body_type: .Kinematic, position: Pos.new(0.0, 0.6, 0.0), angular_velocity: Vec3.new(0.0, 5.0, 0.0) })?
+    let _ = w.create_capsule(paddle, ShapeDef {}, Capsule { center1: Vec3.new(-2.4, 0.0, 0.0), center2: Vec3.new(2.4, 0.0, 0.0), radius: 0.3 })?
+    let r = TestRandom { state: 99 }
+    let ids: Vec<BodyId> = []
+    for i in 0..220i32 {
+        let at = Pos.new(random_in(mut r, -2.4, 2.4), 0.8 + 0.06 * i.to_f32(), random_in(mut r, -2.4, 2.4))
+        let id = w.create_body(BodyDef { body_type: .Dynamic, position: at, rotation: random_quat(mut r), angular_velocity: random_vec3(mut r, -4.0, 4.0) })?
+        let def = ShapeDef {
+            enable_hit_events: i % 5 == 0, material: SurfaceMaterial {
+                friction: random_in(mut r, 0.0, 1.0), restitution: if i % 4 == 0 { 0.5 } else { 0.0 }, rolling_resistance: if i % 3 == 0 { 0.1 } else { 0.0 },
+                tangent_velocity: if i % 7 == 0 { random_vec3(mut r, -1.0, 1.0) } else { Vec3.ZERO },
+            },
+        }
+        let radius = random_in(mut r, 0.08, 0.3)
+        // Off the center of the body, and now and then two on one body, or capsules that lie side by side.
+        let center = random_vec3(mut r, -0.1, 0.1)
+        if i % 3 == 0 { let _ = w.create_sphere(id, def, Sphere { center: center, radius: radius })? } else {
+            let half = if i % 8 == 1 { Vec3.new(0.3, 0.0, 0.0) } else { random_vec3(mut r, -0.3, 0.3) }
+            let _ = w.create_capsule(id, def, Capsule { center1: center.sub(half), center2: center.add(half), radius: radius })?
+        }
+        if i % 11 == 0 { let _ = w.create_sphere(id, def, Sphere { center: Vec3.new(0.2, 0.2, 0.0), radius: 0.15 })? }
+        ids.push(id)
+    }
+    let out: Vec<u32> = []
+    for _ in 0..200 {
+        if one_by_one { for i in 0..w.contact_sims.len() { w.contact_sims[i].flags = w.contact_sims[i].flags & ~CONTACT_ROUND } }
+        if threads == 1 { w.step(DT, 4)? } else { w.step_threads(threads, DT, 4)? }
+        assert w.find_fault() is .None
+        let hash = HASH_INIT
+        for id in ids {
+            let (p, q, v) = (w.body_position(id)?, w.body_rotation(id)?, w.body_linear_velocity(id)?)
+            for x in [p.x, p.y, p.z, q.v.x, q.v.y, q.v.z, q.s, v.x, v.y, v.z] { hash = (hash ^ x.to_bits()).wrapping_mul(16777619) }
+        }
+        for i in 0..w.contacts.len() {
+            if w.contacts[i].id == NONE { continue }
+            let c = w.contact_sims[i]
+            hash = (hash ^ (c.flags & ~(CONTACT_ROUND | SIM_ANY_GAP))).wrapping_mul(16777619)
+            let s = w.contact_surfaces[i]
+            for x in [s.friction, s.restitution, s.rolling_resistance, s.tangent_velocity.x, s.tangent_velocity.y, s.tangent_velocity.z] {
+                hash = (hash ^ x.to_bits()).wrapping_mul(16777619)
+            }
+            for m in w.manifolds.run(s.manifold_start, s.manifold_count) {
+                for x in [m.normal.x, m.normal.y, m.normal.z] { hash = (hash ^ x.to_bits()).wrapping_mul(16777619) }
+                for j in 0..m.point_count.to_u64() {
+                    let mp = m.points[j]
+                    for x in [mp.anchor_a.x, mp.anchor_a.y, mp.anchor_a.z, mp.anchor_b.x, mp.anchor_b.y, mp.anchor_b.z, mp.separation, mp.normal_impulse] {
+                        hash = (hash ^ x.to_bits()).wrapping_mul(16777619)
+                    }
+                    hash = (hash ^ mp.feature_id ^ (if mp.persisted { 1 } else { 0 })).wrapping_mul(16777619)
+                }
+            }
+        }
+        out.push(hash)
+    }
+    out
+}
+
+test "round shapes that are looked at eight at a time touch as those alone" {
+    provide { std.tasks.PoolTasks } {
+        let alone = churn(true, 1)?
+        for threads in [1u64, 4] {
+            let together = churn(false, threads)?
+            for i in 0..alone.len() { assert alone[i] == together[i] }
+        }
+    }
+}

@@ -64,6 +64,9 @@ pub fn Geometry.is_convex(g: Geometry) -> bool {
     }
 }
 
+@inline
+pub fn Geometry.is_round(g: Geometry) -> bool { g is .Sphere { .. } || g is .Capsule { .. } }
+
 /// Whether it can only be on a static body.
 @inline
 pub fn Geometry.is_only_static(g: Geometry) -> bool { g is .HeightField { .. } || g is .Compound { .. } }
@@ -180,7 +183,7 @@ pub fn Geometry.projected_area(g: Geometry, solids: Solids, normal: Vec3) -> f32
 @inline
 pub fn Geometry.core_points(g: Geometry) -> [Vec3; 2] {
     match g {
-        .Sphere { sphere } => [sphere.center, sphere.center],
+        .Sphere { sphere } => [sphere.center, Vec3.ZERO],
         .Capsule { capsule } => [capsule.center1, capsule.center2],
         .Hull { .. } | .Mesh { .. } | .HeightField { .. } | .Compound { .. } => [Vec3.ZERO; 2],
     }
