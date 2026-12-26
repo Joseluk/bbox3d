@@ -3,7 +3,7 @@
 namespace bbox3d
 
 /// The sweep of a body in this step, from `base`, so that nothing is lost far from the origin.
-@inline
+@inline(always)
 priv fn relative_sweep(sim: BodySim, base: Pos) -> Sweep {
     Sweep { local_center: sim.local_center, c1: sim.center0.sub(base), c2: sim.center.sub(base), q1: sim.rotation0, q2: sim.transform.q }
 }
@@ -23,8 +23,8 @@ priv fn is_shape_fast(shape: Shape, solids: Solids, centroid1: Vec3, centroid2: 
 /// When a fast shape, which is convex, meets another, if that is before `fraction`, or else `fraction`. A sensor stops nothing and goes to `found`.
 priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, fast: i32, fast_sweep: Sweep, base: Pos, other: i32, fraction: f32) -> f32 {
     if other == fast { return fraction }
-    let shape_b = w.shapes[fast.to_u64()]
-    let shape_a = w.shapes[other.to_u64()]
+    let shape_b: view Shape = w.shapes[fast.to_u64()]
+    let shape_a: view Shape = w.shapes[other.to_u64()]
     let is_sensor = shape_a.flags & SHAPE_SENSOR != 0
     if is_sensor && !sensor_wants(shape_a, shape_b) { return fraction }
     if shape_a.body == shape_b.body || !shape_b.filter.should_collide(shape_a.filter) { return fraction }
@@ -73,19 +73,20 @@ pub fn solve_continuous<H: StepHooks>(mut w: World, mut hooks: H, index: u64, dt
 /// How far the awake body at `index` comes, as a part of its way: 1 if it meets nothing. No body depends on where another one stops: only bullets are swept
 /// against what moves, after all others stopped, and never against each other.
 priv fn sweep_body<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, index: u64) -> f32 {
-    let sim = w.sets[AWAKE_SET.to_u64()].sims[index]
-    let body = w.bodies[sim.body.to_u64()]
+    let sim: view BodySim = w.sets[AWAKE_SET.to_u64()].sims[index]
+    let body: view Body = w.bodies[sim.body.to_u64()]
     let base = sim.center0
     let sweep = relative_sweep(sim, base)
-    let xf1 = Transform { p: sweep.c1.sub(sweep.q1.rotate(sweep.local_center)), q: sweep.q1 }
-    let xf2 = Transform { p: sweep.c2.sub(sweep.q2.rotate(sweep.local_center)), q: sweep.q2 }
+    // From the body and not from the sweep, which was written just now: to read numbers from there in other groups than they were written in is slow.
+    let xf1 = Transform { p: sim.center0.sub(base).sub(sim.rotation0.rotate(sim.local_center)), q: sim.rotation0 }
+    let xf2 = Transform { p: sim.center.sub(base).sub(sim.transform.q.rotate(sim.local_center)), q: sim.transform.q }
     let is_bullet = sim.flags & BODY_IS_BULLET != 0
-    let rotation_chord = 2.0 * sweep.q1.inv_mul(sweep.q2).v.length()
+    let rotation_chord = 2.0 * sim.rotation0.inv_mul(sim.transform.q).v.length()
 
     let fraction: f32 = 1.0
     let id = body.head_shape
     while id != NONE {
-        let shape = w.shapes[id.to_u64()]
+        let shape: view Shape = w.shapes[id.to_u64()]
         let c1 = xf1.point(shape.local_centroid)
         let c2 = xf2.point(shape.local_centroid)
         // What is not convex is not swept, and a sensor goes through everything.
@@ -109,13 +110,13 @@ priv fn stop_body(mut w: World, index: u64, fraction: f32, found: Swept, dt: f32
     let awake = AWAKE_SET.to_u64()
     let sim = w.sets[awake].sims[index]
     let base = sim.center0
-    let sweep = relative_sweep(sim, base)
-    let xf2 = Transform { p: sweep.c2.sub(sweep.q2.rotate(sweep.local_center)), q: sweep.q2 }
+    let c2 = sim.center.sub(base)
+    let xf2 = Transform { p: c2.sub(sim.transform.q.rotate(sim.local_center)), q: sim.transform.q }
     let stopped = fraction < 1.0
     if stopped {
-        let q = sweep.q1.nlerp(sweep.q2, fraction)
-        let c = sweep.c1.lerp(sweep.c2, fraction)
-        let origin = c.sub(q.rotate(sweep.local_center))
+        let q = sim.rotation0.nlerp(sim.transform.q, fraction)
+        let c = sim.center0.sub(base).lerp(c2, fraction)
+        let origin = c.sub(q.rotate(sim.local_center))
         let transform = WorldTransform { p: base.offset(origin), q: q }
         let center = base.offset(c)
         w.sets[awake].sims[index].transform = transform
@@ -123,6 +124,7 @@ priv fn stop_body(mut w: World, index: u64, fraction: f32, found: Swept, dt: f32
         w.sets[awake].sims[index].rotation0 = q
         w.sets[awake].sims[index].center0 = center
         w.sets[awake].sims[index].flags = sim.flags | BODY_HAD_TIME_OF_IMPACT
+        if sim.flags & BODY_IS_BULLET == 0 { turn_inertia(mut w.sets[awake].sims[index]) }
         // It fell for less time than was added to its velocity.
         let time_loss = (1.0 - fraction) * dt
         let v = w.sets[awake].states[index].linear_velocity().add(w.gravity.scale(-time_loss * sim.gravity_scale))
@@ -152,7 +154,7 @@ priv fn stop_body(mut w: World, index: u64, fraction: f32, found: Swept, dt: f32
 }
 
 /// Makes the fat box of a shape anew if its box does not fit in it. Says whether it did.
-@inline
+@inline(always)
 pub fn grow_fat_aabb(mut w: World, shape: i32) -> bool {
     let at = shape.to_u64()
     if w.fat_aabbs[at].contains(w.shapes[at].aabb) { return false }

@@ -89,14 +89,12 @@ priv fn finalize_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w:
             let i = 64 * word + bits.trailing_zeros()
             bits = bits.clear_lowest()
             if w.sets[awake].sims[i].flags & BODY_IS_BULLET != 0 {
+                // It is swept once all others are where they will be.
                 w.step.bullets.push(i.to_i32())
-                // As if it met nothing. It is swept once all others are where they will be.
-                turn_inertia(mut w.sets[awake].sims[i])
             } else { b.sweeps.push(i.to_i32()) }
         }
     }
     sweep_with_threads(mut w, mut hooks, b.sweeps, t.dt)
-    for i in b.sweeps { turn_inertia(mut w.sets[awake].sims[i.to_u64()]) }
     w.step.motion_buffers = move b
 }
 

@@ -115,8 +115,9 @@ priv struct Motion {
     is_fast: bool
 }
 
-/// Gives a body its new place. One that is fast keeps where it was, until it is swept.
-@inline
+/// Gives a body its new place. One that is fast keeps where it was, until it is swept. How it resists turning is as if it met nothing on its way:
+/// `stop_body` makes that anew if it did.
+@inline(always)
 priv fn move_sim(mut sim: BodySim, body: Body, place: NewPlace, t: StepTimes, enable_sleep: bool, enable_continuous: bool) -> Motion {
     // For sleep, how far it was pushed counts too, though less.
     let sleep_velocity = max_f32(place.max_velocity, 0.5 * t.inv_dt * place.max_delta)
@@ -132,13 +133,13 @@ priv fn move_sim(mut sim: BodySim, body: Body, place: NewPlace, t: StepTimes, en
         sim.flags = flags
         sim.center0 = place.center
         sim.rotation0 = place.transform.q
-        sim.inv_inertia_world = place.inv_inertia_world
     }
+    sim.inv_inertia_world = place.inv_inertia_world
     Motion { sleep_velocity: sleep_velocity, is_still: is_still, is_fast: is_fast }
 }
 
 /// Notes in a body how it moved. `state_flags` is what the solver left in its state.
-@inline
+@inline(always)
 priv fn note_motion(mut body: Body, index: u64, state_flags: u32, m: Motion, dt: f32) {
     body.move_index = index.to_i32()
     body.sleep_velocity = m.sleep_velocity
@@ -146,8 +147,8 @@ priv fn note_motion(mut body: Body, index: u64, state_flags: u32, m: Motion, dt:
     body.sleep_time = if m.is_still { body.sleep_time + dt } else { 0.0 }
 }
 
-/// The rotation of a fast body is known once it is swept.
-@inline
+/// For a fast body that something stopped on its way.
+@inline(always)
 priv fn turn_inertia(mut sim: BodySim) {
     let rotation = Matrix3.from_quat(sim.transform.q)
     sim.inv_inertia_world = rotation.mul(sim.inv_inertia_local).mul(rotation.transpose())
@@ -165,7 +166,6 @@ priv fn finalize_body<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes, i:
 
     if motion.is_fast {
         if w.sets[awake].sims[i].flags & BODY_IS_BULLET != 0 { w.step.bullets.push(i.to_i32()) } else { solve_continuous(mut w, mut hooks, i, t.dt) }
-        turn_inertia(mut w.sets[awake].sims[i])
     }
 
     // One body that moves keeps its whole island awake.

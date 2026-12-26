@@ -111,7 +111,7 @@ priv fn free_pair(mut t: DynamicTree, pair: i32) {
 priv fn node_height(n: TreeNode) -> i32 { if n.is_leaf() { 0 } else { n.height } }
 
 /// The node around a pair.
-@inline
+@inline(always)
 priv fn internal_node(nodes: [TreeNode], pair: i32) -> TreeNode {
     let c1 = nodes[pair.to_u64()]
     let c2 = nodes[pair.to_u64() + 1]

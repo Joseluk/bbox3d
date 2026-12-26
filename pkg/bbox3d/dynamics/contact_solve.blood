@@ -309,7 +309,8 @@ priv fn solve_manifold_x8(mut c: WideContact, mut rest: WideRest, mut a: Velocit
     b = Velocityx8 { v: v_b.mul_add(c.inv_mass_b, all), w: w_b }
 }
 
-@inline
+/// By itself for the reason that `sort_out` has.
+@inline(never)
 priv fn restitution_one<B: MovingBodies>(mut states: B, shared: [SharedState], mut c: WideContact, mut rest: WideRest, inv_h: simd<f32, 8>, threshold: simd<f32, 8>, propagate: bool) {
     let a = states.gather_velocities(shared, c.index_a)
     let b = states.gather_velocities(shared, c.index_b)
