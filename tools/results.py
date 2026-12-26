@@ -49,6 +49,8 @@ def difference(theirs, ours):
     if 0.95 < r < 1.05:
         return "the same"
     # Never rounded in favor of bbox3d.
+    if 1 < r < 1.1:
+        return f"{int(100 * (r - 1))}% faster"
     return f"{ratio_text(r)} faster" if r > 1 else f"{math.ceil(100 * (1 / r - 1))}% slower"
 
 

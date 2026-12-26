@@ -1,37 +1,37 @@
-bbox3d	ee4d2ed226792b1145a338d345b4e9f61ad541d9
+bbox3d	2460cf8bae389f6d2ae699a419396ea3d8e88231
 box3d	804557eb957ae77454c33f09b34a23bd4ffb0708
 machine	AMD Ryzen 7 9800X3D 8-Core Processor, Windows
 runs	5
 what	box3d ns	bbox3d ns
-large pyramid	549668701	450826200
-many pyramids	508852692	409220600
-convex pile	2931989014	2446655300
-sleep	298184692	250162800
-junkyard	5391743652	4502325500
-washer	8563526367	7694105900
-shower	433737488	358624800
-joint grid	3095431396	1054120000
-ragdoll rain	2225202881	1066295400
-box spinner	510492004	502943200
-trees	229466705	206571500
-mesh drop	842224915	751225400
-rain	1040946655	583460300
-spinner	1378192017	1536369700
-trees on field	231272903	199187200
-village	1191678711	1077297000
+large pyramid	560186401	441421500
+many pyramids	546846191	409966900
+convex pile	3046924072	2479325700
+sleep	304635010	247874300
+junkyard	5858917480	4620866200
+washer	9134713867	7940733800
+shower	439881592	347507200
+joint grid	3132505615	1072383200
+ragdoll rain	2257214111	1062490100
+box spinner	531067383	511123200
+trees	239771606	200750200
+mesh drop	878722595	707202300
+rain	1053550049	571555100
+spinner	1405137939	1372442100
+trees on field	240245605	211485400
+village	1225167969	1117473600
 allocations	large pyramid	0	0
 allocations	many pyramids	0	0
 allocations	convex pile	5094	759
 allocations	sleep	371	77
 allocations	junkyard	12095	2492
 allocations	washer	57452	6938
-allocations	shower	18115	23527
+allocations	shower	18115	23530
 allocations	joint grid	0	0
-allocations	ragdoll rain	25268	3723
+allocations	ragdoll rain	25268	3726
 allocations	box spinner	360	214
 allocations	trees	4503	487
 allocations	mesh drop	59518	39937
-allocations	rain	20981	2628
-allocations	spinner	5375	389
+allocations	rain	20981	2631
+allocations	spinner	5375	395
 allocations	trees on field	4165	503
-allocations	village	15116	247883
+allocations	village	15116	247888
