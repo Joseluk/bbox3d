@@ -264,3 +264,32 @@ test "four triangles at once overlap a box as each alone" {
     }
     assert seen[0] > 3000 && seen[1] > 3000
 }
+
+test "a transpose keeps every bit of special floats" {
+    let special: [u32; 8] = [0x0000_0000, 0x8000_0000, 0x7f80_0000, 0xff80_0000, 0x7fc0_1234, 0xffc0_5678, 0x7fa0_0001, 0x0000_0001]
+    let rows: [simd<f32, 8>; 8] = [std.simd.f32x8.splat(0.0); 8]
+    for r in 0..8u64 {
+        let bits: [u32; 8] = [0; 8]
+        for c in 0..8u64 { bits[c] = special[(r + c) % 8] }
+        rows[r] = from_bits_x8(std.simd.u32x8.from_array(bits))
+    }
+    let columns = transpose_x8(rows)
+    for r in 0..8u64 {
+        let got: [u32; 8] = std.simd.u32x8.to_array(to_bits_x8(columns[r]))
+        for c in 0..8u64 { assert got[c] == special[(r + c) % 8] }
+    }
+    // Also check non-symmetric bit patterns and pair round-trip.
+    for r in 0..8u64 {
+        let bits: [u32; 8] = [0; 8]
+        for c in 0..8u64 { bits[c] = 0x7fc0_0000u32 | (r * 16 + c).to_u32() }
+        rows[r] = from_bits_x8(std.simd.u32x8.from_array(bits))
+    }
+    let out = transpose_x8(rows)
+    for c in 0..8u64 {
+        let got: [u32; 8] = std.simd.u32x8.to_array(to_bits_x8(out[c]))
+        for r in 0..8u64 { assert got[r] == (0x7fc0_0000u32 | (r * 16 + c).to_u32()) }
+    }
+    let (px, py) = part_pairs(join_pairs(rows[0], rows[1]))
+    assert std.simd.u32x8.to_array(to_bits_x8(px)) == std.simd.u32x8.to_array(to_bits_x8(rows[0]))
+    assert std.simd.u32x8.to_array(to_bits_x8(py)) == std.simd.u32x8.to_array(to_bits_x8(rows[1]))
+}
