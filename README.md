@@ -27,7 +27,7 @@ from one step to the next. It is pure Blood, with no FFI and no dependencies.
 
 ## Performance
 
-**Up to 2.9× faster than Box3D. 16 scenes, none slower.**
+**Up to 2.9× faster than Box3D. Of 16 scenes, 14 are faster, 2 the same.**
 
 <img src="assets/speed.svg" width="830" alt="bbox3d against Box3D. large pyramid: 1.2× faster, many pyramids: 1.3× faster, convex pile: 1.2× faster, sleep: 1.2× faster, junkyard: 1.2× faster, washer: 1.1× faster, shower: 1.2× faster, joint grid: 2.9× faster, ragdoll rain: 2.1× faster, box spinner: the same, trees: 1.1× faster, mesh drop: 1.2× faster, rain: 1.8× faster, spinner: the same, trees on field: 1.1× faster, village: 9% faster.">
 

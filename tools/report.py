@@ -31,9 +31,11 @@ def performance(about, rows):
         return "Its times beside Box3D's, on the same scenes and on one thread, come with the next version.\n"
     alt = "bbox3d against Box3D. " + ", ".join(f"{label}: {difference(t, o)}" for label, t, o in rows) + "."
     best = max(rows, key=lambda row: row[1] / row[2])
-    slower = sum("slower" in difference(t, o) for _, t, o in rows)
+    said = [difference(t, o) for _, t, o in rows]
+    faster, slower = (sum(word in x for x in said) for word in ("faster", "slower"))
+    same = f", {len(rows) - faster - slower} the same" if faster + slower < len(rows) else ""
     return (
-        f"**Up to {difference(best[1], best[2])} than Box3D. {len(rows)} scenes, {slower or 'none'} slower.**\n\n"
+        f"**Up to {difference(best[1], best[2])} than Box3D. Of {len(rows)} scenes, {faster} are faster{same}{f", {slower} slower" if slower else ""}.**\n\n"
         f'<img src="assets/speed.svg" width="830" alt="{html.escape(alt)}">\n\n'
         f"The same scenes, {method_text(about).replace(' · ', ', ')}.\n"
         "[The report](https://joseluk.github.io/bbox3d/) has every time and how to repeat it.\n\n"
