@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-dc1f3a?style=flat-square"></a>
 </p>
 
-https://github.com/user-attachments/assets/d4308ad3-033a-4b80-a9b2-3920cb013ebc
+https://github.com/user-attachments/assets/e08d4616-3e89-4f46-ad1a-4adfd099d48f
 
 <p align="center">
   <sub>All of it is code: bbox3d moves it, <a href="https://github.com/Joseluk/bgpu">bgpu</a> draws the light and the blood, and <a href="https://github.com/anomalyco/bloodshot">Bloodshot</a> cuts the film.</sub>
