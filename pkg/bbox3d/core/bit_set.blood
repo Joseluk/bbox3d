@@ -99,7 +99,11 @@ pub fn SharedBits.reset(mut set: SharedBits, bit_count: u64) {
 pub fn SharedBits.set(set: SharedBits, bit: i32) {
     let b = bit.to_u64()
     let words = set.words[..]
-    let _ = words[b / 64].fetch_or(1u64 << (b % 64), .Relaxed)
+    let mask = 1u64 << (b % 64)
+    // Skip the atomic write when already set, so threads sharing an island do not bounce one cache line.
+    if words[b / 64].load(.Relaxed) & mask == 0 {
+        let _ = words[b / 64].fetch_or(mask, .Relaxed)
+    }
 }
 
 @inline
