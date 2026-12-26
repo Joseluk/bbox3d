@@ -36,6 +36,14 @@ pub const GAP_ROUNDING: f32 = 1.0e-5
 
 /// Updates awake contacts, the first `count` of `ids`, and marks those whose state changed.
 pub fn update_awake_contacts<H: StepHooks>(mut w: World, mut hooks: H, ids: [i32; 8], count: u64, will_solve: bool) {
+    if count == 8 {
+        let flags = w.contact_sims[ids[0].to_u64()].flags
+        if flags & CONTACT_ROUND != 0 && update_fast_spheres(mut w, mut hooks, ids) { return }
+        if flags & SIM_MESH != 0 && fast_surface_contacts(w, ids) {
+            for id in ids { renew_contact(mut w, mut hooks, id, .None) }
+            return
+        }
+    }
     let found = sort_out(w, ids, count)
     // One kind after another, since which one a contact is cannot be foreseen. Only the last ones have an order that matters.
     let bits = found.again
@@ -276,4 +284,14 @@ priv fn if_barely_moved(turns_before: [simd<f32, 8>; 8], reaches: [simd<f32, 8>;
     let turned = before_a.inv_mul(before_b).inv_mul(rotation).v.abs()
     let arc = turned.modified_cross(extent)
     (near & (std.simd.f32x8.splat(4.0) * arc.dot(arc) < slack * slack)).bitmask()
+}
+
+/// A fast body cannot reuse a contact, and surfaces never keep a separating plane.
+priv fn fast_surface_contacts(w: World, ids: [i32; 8]) -> bool {
+    for id in ids {
+        let c = w.contact_sims[id.to_u64()]
+        if c.flags & (SIM_MESH | SIM_ANY_GAP) != SIM_MESH || c.sim_code_b < 0 { return false }
+        if w.step.poses[c.sim_code_b.to_u64()].origin.lane(3).to_bits() & BODY_IS_FAST == 0 { return false }
+    }
+    true
 }

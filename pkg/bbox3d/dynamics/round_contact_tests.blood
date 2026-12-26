@@ -75,3 +75,68 @@ test "round shapes that are looked at eight at a time touch as those alone" {
         }
     }
 }
+
+/// Eight pairs, some touching and some only near. Compare the saved state, including the poses, points and impulses.
+priv fn fast_pairs(together: bool) -> std.bytes.Bytes fails { WorldError } {
+    let w = World.new(WorldDef {})?
+    let r = TestRandom { state: 342 }
+    for i in 0..16i32 {
+        let p = Pos.new((i / 2).to_f32() * 2.0, (i % 2).to_f32() * 0.39, 0.0)
+        let id = w.create_body(BodyDef { body_type: .Dynamic, position: p, rotation: random_quat(mut r) })?
+        let def = ShapeDef { enable_hit_events: i % 3 == 0, material: SurfaceMaterial {
+            rolling_resistance: if i % 5 == 0 { 0.1 } else { 0.0 }, tangent_velocity: if i % 7 == 0 { Vec3.AXIS_X } else { Vec3.ZERO },
+        } }
+        let _ = w.create_sphere(id, def, Sphere { radius: if i % 3 == 0 { 0.15 } else { 0.2 } })?
+    }
+    let ids: [i32; 8] = [0, 1, 2, 3, 4, 5, 6, 7]
+    let hooks = NoHooks {}
+    let out = std.bytes.Bytes.new()
+    let shapes = GeometryTable.new()
+    for _ in 0..2 {
+        let _ = begin_step(mut w, 0.0, 4)?
+        update_pairs(mut w, mut hooks)
+        assert w.contacts.len() == 8 && list_awake_contacts(mut w)
+        for sim in mut w.sets[AWAKE_SET.to_u64()].sims { sim.flags = sim.flags | BODY_IS_FAST }
+        gather_poses(mut w)
+        if together {
+            w.contact_sims[7].flags = w.contact_sims[7].flags | SIM_ENABLE_PRE_SOLVE
+            assert !update_fast_spheres(mut w, mut hooks, ids)
+            w.contact_sims[7].flags = w.contact_sims[7].flags & ~SIM_ENABLE_PRE_SOLVE
+            assert update_fast_spheres(mut w, mut hooks, ids)
+        } else {
+            for id in ids { renew_contact(mut w, mut hooks, id, .None) }
+        }
+        finish_collide(mut w)
+        end_step(mut w)
+        w.save_state(mut shapes, mut out)
+        for m in mut w.manifolds.all { m.points[0].normal_impulse = 2.5 }
+    }
+    out
+}
+
+test "fast spheres give the same points and keep the same impulses together as alone" {
+    let together = fast_pairs(true)?
+    let alone = fast_pairs(false)?
+    assert together.view_of() == alone.view_of()
+}
+
+test "a full group against a surface needs a fast body in every lane to skip recycling" {
+    let w = World.new(WorldDef {})?
+    let ground = w.create_body(BodyDef {})?
+    let _ = w.create_mesh(ground, ShapeDef {}, made(Mesh.from_grid(8, 2, 1.0, 0, true)), Vec3.ONE)?
+    for i in 0..8i32 {
+        let p = Pos.new(i.to_f32() - 3.5, 0.19, 0.25)
+        let id = w.create_body(BodyDef { body_type: .Dynamic, position: p })?
+        let _ = w.create_sphere(id, ShapeDef {}, Sphere { radius: 0.2 })?
+    }
+    w.step(0.0, 4)?
+    assert w.contacts.len() == 8
+    let ids: [i32; 8] = [0, 1, 2, 3, 4, 5, 6, 7]
+    let awake = AWAKE_SET.to_u64()
+    for sim in mut w.sets[awake].sims { sim.flags = sim.flags | BODY_IS_FAST }
+    gather_poses(mut w)
+    assert fast_surface_contacts(w, ids)
+    w.sets[awake].sims[7].flags = w.sets[awake].sims[7].flags & ~BODY_IS_FAST
+    gather_poses(mut w)
+    assert !fast_surface_contacts(w, ids)
+}
