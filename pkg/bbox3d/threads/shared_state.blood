@@ -78,35 +78,22 @@ priv fn SharedState.put_velocity(s: SharedState, velocity: simd<f32, 8>) {
     s.w_yz.store(v[5].to_bits().to_u64() | (v[6].to_bits().to_u64() << 32), .Relaxed)
 }
 
-/// What takes the even and the odd numbers of two registers, in each half first those of the first one.
-priv const EVEN_A: [u8; 32] = [
-    0, 1, 2, 3, 8, 9, 10, 11, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 8, 9, 10, 11, 255, 255, 255, 255, 255, 255, 255, 255,
-]
-priv const EVEN_B: [u8; 32] = [
-    255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 8, 9, 10, 11, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 2, 3, 8, 9, 10, 11,
-]
-priv const ODD_A: [u8; 32] = [
-    4, 5, 6, 7, 12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255, 4, 5, 6, 7, 12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255,
-]
-priv const ODD_B: [u8; 32] = [
-    255, 255, 255, 255, 255, 255, 255, 255, 4, 5, 6, 7, 12, 13, 14, 15, 255, 255, 255, 255, 255, 255, 255, 255, 4, 5, 6, 7, 12, 13, 14, 15,
-]
-
 /// The first and the second number of each of eight pairs. That is all of a transposition that is left, since each pair is loaded by itself.
 @inline(always)
 priv fn part_pairs(p: [f64; 8]) -> (simd<f32, 8>, simd<f32, 8>) {
-    let a = bytes_x8(floats_of([p[0], p[1], p[4], p[5]]))
-    let b = bytes_x8(floats_of([p[2], p[3], p[6], p[7]]))
-    (floats_x8(weave(a, b, EVEN_A, EVEN_B)), floats_x8(weave(a, b, ODD_A, ODD_B)))
+    let a = floats_of([p[0], p[1], p[4], p[5]])
+    let b = floats_of([p[2], p[3], p[6], p[7]])
+    (
+        std.simd.f32x8.from_array([a.lane(0), a.lane(2), b.lane(0), b.lane(2), a.lane(4), a.lane(6), b.lane(4), b.lane(6)]),
+        std.simd.f32x8.from_array([a.lane(1), a.lane(3), b.lane(1), b.lane(3), a.lane(5), a.lane(7), b.lane(5), b.lane(7)]),
+    )
 }
 
 /// The reverse: a pair for each lane.
 @inline(always)
 priv fn join_pairs(x: simd<f32, 8>, y: simd<f32, 8>) -> [f64; 8] {
-    let a = bytes_x8(x)
-    let b = bytes_x8(y)
-    let low = pairs_of(floats_x8(weave(a, b, LO_A, LO_B)))
-    let high = pairs_of(floats_x8(weave(a, b, HI_A, HI_B)))
+    let low = pairs_of(std.simd.f32x8.from_array([x.lane(0), y.lane(0), x.lane(1), y.lane(1), x.lane(4), y.lane(4), x.lane(5), y.lane(5)]))
+    let high = pairs_of(std.simd.f32x8.from_array([x.lane(2), y.lane(2), x.lane(3), y.lane(3), x.lane(6), y.lane(6), x.lane(7), y.lane(7)]))
     [low[0], low[1], high[0], high[1], low[2], low[3], high[2], high[3]]
 }
 
