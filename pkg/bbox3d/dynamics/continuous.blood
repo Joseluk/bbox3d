@@ -20,6 +20,29 @@ priv fn is_shape_fast(shape: Shape, solids: Solids, centroid1: Vec3, centroid2: 
     most > safety_factor * shape.geometry.min_extent(solids)
 }
 
+/// A sphere at its body's center moves on a line. If it clears one fixed face at both ends, it clears it all the way.
+@inline
+priv fn sphere_clears_hull(h: Hull, a: Sweep, b: Sweep, sphere: Sphere) -> bool {
+    if a.c1 != a.c2 || a.q1 != a.q2 || sphere.center != Vec3.ZERO || b.local_center != Vec3.ZERO { return false }
+    let start = a.q1.inv_rotate(b.c1.sub(a.c1)).add(a.local_center)
+    let end = a.q1.inv_rotate(b.c2.sub(a.c1)).add(a.local_center)
+    // Leave room for the tolerance of the impact search, and for rounding when changing frames.
+    let scale = start.abs().add(end.abs()).add(a.local_center.abs()).dot(Vec3.ONE) + h.outer_radius + sphere.radius
+    let reach = splat_x8(max_f32(sphere.radius, LINEAR_SLOP) + LINEAR_SLOP + 4.0 * GAP_ROUNDING * scale)
+    let stride = soa_stride(h.face_count())
+    let xs = h.soa_normals[0..stride]
+    let ys = h.soa_normals[stride..2 * stride]
+    let zs = h.soa_normals[2 * stride..3 * stride]
+    let i: u64 = 0
+    while i < stride {
+        let n = Vec3x8.load(xs, ys, zs, i)
+        let limit = std.simd.f32x8.load_slice(h.soa_offsets, i) + reach
+        if any_x8((n.dot(Vec3x8.splat(start)) > limit) & (n.dot(Vec3x8.splat(end)) > limit)) { return true }
+        i += 8
+    }
+    false
+}
+
 /// When a fast shape, which is convex, meets another, if that is before `fraction`, or else `fraction`. A sensor stops nothing and goes to `found`.
 priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, fast: i32, fast_sweep: Sweep, base: Pos, other: i32, fraction: f32) -> f32 {
     if other == fast { return fraction }
@@ -35,6 +58,8 @@ priv fn impact_fraction<H: StepHooks>(w: World, mut hooks: H, mut found: Swept, 
 
     let solids: Solids = w.solids
     let sweep_a = relative_sweep(w.sim_at(shape_a.body), base)
+    if !is_sensor && shape_a.geometry is .Hull { hull } && shape_b.geometry is .Sphere { sphere } &&
+        sphere_clears_hull(solids.hulls.items[hull.to_u64()], sweep_a, fast_sweep, sphere) { return fraction }
     let output = if shape_a.geometry is .Compound { compound } {
         impact_with_compound(solids.compounds.items[compound.to_u64()], shape_b, solids, sweep_a, fast_sweep, fraction)
     } else if !shape_a.geometry.is_convex() {
