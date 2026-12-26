@@ -6,7 +6,8 @@ namespace bbox3d
 /// Nothing but time depends on it.
 @derive(Copy, Eq)
 pub struct WorkSizes {
-    /// With fewer awake bodies, and fewer awake contacts and joints together, a world steps with one thread.
+    /// With at least this many awake bodies, use all available threads. Otherwise allow one thread per
+    /// group of this many awake contacts and joints, with at least one thread for the step.
     pub step: u64 = 256
     /// How many contacts, bodies and joints are solved together. The first two are multiples of eight.
     pub contacts: u64 = 64
