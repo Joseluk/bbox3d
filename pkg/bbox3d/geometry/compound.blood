@@ -308,12 +308,45 @@ priv fn is_child_tree(nodes: [TreeNode], count: u64) -> bool {
     leaves == count
 }
 
-/// Whether two compounds are the same, bit for bit.
+/// Whether two compounds are the same, bit for bit, in all that `write_bytes` writes.
 pub fn Compound.same(a: Compound, b: Compound) -> bool {
-    if a.hash != b.hash || a.child_count() != b.child_count() || a.nodes.len() != b.nodes.len() { return false }
-    let first = std.bytes.Bytes.new()
-    let second = std.bytes.Bytes.new()
-    a.write_bytes(mut first)
-    b.write_bytes(mut second)
-    first.view_of() == second.view_of()
+    if a.hash != b.hash || a.tree_height != b.tree_height || a.nodes.len() != b.nodes.len() || a.materials.len() != b.materials.len() ||
+        a.capsules.len() != b.capsules.len() || a.hulls.len() != b.hulls.len() || a.shared_hulls.len() != b.shared_hulls.len() ||
+        a.meshes.len() != b.meshes.len() || a.mesh_materials.len() != b.mesh_materials.len() || a.shared_meshes.len() != b.shared_meshes.len() ||
+        a.spheres.len() != b.spheres.len() || !same_aabb(a.aabb, b.aabb) {
+        return false
+    }
+    for i in 0..a.nodes.len() {
+        let (x, y) = (a.nodes[i], b.nodes[i])
+        if x.flag_index != y.flag_index || x.height != y.height || !same_aabb(x.aabb, y.aabb) { return false }
+    }
+    for i in 0..a.materials.len() { if material_words(a.materials[i]) != material_words(b.materials[i]) { return false } }
+    for i in 0..a.capsules.len() {
+        let (x, y) = (a.capsules[i], b.capsules[i])
+        if x.material_index != y.material_index || !same_vec3(x.capsule.center1, y.capsule.center1) ||
+            !same_vec3(x.capsule.center2, y.capsule.center2) || !same_f32(x.capsule.radius, y.capsule.radius) {
+            return false
+        }
+    }
+    for i in 0..a.hulls.len() {
+        let (x, y) = (a.hulls[i], b.hulls[i])
+        if x.hull != y.hull || x.material_index != y.material_index || !same_transform(x.transform, y.transform) { return false }
+    }
+    for i in 0..a.meshes.len() {
+        let (x, y) = (a.meshes[i], b.meshes[i])
+        if x.mesh != y.mesh || x.first_material != y.first_material || x.material_count != y.material_count ||
+            !same_transform(x.transform, y.transform) || !same_vec3(x.scale, y.scale) {
+            return false
+        }
+    }
+    if a.mesh_materials != b.mesh_materials { return false }
+    for i in 0..a.spheres.len() {
+        let (x, y) = (a.spheres[i], b.spheres[i])
+        if x.material_index != y.material_index || !same_vec3(x.sphere.center, y.sphere.center) || !same_f32(x.sphere.radius, y.sphere.radius) {
+            return false
+        }
+    }
+    for i in 0..a.shared_hulls.len() { if !a.shared_hulls[i].same(b.shared_hulls[i]) { return false } }
+    for i in 0..a.shared_meshes.len() { if !a.shared_meshes[i].same(b.shared_meshes[i]) { return false } }
+    true
 }

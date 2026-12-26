@@ -48,3 +48,50 @@ test "bytes that were changed are refused or are still sound" {
     }
     assert refused > 1000 && kept > 100
 }
+
+test "comparing solids asks for no memory and checks every bit" {
+    let h = Hull.from_box(0.5, 1.0, 0.25)
+    let h2 = h.clone()
+    let m = made(Mesh.from_wave(5, 5, 0.5, 0.4, 0.3, 0.2))
+    let m2 = m.clone()
+    let f = hills()
+    let f2 = f.clone()
+    let c = small_village()
+    let c2 = c.clone()
+    let before = std.perf.heap_allocs()
+    assert h.same(h2) && m.same(m2) && f.same(f2) && c.same(c2)
+    assert std.perf.heap_allocs() == before
+
+    // Even with the same hash, a flipped sign bit on zero or a changed field is seen.
+    h2.center.x = std.f32.from_bits(h2.center.x.to_bits() ^ 0x8000_0000)
+    assert !h.same(h2)
+    h2.center.x = h.center.x
+    h2.soa_points[0] = std.f32.from_bits(h2.soa_points[0].to_bits() ^ 1)
+    assert !h.same(h2)
+
+    m2.surface_area = std.f32.from_bits(m2.surface_area.to_bits() ^ 1)
+    assert !m.same(m2)
+    m2.surface_area = m.surface_area
+    m2.edge_angles[0] = m2.edge_angles[0] ^ 1
+    assert !m.same(m2)
+    m2.edge_angles[0] = m.edge_angles[0]
+    // Non-leaf node links are written as zero by `write_bytes`.
+    if !m2.nodes[0].is_leaf() {
+        m2.nodes[0].link = m2.nodes[0].link ^ 1
+        assert m.same(m2)
+    }
+
+    f2.min_height = std.f32.from_bits(f2.min_height.to_bits() ^ 0x8000_0000)
+    assert !f.same(f2)
+    f2.min_height = f.min_height
+    f2.heights[0] = f2.heights[0] ^ 1
+    assert !f.same(f2)
+
+    c2.aabb.lower_bound.x = std.f32.from_bits(c2.aabb.lower_bound.x.to_bits() ^ 0x8000_0000)
+    assert !c.same(c2)
+    c2.aabb.lower_bound.x = c.aabb.lower_bound.x
+    if !c2.shared_hulls.is_empty() {
+        c2.shared_hulls[0].volume = std.f32.from_bits(c2.shared_hulls[0].volume.to_bits() ^ 1)
+        assert !c.same(c2)
+    }
+}
