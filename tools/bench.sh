@@ -6,8 +6,9 @@
 # The scenes are those of Box3D's own benchmarks that bbox3d can play, in their full size, and a shower of single bodies in place
 # of the rain of ragdolls. Both sides play the same file with the same calls (tools/oracle/scene.h), on one thread, and have to end
 # with the same bits. The first step is left out, as Box3D's benchmark does. Both are built as fast as their compilers can make
-# them, for x86-64-v3: Box3D with full LTO, which its own build leaves out, and ours with thin LTO, which makes it faster than
-# full. They run by turns, RUNS times (5), and of each scene the fastest counts. Needs Clang, LLD, and blood on PATH.
+# them, for x86-64-v3: Box3D with full LTO, which its own build leaves out, and ours as `blood build --release` does, without LTO, which
+# makes it faster than either kind of it. They run by turns, RUNS times (5), and of each scene the fastest counts. Needs Clang, LLD, and
+# blood on PATH.
 #
 # With THREADS=8 both make each step with 8 threads, on all processors, and nothing is written to `site`. How often memory was asked for is of the
 # calling thread alone then, and says nothing.
@@ -35,7 +36,7 @@ case $(uname -s) in MINGW* | MSYS*) windows=1 out=$(cygpath -m "$out") box3d=$(c
 blood=$(command -v blood || command -v blood.exe)
 
 for which in scenes fast; do sh tools/oracle/build.sh "$box3d" "$out" $which; done
-"$blood" build bbox3d_bench.main --opt 3 --lto thin -o "$out/bbox3d-bench$exe" > "$out/build.txt" 2>&1 || { cat "$out/build.txt" >&2; exit 1; }
+"$blood" build bbox3d_bench.main --opt 3 --lto off -o "$out/bbox3d-bench$exe" > "$out/build.txt" 2>&1 || { cat "$out/build.txt" >&2; exit 1; }
 
 rm -f "$out"/*.scene "$out"/theirs.*.tsv "$out"/ours.*.tsv
 write=$out/scenes
