@@ -254,3 +254,14 @@ test "shared state flags and few bodies with many contacts" {
     assert threads_for(w, 8, 1) == 8
     assert threads_for(w, 8, 0) == 8
 }
+
+test "shared deltas keep read-only bodies and fill missing lanes with the identity" {
+    let state = BodyState.identity(0)
+    state.set_deltas(Vec3.new(1.0, 2.0, 3.0), Quat.new(0.5, -0.5, 0.5, -0.5), 0x7fc0_1234)
+    let states = [SharedState.new()]
+    states[0].put(state)
+    let d = gather_shared_deltas(states, [0, 1, 2, INDEX_READ_ONLY | 1, 0, INDEX_READ_ONLY, 1, 0])
+    assert std.simd.f32x8.to_array(d.dp.z) == [0.0, 3.0, 0.0, 3.0, 0.0, 0.0, 3.0, 0.0]
+    assert std.simd.f32x8.to_array(d.dq.v.y) == [0.0, -0.5, 0.0, -0.5, 0.0, 0.0, -0.5, 0.0]
+    assert std.simd.f32x8.to_array(d.dq.s) == [1.0, -0.5, 1.0, -0.5, 1.0, 1.0, -0.5, 1.0]
+}
