@@ -17,7 +17,7 @@ pub fn World.step_threads(mut w: World, threads: u64, dt: f32, sub_steps: i32) n
 pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>, dt: f32, sub_steps: i32) needs { std.tasks.Tasks } fails { WorldError } {
     if hooks.is_empty() || hooks.len() > MAX_WORKERS.to_u64() { fail .InvalidInput }
     let threads = std.num.min(hooks.len(), std.tasks.Tasks.width())
-    if threads < 2 || w.sets[AWAKE_SET.to_u64()].sims.len() < w.step.blocks.sizes.step {
+    if threads < 2 || !worth_threads(w, w.step.blocks.sizes.step) {
         w.step_with(mut hooks[0], dt, sub_steps)?
         return
     }
@@ -61,4 +61,17 @@ pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w
     end_step(mut w)
     hooks[0].phase(.Done)
     while idle.try_pop() is .Some(hook) { hooks.push(hook) }
+}
+
+/// Whether the world has enough awake bodies, or enough awake contacts and joints, to share a step across threads.
+priv fn worth_threads(w: World, least: u64) -> bool {
+    let awake = AWAKE_SET.to_u64()
+    if w.sets[awake].sims.len() >= least { return true }
+    let constraints = w.sets[awake].contacts.len()
+    if constraints >= least { return true }
+    for i in 0..w.graph.colors.len() {
+        constraints += w.graph.colors[i].convex.len() + w.graph.colors[i].others.len() + w.graph.colors[i].joints.len()
+        if constraints >= least { return true }
+    }
+    false
 }

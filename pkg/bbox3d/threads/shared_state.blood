@@ -59,6 +59,10 @@ pub fn SharedState.put(s: SharedState, state: BodyState) {
 @inline(always)
 pub fn SharedState.get(s: SharedState) -> BodyState { BodyState { velocity: s.velocity(), delta: s.delta() } }
 
+/// Reads only the body's flags (lane 3 of `BodyState.delta`), without unpacking the rest of the state.
+@inline(always)
+pub fn SharedState.flags(s: SharedState) -> u32 { (s.delta1.load(.Relaxed) >> 32).to_u32() }
+
 @inline(always)
 priv fn SharedState.delta(s: SharedState) -> simd<f32, 8> { floats_of([pair(s.delta0), pair(s.delta1), pair(s.delta2), pair(s.delta3)]) }
 
@@ -155,12 +159,25 @@ priv fn gather_shared_velocities(states: [SharedState], index: [u32; 8]) -> Velo
 
 @inline(always)
 priv fn gather_shared_deltas(states: [SharedState], index: [u32; 8]) -> Deltax8 {
-    let rows: [simd<f32, 8>; 8] = [BodyState.identity(0).delta; 8]
+    let d0: [f64; 8] = [0.0; 8]
+    let d1: [f64; 8] = [0.0; 8]
+    let d2: [f64; 8] = [0.0; 8]
+    // Identity quaternion has `s = 1.0` in the high half of `delta3`.
+    let d3: [f64; 8] = [std.f64.from_bits((1.0f32).to_bits().to_u64() << 32); 8]
     for i in 0..8u64 {
         let at = (index[i] & ~INDEX_READ_ONLY).to_u64().wrapping_sub(1)
-        if at < states.len { rows[i] = states[at].delta() }
+        if at < states.len {
+            d0[i] = pair(states[at].delta0)
+            d1[i] = pair(states[at].delta1)
+            d2[i] = pair(states[at].delta2)
+            d3[i] = pair(states[at].delta3)
+        }
     }
-    deltas_of_rows(rows)
+    let (dp_x, dp_y) = part_pairs(d0)
+    let (dp_z, _) = part_pairs(d1)
+    let (dq_x, dq_y) = part_pairs(d2)
+    let (dq_z, dq_s) = part_pairs(d3)
+    Deltax8 { dp: Vec3x8 { x: dp_x, y: dp_y, z: dp_z }, dq: Quatx8 { v: Vec3x8 { x: dq_x, y: dq_y, z: dq_z }, s: dq_s } }
 }
 
 @inline(always)

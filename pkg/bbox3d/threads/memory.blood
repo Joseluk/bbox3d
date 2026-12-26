@@ -6,7 +6,10 @@ pub fn SolverBlocks.byte_count(b: SolverBlocks) -> u64 {
         bytes_of(b.color_units) + bytes_of(b.states) + bytes_of(b.sorted) + bytes_of(b.stages) + b.hits.byte_count()
     for c in b.contacts { n += bytes_of(c.wide) + bytes_of(c.rest) + bytes_of(c.warm) }
     for r in b.runs { n += r.runs.byte_count() }
-    for j in b.joints { n += j.joints.byte_count() + bytes_of(j.loud) }
+    for j in b.joints {
+        let block = j.view()
+        n += std.mem.size_of<JointBlock>() + block.joints.byte_count() + bytes_of(block.loud)
+    }
     for c in b.bodies { n += bytes_of(c.motions) + bytes_of(c.gyroscopes) }
     for places in b.contact_places { n += bytes_of(places) }
     for places in b.run_places { n += bytes_of(places) }

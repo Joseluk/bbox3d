@@ -59,13 +59,13 @@ pub fn solve_with_threads<H: StepHooks>(mut w: World, mut hooks: H, t: StepTimes
         b.in_use = true
     }
     lay_out_blocks(mut b, w.graph.colors, w.contact_surfaces, w.sets[AWAKE_SET.to_u64()].sims.len())
-    plan_stages(mut b.stages, b, t.sub_steps, w.restitution_iterations)
     list_awake_bodies(mut w, threads, b.sizes.items)
     let slow = SlowBlock {
         contacts: std.mem.take(mut w.step.overflow), manifolds: std.mem.take(mut w.step.overflow_manifolds),
         joints: std.mem.replace(mut w.step.joints, JointBuffers.new()),
     }
     let any_restitution = std.sync.Atomic.new<bool>(prepare_slow(mut w, mut slow, k, joint_step, warm))
+    plan_stages(mut b.stages, b, t.sub_steps, w.restitution_iterations, slow.has_work)
 
     hooks.phase(.Solve)
     let locks = LockedBlocks {
@@ -123,8 +123,9 @@ priv fn store_all(mut w: World, mut b: SolverBlocks, mut slow: SlowBlock, thread
     store_joints(mut w.joints, slow.joints)
     for unit in b.units {
         if unit.kind != .Joints { continue }
-        store_joints(mut w.joints, b.joints[unit.index].joints)
-        for id in b.joints[unit.index].loud { slow.joints.loud.set(id) }
+        let block = b.joints[unit.index].view()
+        store_joints(mut w.joints, block.joints)
+        for id in block.loud { slow.joints.loud.set(id) }
     }
 }
 

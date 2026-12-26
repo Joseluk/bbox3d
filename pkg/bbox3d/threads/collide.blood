@@ -341,40 +341,51 @@ priv fn lower_bound(ids: [i32], id: i32) -> u64 {
 
 /// Writes what was found to the world. Each thread has a part of one list at a time, and picks what belongs there.
 priv fn write_findings(mut w: World, findings: Vec<NarrowFindings>, threads: u64) needs { std.tasks.Tasks } {
+    let (any_sims, any_renewed, any_places, any_patches) = (false, false, false, false)
+    for f in findings {
+        if !f.marked.is_empty() || !f.apart.is_empty() || !f.renewed.is_empty() { any_sims = true }
+        if !f.renewed.is_empty() { any_renewed = true }
+        if !f.places.is_empty() { any_places = true }
+        if !f.patches.is_empty() { any_patches = true }
+    }
     let count = w.contact_sims.len()
     // Whole words of the set of awake contacts, so that parts do not share lines of memory either.
     let part = (part_len(count, threads, w.step.blocks.sizes.items) + 63) & ~63
-    std.tasks.par_for_chunks_mut(mut w.contact_sims[..], part, { (k: u64, mut own: [ContactSim]) -> () => for f in findings { write_sims(mut own, k * part, f) } })
-    std.tasks.par_for_chunks_mut(mut w.contacts[..], part, { (k: u64, mut own: [Contact]) -> () =>
-        for f in findings {
-            for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) {
-                let at = f.renewed[i].to_u64() - k * part
-                own[at].sat_cache = f.renewals[i].sat_cache
-                own[at].simplex_cache = f.renewals[i].simplex_cache
+    if any_sims {
+        std.tasks.par_for_chunks_mut(mut w.contact_sims[..], part, { (k: u64, mut own: [ContactSim]) -> () => for f in findings { write_sims(mut own, k * part, f) } })
+    }
+    if any_renewed {
+        std.tasks.par_for_chunks_mut(mut w.contacts[..], part, { (k: u64, mut own: [Contact]) -> () =>
+            for f in findings {
+                for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) {
+                    let at = f.renewed[i].to_u64() - k * part
+                    own[at].sat_cache = f.renewals[i].sat_cache
+                    own[at].simplex_cache = f.renewals[i].simplex_cache
+                }
             }
-        }
-    })
-    std.tasks.par_for_chunks_mut(mut w.contact_surfaces[..], part, { (k: u64, mut own: [ContactSurface]) -> () =>
-        for f in findings {
-            for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) { own[f.renewed[i].to_u64() - k * part] = f.renewals[i].surface }
-        }
-    })
-    std.tasks.par_for_chunks_mut(mut w.contact_gaps[..], part, { (k: u64, mut own: [ContactGap]) -> () =>
-        for f in findings {
-            for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) { own[f.renewed[i].to_u64() - k * part] = f.renewals[i].gap }
-        }
-    })
-    let run = part_len(w.manifolds.all.len(), threads, w.step.blocks.sizes.items)
-    std.tasks.par_for_chunks_mut(mut w.manifolds.all[..], run, { (k: u64, mut own: [Manifold]) -> () =>
-        for f in findings {
-            for i in 0..f.places.len() {
-                let at = f.places[i].to_u64().wrapping_sub(k * run)
-                if at < own.len { own[at] = f.manifolds[i] }
+        })
+        std.tasks.par_for_chunks_mut(mut w.contact_surfaces[..], part, { (k: u64, mut own: [ContactSurface]) -> () =>
+            for f in findings {
+                for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) { own[f.renewed[i].to_u64() - k * part] = f.renewals[i].surface }
             }
-        }
-    })
-    let any_patches = false
-    for f in findings { any_patches = any_patches || !f.patches.is_empty() }
+        })
+        std.tasks.par_for_chunks_mut(mut w.contact_gaps[..], part, { (k: u64, mut own: [ContactGap]) -> () =>
+            for f in findings {
+                for i in lower_bound(f.renewed, (k * part).to_i32())..lower_bound(f.renewed, (k * part + own.len).to_i32()) { own[f.renewed[i].to_u64() - k * part] = f.renewals[i].gap }
+            }
+        })
+    }
+    if any_places {
+        let run = part_len(w.manifolds.all.len(), threads, w.step.blocks.sizes.items)
+        std.tasks.par_for_chunks_mut(mut w.manifolds.all[..], run, { (k: u64, mut own: [Manifold]) -> () =>
+            for f in findings {
+                for i in 0..f.places.len() {
+                    let at = f.places[i].to_u64().wrapping_sub(k * run)
+                    if at < own.len { own[at] = f.manifolds[i] }
+                }
+            }
+        })
+    }
     if any_patches { write_patches(mut w.patches.caches, findings, threads, w.step.blocks.sizes.items) }
 }
 

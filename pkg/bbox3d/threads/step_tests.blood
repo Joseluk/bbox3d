@@ -209,3 +209,21 @@ test "there is at least one thread and there are not too many" {
         assert (try { w.step_threads_with(mut none, DT, 4)? }).is_err()
     }
 }
+
+test "shared state flags and few bodies with many contacts" {
+    let s = SharedState.new()
+    s.put(BodyState.identity(0xdead_beef))
+    assert s.flags() == 0xdead_beef
+    assert s.get().flags() == 0xdead_beef
+
+    let w = World.new(WorldDef {})?
+    let ground = w.create_body(BodyDef {})?
+    let _ = w.create_hull(ground, ShapeDef {}, Hull.from_box(50.0, 1.0, 50.0))?
+    let body = w.create_body(BodyDef { body_type: .Dynamic, position: Pos.new(0.0, 1.2, 0.0) })?
+    for i in 0..20 {
+        let _ = w.create_sphere(body, ShapeDef {}, Sphere { center: Vec3.new(i.to_f32() - 10.0, 0.0, 0.0), radius: 0.3 })?
+    }
+    w.step(DT, 4)?
+    assert !worth_threads(w, 256)
+    assert worth_threads(w, 16)
+}
