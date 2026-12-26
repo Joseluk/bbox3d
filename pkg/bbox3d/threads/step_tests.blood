@@ -191,6 +191,28 @@ test "four threads do what one does" { provide { std.tasks.PoolTasks } { assert_
 test "eight threads do what one does" { provide { std.tasks.PoolTasks } { assert_same(120, 150, [8u64])? } }
 test "a world can go from one thread to many and back" { provide { std.tasks.PoolTasks } { assert_same(120, 150, [3u64, 0, 0, 8, 2, 1, 0])? } }
 
+test "a clone goes on as the world does, with one thread and with many" {
+    provide { std.tasks.PoolTasks } {
+        let (w, _) = fair(120)?
+        for _ in 0..40 { w.step_threads(4, DT, 4)? }
+        let start = digest(w)
+        let (one, many) = (w.clone(), w.clone())
+        let ends: Vec<u32> = []
+        for _ in 0..60 {
+            one.step(DT, 4)?
+            many.step_threads(3, DT, 4)?
+            assert digest(one) == digest(many)
+            ends.push(digest(one))
+        }
+        assert digest(w) == start
+        for wanted in ends {
+            w.step_threads(4, DT, 4)?
+            assert digest(w) == wanted
+        }
+        assert one.find_fault() is .None && many.find_fault() is .None
+    }
+}
+
 test "sizes that do not work are refused" {
     let w = World.new(WorldDef {})?
     for sizes in [WorkSizes { contacts: 12 }, WorkSizes { bodies: 0 }, WorkSizes { joints: 0 }, WorkSizes { items: 0 }, WorkSizes { sweeps: 0 }] {

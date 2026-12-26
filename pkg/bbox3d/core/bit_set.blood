@@ -84,15 +84,19 @@ pub fn BitSet.count(set: BitSet) -> u64 {
 }
 
 /// Bits that many threads set and nobody clears meanwhile.
-pub struct SharedBits { priv words: Vec<std.sync.Atomic<u64>> = [], priv word_count: u64 = 0 }
+@derive(Copy)
+pub struct SharedBits { priv words: view [std.sync.Atomic<u64>] }
 
-/// Uses `bit_count` bits, all zero.
-pub fn SharedBits.reset(mut set: SharedBits, bit_count: u64) {
-    set.word_count = (bit_count + 63) / 64
-    grow_with(mut set.words, set.word_count) { std.sync.Atomic.new<u64>(0) }
-    let words = set.words[..]
-    for i in 0..set.word_count { words[i].store(0, .Relaxed) }
+/// `n` words for many threads, all zero. They are made anew for each step: atomics cannot be cloned, and a world can only be cloned if it holds none.
+pub fn shared_words(n: u64) -> Vec<std.sync.Atomic<u64>> {
+    let words: Vec<std.sync.Atomic<u64>> = []
+    grow_with(mut words, n) { std.sync.Atomic.new<u64>(0) }
+    words
 }
+
+/// How many words `bit_count` bits need.
+@inline
+pub fn words_for(bit_count: u64) -> u64 { (bit_count + 63) / 64 }
 
 /// Sets a bit that is in use.
 @inline
@@ -103,7 +107,7 @@ pub fn SharedBits.set(set: SharedBits, bit: i32) {
 }
 
 @inline
-pub fn SharedBits.word_len(set: SharedBits) -> u64 { set.word_count }
+pub fn SharedBits.word_len(set: SharedBits) -> u64 { set.words.len }
 
 @inline
 pub fn SharedBits.get(set: SharedBits, bit: i32) -> bool {
@@ -118,13 +122,10 @@ pub fn SharedBits.word(set: SharedBits, i: u64) -> u64 {
     words[i].load(.Relaxed)
 }
 
-/// How much memory it holds.
-pub fn SharedBits.byte_count(set: SharedBits) -> u64 { 8 * set.words.cap() }
-
 /// The same bits as `from`.
 pub fn BitSet.copy_from(mut set: BitSet, from: SharedBits) {
-    set.reset(64 * from.word_count)
-    for i in 0..from.word_count { set.words[i] = from.word(i) }
+    set.reset(64 * from.word_len())
+    for i in 0..from.word_len() { set.words[i] = from.word(i) }
 }
 
 /// Where ids are noted: in a set, or in a list, where one can come twice.

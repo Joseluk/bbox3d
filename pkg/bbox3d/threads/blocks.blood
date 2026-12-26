@@ -101,11 +101,8 @@ pub struct SolverBlocks {
     /// Of all bodies, and of each color that has any.
     body_units: UnitRange = UnitRange {}
     color_units: Vec<UnitRange> = []
-    states: Vec<SharedState> = []
     /// The contacts with surfaces of a color, in the order in which they are solved.
     sorted: Vec<i32> = []
-    /// The contacts that met fast, by id.
-    hits: SharedBits = SharedBits {}
     stages: Vec<SolverStage> = []
     /// The last step was solved here, and not by one thread, which has lanes of its own.
     in_use: bool = false
@@ -125,7 +122,6 @@ priv fn lay_out_blocks(mut b: SolverBlocks, colors: [GraphColor], surfaces: [Con
         b.units.push(Unit { kind: .Bodies, index: i })
     }
     b.body_units = UnitRange { start: 1, end: b.units.len() }
-    grow_with(mut b.states, body_count) { SharedState.new() }
     grow_with(mut b.contact_places, colors.len) { [] }
     grow_with(mut b.run_places, colors.len) { [] }
 
