@@ -173,12 +173,33 @@ pub fn Mesh.is_valid(m: Mesh) -> bool {
     edges == 0 || (edges == 3 * n && m.vertex_flags.len() == m.vertices.len() && m.ring_starts.len() == m.vertices.len() + 1)
 }
 
-/// Whether two meshes are the same, bit for bit.
+/// Whether two meshes are the same, bit for bit, in all that `write_bytes` writes.
 pub fn Mesh.same(a: Mesh, b: Mesh) -> bool {
-    if a.hash != b.hash || a.vertices.len() != b.vertices.len() || a.triangles.len() != b.triangles.len() { return false }
-    let first = std.bytes.Bytes.new()
-    let second = std.bytes.Bytes.new()
-    a.write_bytes(mut first)
-    b.write_bytes(mut second)
-    first.view_of() == second.view_of()
+    if a.hash != b.hash || a.vertices.len() != b.vertices.len() || a.triangles.len() != b.triangles.len() || a.nodes.len() != b.nodes.len() ||
+        a.edge_angles.len() != b.edge_angles.len() {
+        return false
+    }
+    if !same_aabb(a.aabb, b.aabb) || !same_f32(a.surface_area, b.surface_area) || a.tree_height != b.tree_height ||
+        a.degenerate_count != b.degenerate_count || a.material_count != b.material_count {
+        return false
+    }
+    for i in 0..a.nodes.len() {
+        let (x, y) = (a.nodes[i], b.nodes[i])
+        let (lx, ly) = (if x.is_leaf() { x.link } else { 0 }, if y.is_leaf() { y.link } else { 0 })
+        if x.data != y.data || lx != ly || !same_vec3(x.lower_bound, y.lower_bound) || !same_vec3(x.upper_bound, y.upper_bound) { return false }
+    }
+    if !same_vec3s(a.vertices, b.vertices) { return false }
+    for i in 0..a.triangles.len() { if a.triangles[i].corners != b.triangles[i].corners { return false } }
+    if a.material_indices != b.material_indices || a.flags != b.flags { return false }
+    if a.edge_angles.is_empty() { return true }
+    if a.edge_angles != b.edge_angles || a.vertex_flags != b.vertex_flags || a.ring_codes.len() != b.ring_codes.len() { return false }
+    for v in 0..a.vertices.len() {
+        let (sa, ea) = (a.ring_starts[v].to_u64(), a.ring_starts[v + 1].to_u64())
+        let (sb, eb) = (b.ring_starts[v].to_u64(), b.ring_starts[v + 1].to_u64())
+        if ea - sa != eb - sb { return false }
+        if ea == sa { continue }
+        if a.ring_cliffs[v] != b.ring_cliffs[v] { return false }
+        for k in 0..ea - sa { if a.ring_codes[sa + k] != b.ring_codes[sb + k] { return false } }
+    }
+    true
 }

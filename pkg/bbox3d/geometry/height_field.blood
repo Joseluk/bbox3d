@@ -338,14 +338,14 @@ pub fn HeightField.is_valid(f: HeightField) -> bool {
     f.scale.is_valid() && f.scale.min_element() > 0.0 && f.min_height.is_finite() && f.height_scale.is_finite() && f.aabb.is_valid()
 }
 
-/// Whether two height fields are the same, bit for bit.
+/// Whether two height fields are the same, bit for bit, in all that `write_bytes` writes.
 pub fn HeightField.same(a: HeightField, b: HeightField) -> bool {
-    if a.hash != b.hash || a.column_count != b.column_count || a.row_count != b.row_count { return false }
-    let first = std.bytes.Bytes.new()
-    let second = std.bytes.Bytes.new()
-    a.write_bytes(mut first)
-    b.write_bytes(mut second)
-    first.view_of() == second.view_of()
+    if a.hash != b.hash || a.column_count != b.column_count || a.row_count != b.row_count || a.is_clockwise != b.is_clockwise { return false }
+    if !same_aabb(a.aabb, b.aabb) || !same_f32(a.min_height, b.min_height) || !same_f32(a.max_height, b.max_height) ||
+        !same_f32(a.height_scale, b.height_scale) || !same_vec3(a.scale, b.scale) {
+        return false
+    }
+    a.heights == b.heights && a.material_indices == b.material_indices && a.flags == b.flags && a.convex_bits == b.convex_bits
 }
 
 /// Where a cell is a hole if there have to be some: every sixteenth.

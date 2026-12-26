@@ -133,21 +133,27 @@ priv fn run(mut p: Player, s: Scene, c: Command) fails { bbox3d.WorldError } {
             if p.world.recorded_cast_ray_closest(bbox3d.QueryTag {}, origin, translation, bbox3d.QueryFilter {})? is .Some(hit) { p.found.push(.Ray { hit }) }
         }
         .Overlap { lower, upper } => {
-            let found: Vec<bbox3d.ShapeId> = []
-            let _ = p.world.recorded_overlap_aabb(bbox3d.QueryTag {}, bbox3d.AABB { lower_bound: lower, upper_bound: upper }, bbox3d.QueryFilter {}, { shape =>
-                found.push(shape)
-                true
-            })?
-            for shape in found { p.found.push(.Overlap { shape }) }
+            let found = std.mem.take(mut p.found)
+            let res = try {
+                p.world.recorded_overlap_aabb(bbox3d.QueryTag {}, bbox3d.AABB { lower_bound: lower, upper_bound: upper }, bbox3d.QueryFilter {}, { shape =>
+                    found.push(.Overlap { shape })
+                    true
+                })?
+            }
+            p.found = move found
+            let _ = res?
         }
         .Cast { origin, translation, radius } => {
-            let found: Vec<bbox3d.RayHit> = []
+            let found = std.mem.take(mut p.found)
             let center = [bbox3d.Vec3.ZERO]
-            let _ = p.world.recorded_cast_shape(bbox3d.QueryTag {}, origin, bbox3d.ShapeProxy { points: center[..], radius }, translation, bbox3d.QueryFilter {}, { hit =>
-                found.push(hit)
-                hit.fraction
-            })?
-            for hit in found { p.found.push(.Cast { hit }) }
+            let res = try {
+                p.world.recorded_cast_shape(bbox3d.QueryTag {}, origin, bbox3d.ShapeProxy { points: center[..], radius }, translation, bbox3d.QueryFilter {}, { hit =>
+                    found.push(.Cast { hit })
+                    hit.fraction
+                })?
+            }
+            p.found = move found
+            let _ = res?
         }
         .Step { .. } => ()
     }

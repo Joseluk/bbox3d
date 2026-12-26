@@ -250,12 +250,22 @@ pub fn Hull.is_valid(h: Hull) -> bool {
     h.volume > 0.0 && h.surface_area > 0.0 && h.inner_radius > 0.0
 }
 
-/// Whether two hulls are the same, bit for bit.
+/// Whether two hulls are the same, bit for bit, in all that `write_bytes` writes.
 pub fn Hull.same(a: Hull, b: Hull) -> bool {
-    if a.hash != b.hash || a.points.len() != b.points.len() || a.edges.len() != b.edges.len() { return false }
-    let first = std.bytes.Bytes.new()
-    let second = std.bytes.Bytes.new()
-    a.write_bytes(mut first)
-    b.write_bytes(mut second)
-    first.view_of() == second.view_of()
+    if a.hash != b.hash || a.points.len() != b.points.len() || a.edges.len() != b.edges.len() || a.planes.len() != b.planes.len() { return false }
+    if !same_aabb(a.aabb, b.aabb) || !same_f32(a.surface_area, b.surface_area) || !same_f32(a.volume, b.volume) ||
+        !same_f32(a.inner_radius, b.inner_radius) || !same_vec3(a.center, b.center) || !same_vec3(a.central_inertia.cx, b.central_inertia.cx) ||
+        !same_vec3(a.central_inertia.cy, b.central_inertia.cy) || !same_vec3(a.central_inertia.cz, b.central_inertia.cz) {
+        return false
+    }
+    if a.vertex_edges != b.vertex_edges || a.face_edges != b.face_edges || !same_vec3s(a.points, b.points) { return false }
+    for i in 0..a.edges.len() {
+        let (x, y) = (a.edges[i], b.edges[i])
+        if x.next != y.next || x.twin != y.twin || x.origin != y.origin || x.face != y.face { return false }
+    }
+    for i in 0..a.planes.len() {
+        let (x, y) = (a.planes[i], b.planes[i])
+        if !same_vec3(x.normal, y.normal) || !same_f32(x.offset, y.offset) { return false }
+    }
+    same_f32s(a.soa_points, b.soa_points) && same_f32s(a.soa_normals, b.soa_normals) && same_f32s(a.edge_cosines, b.edge_cosines)
 }
