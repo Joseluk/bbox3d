@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Box3D, ported to Blood: a 3D physics engine for games.</b>
+  <b>Box3D, reworked in Blood: a 3D physics engine for games.</b>
 </p>
 
 <p align="center">
@@ -19,8 +19,9 @@
 
 ## What it is
 
-[Box3D](https://github.com/erincatto/box3d) is Erin Catto's 3D physics engine for games. bbox3d is a port of it from
-C to [Blood](https://github.com/anomalyco/blood). It gives the same result as Box3D, bit for bit, after every step.
+[Box3D](https://github.com/erincatto/box3d) is Erin Catto's 3D physics engine for games. bbox3d is a rework of it in
+[Blood](https://github.com/anomalyco/blood). It gives the same result as Box3D, bit for bit, after every step, and in most scenes in less time:
+it solves joints, contacts and triangles eight at a time, and keeps what it already knows from one step to the next.
 
 It is pure Blood, with no FFI and no dependencies, so any project can add it. The only capability that it asks for is `.Scheduler`, to step with
 several threads.

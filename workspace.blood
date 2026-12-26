@@ -1,4 +1,4 @@
-/// bbox3d: a 3D physics engine in Blood, ported from Box3D.
+/// bbox3d: a 3D physics engine in Blood, reworked from Box3D.
 Workspace {
     members: ["pkg/*"]
 }

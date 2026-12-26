@@ -24,7 +24,7 @@ def read_results():
 
 
 def revision():
-    """The revision of Box3D that the package says it is a port of."""
+    """The revision of Box3D that the package says it follows."""
     text = (ROOT / "pkg/bbox3d/lib.blood").read_text(encoding="utf-8")
     return re.search(r'BOX3D_REVISION: str = "([0-9a-f]{40})"', text)[1]
 
