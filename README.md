@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>The fastest 3D physics engine written in Blood.</b><br>
-  Box3D, reworked: the same result, bit for bit, in less time.
+  Stacks, joints, ragdolls, and cities to knock down.
 </p>
 
 <p align="center">
@@ -39,7 +39,7 @@ bbox3d was the fastest in all three scenes, by 1.9 to 4.6 times.
 
 ## The same bits
 
-After every step, on one thread or on several, positions, rotations, velocities, contacts and the order of events are Box3D's, bit for bit.
+After every step, on one thread or on several, positions, rotations, velocities, contacts and the order of events are the original's, bit for bit.
 CI gives both engines the same scenes for every change, and compares more than 2.5 billion values.
 
 ## What is in it
@@ -53,10 +53,10 @@ CI gives both engines the same scenes for every change, and compares more than 2
 
 - **Shapes:** spheres, capsules, convex hulls, triangle meshes, terrain, and compounds of many shapes.
 - **Motion:** stacking, sliding, rolling, bouncing and sleep, with continuous collision for what is fast.
-- **Joints:** all thirteen kinds of Box3D, with limits, motors and springs.
+- **Joints:** thirteen kinds, with limits, motors and springs.
 - **Forces:** impulses, wind, water and explosions.
 - **For games:** character movers, sensors, rays, casts and events, and a trait to draw the world.
-- **Going back:** snapshots of any step, for saved games and network play, and recordings in Box3D's own format.
+- **Going back:** snapshots of any step, for saved games and network play, and recordings to play again.
 
 Not here yet: a step in phases for a scheduler of your own, queries of static bodies while a step runs, and double precision for very
 large worlds. The API may still change.
@@ -89,7 +89,7 @@ pub fn drop_a_box() -> f32 fails { bbox3d.WorldError } {
 To use several threads, call `world.step_threads(8, 1.0 / 60.0, 4)?` under `provide { std.tasks.PoolTasks } { .. }` in `main`. They are what
 `--caps=Scheduler` is for, the only thing that the package asks for.
 
-Names, units and settings are Box3D's, so [its documentation](https://github.com/erincatto/box3d/tree/main/docs) serves too.
+Names, units and settings are the original's, so [its documentation](https://github.com/erincatto/box3d/tree/main/docs) serves too.
 
 ## Contributing
 

@@ -31,9 +31,9 @@ def end(image, left, right="joseluk.github.io/bbox3d"):
 
 
 def cover(height):
-    image = start("bbox3d: Box3D, reworked in Blood", height)
+    image = start("bbox3d: 3D physics for games, in Blood", height)
     pile.draw(image, 1170, 318 + (height - 840) // 2, 36)
-    for i, line in enumerate([["Box3D, reworked in Blood."], ["3D physics for games."], [["pure Blood"], ", no FFI."]]):
+    for i, line in enumerate([["3D physics for games."], [["the fastest"], " in Blood."], [["pure Blood"], ", no FFI."]]):
         image.line(LEFT, 352 + (height - 840) // 2 + i * 84, line, 44)
     image.line(LEFT, height - 170, ["the ", ["same bits"], " as Box3D, after every step."], 44)
     return end(image, "github.com/Joseluk/bbox3d · MIT · pure Blood")
