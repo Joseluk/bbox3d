@@ -14,22 +14,22 @@ priv struct SolverStage {
 }
 
 /// Lists the stages of a step.
-priv fn plan_stages(mut stages: Vec<SolverStage>, b: SolverBlocks, sub_steps: i32, rounds: u32) {
+priv fn plan_stages(mut stages: Vec<SolverStage>, b: SolverBlocks, sub_steps: i32, rounds: u32, has_slow: bool) {
     let slow = UnitRange { start: 0, end: 1 }
     stages.clear()
     stages.push(SolverStage { kind: .Prepare, units: UnitRange { start: 1, end: b.units.len() } })
     for i in 0..sub_steps {
         stages.push(SolverStage { kind: .IntegrateVelocities, units: b.body_units })
         for kind in [SolverStageKind.WarmStart, SolverStageKind.Push] {
-            stages.push(SolverStage { kind: kind, units: slow })
+            if has_slow { stages.push(SolverStage { kind: kind, units: slow }) }
             for units in b.color_units { stages.push(SolverStage { kind: kind, units: units }) }
         }
         stages.push(SolverStage { kind: .IntegratePositions, units: b.body_units })
-        stages.push(SolverStage { kind: .Relax, units: slow })
+        if has_slow { stages.push(SolverStage { kind: .Relax, units: slow }) }
         for units in b.color_units { stages.push(SolverStage { kind: .Relax, units: units, is_last: i == sub_steps - 1 }) }
     }
     for _ in 0..rounds {
-        stages.push(SolverStage { kind: .Bounce, units: slow })
+        if has_slow { stages.push(SolverStage { kind: .Bounce, units: slow }) }
         for units in b.color_units { stages.push(SolverStage { kind: .Bounce, units: units }) }
     }
 }
@@ -38,20 +38,22 @@ priv fn plan_stages(mut stages: Vec<SolverStage>, b: SolverBlocks, sub_steps: i3
 priv linear struct LockedBlocks {
     contacts: Vec<std.sync.Mutex<ContactBlock>>
     runs: Vec<std.sync.Mutex<RunBlock>>
-    joints: Vec<std.sync.Mutex<JointBlock>>
+    joints: Vec<std.sync.Mutex<std.Box<JointBlock>>>
     bodies: Vec<std.sync.Mutex<BodyBlock>>
     slow: std.sync.Mutex<SlowBlock>
 }
 
+/// Moves every block into a lock (in reverse order), keeping `items`'s allocation for `unlock_all`.
 priv fn lock_all<T: std.Portable + std.Storable>(mut items: Vec<T>) -> Vec<std.sync.Mutex<T>> {
     let locks: Vec<std.sync.Mutex<T>> = Vec.new_linear()
     locks.reserve(items.len())
-    for item in move std.mem.take(mut items) { locks.push_linear(std.sync.Mutex.new(move item)) }
+    while items.try_pop() is .Some(item) { locks.push_linear(std.sync.Mutex.new(move item)) }
     locks
 }
 
 priv fn unlock_all<T: std.Portable + std.Storable>(mut items: Vec<T>, move locks: Vec<std.sync.Mutex<T>>) {
-    items.reserve(locks.len())
+    while locks.try_pop() is .Some(lock) { items.push(std.sync.Mutex.into_inner(move lock)) }
+    // Consumes the now-empty linear list.
     for lock in move locks { items.push(std.sync.Mutex.into_inner(move lock)) }
 }
 
@@ -63,7 +65,7 @@ priv struct SolverWork {
     shared: view [SharedState]
     contacts: view [std.sync.Mutex<ContactBlock>]
     runs: view [std.sync.Mutex<RunBlock>]
-    joints: view [std.sync.Mutex<JointBlock>]
+    joints: view [std.sync.Mutex<std.Box<JointBlock>>]
     bodies: view [std.sync.Mutex<BodyBlock>]
     slow: view std.sync.Mutex<SlowBlock>
     units: view [Unit]
@@ -100,10 +102,15 @@ impl Stages for SolverWork {
 }
 
 priv fn with_slow(work: SolverWork, lock: std.sync.Mutex<SlowBlock>, s: SolverStage) { lock.with { (mut b: SlowBlock) -> () => run_slow(work, mut b, s) } }
-priv fn with_bodies(work: SolverWork, locks: [std.sync.Mutex<BodyBlock>], i: u64, s: SolverStage) { locks[i].with { (mut b: BodyBlock) -> () => run_bodies(work, mut b, s) } }
-priv fn with_contacts(work: SolverWork, locks: [std.sync.Mutex<ContactBlock>], i: u64, s: SolverStage) { locks[i].with { (mut b: ContactBlock) -> () => run_contacts(work, mut b, s) } }
-priv fn with_runs(work: SolverWork, locks: [std.sync.Mutex<RunBlock>], i: u64, s: SolverStage) { locks[i].with { (mut b: RunBlock) -> () => run_surfaces(work, mut b, s) } }
-priv fn with_joints(work: SolverWork, locks: [std.sync.Mutex<JointBlock>], i: u64, s: SolverStage) { locks[i].with { (mut b: JointBlock) -> () => run_joints(work, mut b, s) } }
+priv fn with_bodies(work: SolverWork, locks: [std.sync.Mutex<BodyBlock>], i: u64, s: SolverStage) { locks[locks.len - 1 - i].with { (mut b: BodyBlock) -> () => run_bodies(work, mut b, s) } }
+priv fn with_contacts(work: SolverWork, locks: [std.sync.Mutex<ContactBlock>], i: u64, s: SolverStage) { locks[locks.len - 1 - i].with { (mut b: ContactBlock) -> () => run_contacts(work, mut b, s) } }
+priv fn with_runs(work: SolverWork, locks: [std.sync.Mutex<RunBlock>], i: u64, s: SolverStage) { locks[locks.len - 1 - i].with { (mut b: RunBlock) -> () => run_surfaces(work, mut b, s) } }
+priv fn with_joints(work: SolverWork, locks: [std.sync.Mutex<std.Box<JointBlock>>], i: u64, s: SolverStage) {
+    locks[locks.len - 1 - i].with { (mut b: std.Box<JointBlock>) -> () =>
+        let slot = b.view_of_mut()
+        run_joints(work, mut slot[0], s)
+    }
+}
 
 /// For the overflow nothing is prepared here: that changes the world, and was done before.
 priv fn run_slow(work: SolverWork, mut b: SlowBlock, s: SolverStage) {
