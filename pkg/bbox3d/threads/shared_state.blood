@@ -19,6 +19,13 @@ pub fn SharedState.new() -> SharedState {
     }
 }
 
+/// States for `n` bodies, made anew for each step like `shared_words`.
+pub fn SharedState.many(n: u64) -> Vec<SharedState> {
+    let states: Vec<SharedState> = []
+    grow_with(mut states, n) { SharedState.new() }
+    states
+}
+
 /// Two numbers that lie in one word, as a register sees them.
 @inline(always)
 priv fn pair(word: std.sync.Atomic<u64>) -> f64 { std.f64.from_bits(word.load(.Relaxed)) }

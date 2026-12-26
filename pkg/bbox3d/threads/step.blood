@@ -40,9 +40,9 @@ pub fn World.step_threads_with<H: StepHooks + std.Portable + std.Storable>(mut w
         if !w.sets[AWAKE_SET.to_u64()].sims.is_empty() {
             hooks[0].phase(.SplitIslands)
             split_sleepy_island(mut w)
-            solve_with_threads(mut w, mut hooks[0], t, threads)
+            let states = solve_with_threads(mut w, mut hooks[0], t, threads)
             hooks[0].phase(.Transforms)
-            finalize_with_threads(mut w, mut hooks, t)
+            finalize_with_threads(mut w, mut hooks, states, t)
             hooks[0].phase(.JointEvents)
             report_joints(mut w)
             hooks[0].phase(.HitEvents)

@@ -2,35 +2,36 @@
 /// list at a time, and reads the others.
 namespace bbox3d
 
-/// What `finalize_with_threads` hands on from list to list.
-pub struct MotionBuffers {
+/// What `finalize_with_threads` hands on from list to list. All of it lies in one list.
+priv struct MotionBuffers {
     /// Of each awake body, its id in the upper half and its `Motion.sleep_velocity` in the lower one.
-    motions: Vec<std.sync.Atomic<u64>> = []
+    motions: view [std.sync.Atomic<u64>]
     /// The awake bodies that are still, and those that are fast, by their places in the awake set.
-    still: SharedBits = SharedBits {}
-    fast: SharedBits = SharedBits {}
+    still: SharedBits
+    fast: SharedBits
     /// The shapes of awake bodies that are not fast.
-    moved_shapes: SharedBits = SharedBits {}
+    moved_shapes: SharedBits
     /// Those of them whose box does not fit in the tree any more.
-    outgrown: SharedBits = SharedBits {}
-    awake_islands: SharedBits = SharedBits {}
-    /// Places in the awake set of the bodies to sweep.
-    sweeps: Vec<i32> = []
+    outgrown: SharedBits
+    awake_islands: SharedBits
 }
 
-/// Does what `finalize_bodies` does, with the states that the solver left in its blocks.
-priv fn finalize_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>, t: StepTimes) needs { std.tasks.Tasks } {
+/// Does what `finalize_bodies` does, with the states that `solve_with_threads` gave.
+priv fn finalize_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w: World, mut hooks: Vec<H>, states: [SharedState], t: StepTimes) needs { std.tasks.Tasks } {
     let awake = AWAKE_SET.to_u64()
     let threads = hooks.len()
     let n = w.sets[awake].sims.len()
-    let b = std.mem.replace(mut w.step.motion_buffers, MotionBuffers {})
-    b.still.reset(n)
-    b.fast.reset(n)
-    b.moved_shapes.reset(w.shapes.len())
-    b.outgrown.reset(w.shapes.len())
-    b.awake_islands.reset(w.sets[awake].islands.len())
-    grow_with(mut b.motions, n) { std.sync.Atomic.new<u64>(0) }
-    let states = std.mem.take(mut w.step.blocks.states)
+    let (of_bodies, of_shapes) = (words_for(n), words_for(w.shapes.len()))
+    let fast = n + of_bodies
+    let moved = fast + of_bodies
+    let outgrown = moved + of_shapes
+    let islands = outgrown + of_shapes
+    let words = shared_words(islands + words_for(w.sets[awake].islands.len()))
+    let b = MotionBuffers {
+        motions: words[0..n], still: SharedBits { words: words[n..fast] }, fast: SharedBits { words: words[fast..moved] },
+        moved_shapes: SharedBits { words: words[moved..outgrown] }, outgrown: SharedBits { words: words[outgrown..islands] },
+        awake_islands: SharedBits { words: words[islands..words.len()] },
+    }
     // Eight bodies move together.
     let part = (part_len(n, threads, w.step.blocks.sizes.items) + 7) & ~7
 
@@ -59,7 +60,6 @@ priv fn finalize_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w:
     std.tasks.par_for_chunks_mut(mut bodies[..], body_part, { (k: u64, mut own: [Body]) -> () => note_motions(mut own, k * body_part, n, w, states, b, t.dt, sleepiest) })
     w.bodies = move bodies
     w.sets[awake].sims = move sims
-    w.step.blocks.states = move states
 
     let shapes = std.mem.take(mut w.shapes)
     let shape_part = (part_len(shapes.len(), threads, w.step.blocks.sizes.items) + 63) & ~63
@@ -82,7 +82,8 @@ priv fn finalize_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w:
         }
     }
     w.step.bullets.clear()
-    b.sweeps.clear()
+    let sweeps = std.mem.take(mut w.step.sweeps)
+    sweeps.clear()
     for word in 0..b.fast.word_len() {
         let bits = b.fast.word(word)
         while bits != 0 {
@@ -91,11 +92,11 @@ priv fn finalize_with_threads<H: StepHooks + std.Portable + std.Storable>(mut w:
             if w.sets[awake].sims[i].flags & BODY_IS_BULLET != 0 {
                 // It is swept once all others are where they will be.
                 w.step.bullets.push(i.to_i32())
-            } else { b.sweeps.push(i.to_i32()) }
+            } else { sweeps.push(i.to_i32()) }
         }
     }
-    sweep_with_threads(mut w, mut hooks, b.sweeps, t.dt)
-    w.step.motion_buffers = move b
+    sweep_with_threads(mut w, mut hooks, sweeps, t.dt)
+    w.step.sweeps = move sweeps
 }
 
 /// Moves the bodies from `first` on, which are in `own`.
