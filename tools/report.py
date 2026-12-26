@@ -35,7 +35,7 @@ def performance(about, rows):
     faster, slower = (sum(word in x for x in said) for word in ("faster", "slower"))
     same = f", {len(rows) - faster - slower} the same" if faster + slower < len(rows) else ""
     return (
-        f"**Up to {difference(best[1], best[2])} than Box3D. Of {len(rows)} scenes, {faster} are faster{same}{f", {slower} slower" if slower else ""}.**\n\n"
+        f"**Up to {difference(best[1], best[2])} than Box3D on one thread. Of {len(rows)} scenes, {faster} are faster{same}{f", {slower} slower" if slower else ""}.**\n\n"
         f'<img src="assets/speed.svg" width="830" alt="{html.escape(alt)}">\n\n'
         f"The same scenes, {method_text(about).replace(' · ', ', ')}.\n"
         "[The report](https://joseluk.github.io/bbox3d/) has every time and how to repeat it.\n\n"
