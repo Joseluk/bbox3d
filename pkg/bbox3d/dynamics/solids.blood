@@ -3,6 +3,8 @@ namespace bbox3d
 
 pub struct Solids {
     pub hulls: SharedTable<Hull>
+    /// Of the uses of each hull, how many belong to the caller.
+    priv retained_hulls: Vec<i32>
     pub meshes: SharedTable<Mesh>
     pub fields: SharedTable<HeightField>
     pub compounds: SharedTable<Compound>
@@ -13,8 +15,27 @@ pub struct Solids {
 pub fn Solids.new() -> Solids {
     Solids {
         hulls: SharedTable.new<Hull>(), meshes: SharedTable.new<Mesh>(), fields: SharedTable.new<HeightField>(), compounds: SharedTable.new<Compound>(),
-        no_hull: Hull {},
+        retained_hulls: [], no_hull: Hull {},
     }
+}
+
+/// Keeps one use of a hull even when no shape has it. Pass the same hull to `create_hull` to reuse the world's copy
+/// and to `release_hull` once for each retain. A clone keeps its own uses. Snapshots and recordings keep only the
+/// uses by shapes, so retain again after loading a snapshot.
+pub fn World.retain_hull(mut w: World, hull: Hull) fails { WorldError } {
+    if hull.vertex_count() == 0 { fail .InvalidInput }
+    let at = w.solids.hulls.add(hull).to_u64()
+    grow_to(mut w.solids.retained_hulls, at + 1, 0)
+    w.solids.retained_hulls[at] += 1
+}
+
+/// Gives back one caller use of a hull equal bit for bit. Fails with `InvalidInput` if there is none.
+/// Shapes keep their own uses until they go.
+pub fn World.release_hull(mut w: World, hull: Hull) fails { WorldError } {
+    let id = find_alike(w.solids.hulls, hull)
+    if id == NONE || id.to_u64() >= w.solids.retained_hulls.len() || w.solids.retained_hulls[id.to_u64()] == 0 { fail .InvalidInput }
+    w.solids.retained_hulls[id.to_u64()] -= 1
+    w.solids.hulls.remove(id)
 }
 
 impl Shareable for Hull {

@@ -1,4 +1,4 @@
-/// Things that many shapes have, like a hull or a mesh. Those that are alike are one, and the last shape to go takes it along.
+/// Things that many shapes have, like a hull or a mesh. Those that are alike are one until the last use ends.
 namespace bbox3d
 
 /// What can be shared.
@@ -55,7 +55,18 @@ pub fn SharedTable.remove<T: Shareable>(mut table: SharedTable<T>, id: i32) {
     table.uses[at] -= 1
     if table.uses[at] > 0 { return }
     let hash = table.items[at].content_hash()
-    if (table.by_hash.get_cloned(hash) ?? NONE) == id { let _ = table.by_hash.remove(hash) }
+    if (table.by_hash.get_cloned(hash) ?? NONE) == id {
+        let _ = table.by_hash.remove(hash)
+        // If two items had the same hash, the one still in use must remain findable.
+        if table.by_hash.len() + 1 < table.ids.count().to_u64() {
+            for i in 0..table.items.len() {
+                if table.uses[i] > 0 && table.items[i].content_hash() == hash {
+                    let _ = table.by_hash.insert(hash, i.to_i32())
+                    break
+                }
+            }
+        }
+    }
     table.items[at] = T.nothing()
     table.ids.release(id)
 }

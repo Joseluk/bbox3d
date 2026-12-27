@@ -86,6 +86,10 @@ pub fn drop_a_box() -> f32 fails { bbox3d.WorldError } {
 }
 ```
 
+If you make and remove boxes often, build the hull once and call `world.retain_hull(hull)?` before the loop. Then
+`world.create_hull(body, def, hull)?` reuses the world's copy even after the last box goes. Call `world.release_hull(hull)?`
+once for each retain when done. After loading a snapshot, retain again. Only shapes' uses are saved.
+
 To use several threads, call `world.step_threads(8, 1.0 / 60.0, 4)?` under `provide { std.tasks.PoolTasks } { .. }` in `main`. They are what
 `--caps=Scheduler` is for, the only thing that the package asks for.
 
