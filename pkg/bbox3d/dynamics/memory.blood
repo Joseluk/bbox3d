@@ -92,7 +92,7 @@ pub fn PatchPool.byte_count(pool: PatchPool) -> u64 {
 pub fn World.memory_use(w: World) -> MemoryUse {
     let m = MemoryUse {
         bodies: bytes_of(w.bodies) + bytes_of(w.body_names) + w.body_ids.byte_count(),
-        sets: bytes_of(w.sets) + w.set_ids.byte_count(),
+        sets: bytes_of(w.sets) + bytes_of(w.spare_sets) + w.set_ids.byte_count(),
         shapes: bytes_of(w.shapes) + bytes_of(w.shape_names) + bytes_of(w.shape_materials) + bytes_of(w.fat_aabbs) + bytes_of(w.round_shapes) + w.shape_ids.byte_count(),
         hulls: w.solids.hulls.byte_count(),
         meshes: w.solids.meshes.byte_count(),
@@ -101,7 +101,7 @@ pub fn World.memory_use(w: World) -> MemoryUse {
         sensors: bytes_of(w.sensors),
         contacts: bytes_of(w.contacts) + bytes_of(w.contact_sims) + bytes_of(w.contact_surfaces) + bytes_of(w.contact_gaps) + w.contact_ids.byte_count(),
         joints: w.joints.byte_count(),
-        islands: bytes_of(w.islands) + w.island_ids.byte_count(),
+        islands: bytes_of(w.islands) + bytes_of(w.spare_islands) + w.island_ids.byte_count(),
         graph: bytes_of(w.graph.colors),
         broad_phase: bytes_of(w.broad_phase.pairs.lines) + bytes_of(w.broad_phase.pairs.items),
         events: bytes_of(w.body_events) + bytes_of(w.begin_events) + bytes_of(w.end_events[0]) + bytes_of(w.end_events[1]) + bytes_of(w.hit_events) + bytes_of(w.joints.events) +
@@ -109,6 +109,7 @@ pub fn World.memory_use(w: World) -> MemoryUse {
         step: w.step.byte_count(),
     }
     for set in w.sets { m.sets += bytes_of(set.sims) + bytes_of(set.states) + bytes_of(set.contacts) + bytes_of(set.joints) + bytes_of(set.islands) }
+    for set in w.spare_sets { m.sets += bytes_of(set.sims) + bytes_of(set.states) + bytes_of(set.contacts) + bytes_of(set.joints) + bytes_of(set.islands) }
     for hull in w.solids.hulls.items { m.hulls += hull.byte_count() }
     for mesh in w.solids.meshes.items { m.meshes += mesh.byte_count() }
     for field in w.solids.fields.items { m.height_fields += field.byte_count() }
@@ -116,6 +117,7 @@ pub fn World.memory_use(w: World) -> MemoryUse {
     for materials in w.shape_materials { m.shapes += bytes_of(materials) }
     for s in w.sensors { m.sensors += bytes_of(s.hits) + bytes_of(s.before) + bytes_of(s.now) }
     for island in w.islands { m.islands += bytes_of(island.bodies) + bytes_of(island.contacts) + bytes_of(island.joints) }
+    for island in w.spare_islands { m.islands += bytes_of(island.bodies) + bytes_of(island.contacts) + bytes_of(island.joints) }
     for color in w.graph.colors { m.graph += color.bodies.byte_count() + bytes_of(color.convex) + bytes_of(color.others) + bytes_of(color.joints) }
     m.manifolds = bytes_of(w.manifolds.all) + w.patches.byte_count()
     for i in 0..8u64 { m.manifolds += bytes_of(w.manifolds.free[i]) }

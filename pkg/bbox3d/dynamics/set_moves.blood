@@ -12,7 +12,9 @@ pub fn World.sim_at(w: World, body: i32) -> view BodySim from { w } {
 /// A free place for a set, empty.
 pub fn create_solver_set(mut w: World) -> i32 {
     let id = w.set_ids.alloc()
-    if id == count_of(w.sets) { w.sets.push(SolverSet.new(id)) }
+    if id == count_of(w.sets) {
+        if w.spare_sets.try_pop() is .Some(slot) { w.sets.push(move slot) } else { w.sets.push(SolverSet.new(id)) }
+    }
     w.sets[id.to_u64()].set_index = id
     id
 }

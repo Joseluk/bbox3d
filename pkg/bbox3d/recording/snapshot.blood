@@ -10,7 +10,8 @@ namespace bbox3d
 pub fn World.save_state(w: World, mut shapes: GeometryTable, mut out: std.bytes.Bytes) { write_image(w, mut shapes, mut out, true) }
 
 /// Makes the world the one that `save_state` wrote, whatever is in it now. The ids are those of then. It keeps its own number, `WorldDef.world`, its own user data,
-/// and its recording, if there is one, ends. Nonfinite simulation values give `.Broken`. If it fails nothing has changed.
+/// and its capacity hints. Its recording, if there is one, ends. Nonfinite simulation values give `.Broken`.
+/// If loading fails, the world is unchanged.
 pub fn World.load_state(mut w: World, mut shapes: GeometryTable, data: [u8]) fails { RecordingError } {
     let new = read_image(data, mut shapes, w.world_id, true)?
     take_over(mut w, move new)
@@ -22,6 +23,8 @@ priv fn take_over(mut w: World, move new: World) {
     fresh.user_data = w.user_data
     std.mem.swap(mut fresh.step, mut w.step)
     forget_step(mut fresh)
+    fresh.capacity = w.capacity
+    reserve_slots(mut fresh)
     // The counters are of the world.
     fresh.step.toi = w.step.toi
     fresh.step.recycled_contacts = w.step.recycled_contacts

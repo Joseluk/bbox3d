@@ -14,7 +14,8 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
     sets[AWAKE_SET.to_u64()].contacts.reserve(at_least(16, c.contact_count))
     let body_count = at_least(16, c.static_body_count.wrapping_add(c.dynamic_body_count))
     let shape_count = at_least(16, c.static_shape_count.wrapping_add(c.dynamic_shape_count))
-    World {
+    let w = World {
+        capacity: c, spare_islands: [], spare_sets: [],
         broad_phase: BroadPhase.new(c),
         graph: ConstraintGraph.new(16),
         bodies: Vec.with_capacity<Body>(body_count), body_ids: IdPool.new(), body_names: [],
@@ -45,6 +46,8 @@ pub fn World.new(def: WorldDef) -> World fails { WorldError } {
         enable_sleep: def.enable_sleep, enable_warm_starting: true, enable_continuous: def.enable_continuous,
         step_index: 0, inv_dt: 0.0, inv_h: 0.0, max_capacity: Capacity {}, world_id: def.world, user_data: def.user_data, recorder: [],
     }
+    reserve_slots(mut w)
+    w
 }
 
 priv fn at_least(least: i32, n: i32) -> u64 { std.num.max(least, n).to_u64() }

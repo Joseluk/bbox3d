@@ -41,18 +41,26 @@ priv fn lay_out_colors(mut w: World) {
     for i in 0..w.step.places.len() { fits = fits && group_count(w, i) <= w.step.places[i].end - w.step.places[i].start }
     if !fits {
         let start: u64 = 0
-        let places: Vec<ColorRange> = []
+        grow_with(mut w.step.places, GRAPH_COLOR_COUNT.to_u64()) { ColorRange {} }
         for i in 0..GRAPH_COLOR_COUNT.to_u64() {
-            let had = if i < w.step.places.len() { w.step.places[i].end - w.step.places[i].start } else { 0 }
+            let had = w.step.places[i].end - w.step.places[i].start
             let n = group_count(w, i)
             let room = if n <= had { had } else { n + n / 2 + 1 }
-            places.push(ColorRange { color: i.to_i32(), start: start, end: start + room })
+            w.step.places[i] = ColorRange { color: i.to_i32(), start: start, end: start + room }
             start += room
         }
-        w.step.places = move places
-        grow_to(mut w.step.wide, start, WideContact.empty())
-        grow_to(mut w.step.wide_rest, start, WideRest.empty())
-        grow_to(mut w.step.warm_starts, start, WarmStart.empty())
+        // Old peaks of different colors need not fit together. Pack them again before growing the reserved lists.
+        if start > w.step.wide.cap() && has_slot_reserves(w.capacity) {
+            start = 0
+            for i in 0..GRAPH_COLOR_COUNT.to_u64() {
+                let n = group_count(w, i)
+                w.step.places[i] = ColorRange { color: i.to_i32(), start: start, end: start + n }
+                start += n
+            }
+        }
+        grow_with(mut w.step.wide, start) { WideContact.empty() }
+        grow_with(mut w.step.wide_rest, start) { WideRest.empty() }
+        grow_with(mut w.step.warm_starts, start) { WarmStart.empty() }
         for rest in mut w.step.wide_rest { rest = WideRest.empty() }
     }
 

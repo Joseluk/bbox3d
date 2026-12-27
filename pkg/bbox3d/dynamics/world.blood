@@ -72,6 +72,10 @@ pub struct World {
     priv inv_dt: f32
     priv inv_h: f32
     priv max_capacity: Capacity
+    /// Reserved slots without ids. They are not part of a snapshot.
+    priv capacity: Capacity
+    priv spare_islands: Vec<Island>
+    priv spare_sets: Vec<SolverSet>
     priv world_id: u16
     priv user_data: u64
     /// One while the world is recorded, and otherwise none.

@@ -20,7 +20,9 @@ pub struct Island {
 /// Makes an empty island in a set, and gives its id.
 pub fn create_island(mut w: World, set_index: i32) -> i32 {
     let id = w.island_ids.alloc()
-    if id == count_of(w.islands) { w.islands.push(Island { bodies: [], contacts: [], joints: [] }) }
+    if id == count_of(w.islands) {
+        if w.spare_islands.try_pop() is .Some(slot) { w.islands.push(move slot) } else { w.islands.push(Island { bodies: [], contacts: [], joints: [] }) }
+    }
     let at = id.to_u64()
     let set = set_index.to_u64()
     w.islands[at].set_index = set_index
