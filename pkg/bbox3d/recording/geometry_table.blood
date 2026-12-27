@@ -114,6 +114,9 @@ priv fn is_hull_of(hull: Hull, bytes: [u8]) -> bool {
 
 priv fn is_sound_hull(hull: Hull) -> bool {
     if hull.points.len() > MAX_HULL_VERTICES.to_u64() || hull.planes.len() > MAX_HULL_FACES.to_u64() || hull.edges.len() > 2 * MAX_HULL_EDGES.to_u64() { return false }
+    if !hull.aabb.lower_bound.is_valid() || !hull.aabb.upper_bound.is_valid() || !hull.center.is_valid() || !hull.central_inertia.is_valid() { return false }
+    if !hull.surface_area.is_finite() || !hull.volume.is_finite() || !hull.inner_radius.is_finite() || !hull.outer_radius.is_finite() { return false }
+    for cosine in hull.edge_cosines { if !cosine.is_finite() { return false } }
     let copy = hull.clone()
     set_hash(mut copy)
     copy.hash == hull.hash
@@ -128,8 +131,10 @@ priv fn is_mesh_of(mesh: Mesh, bytes: [u8]) -> bool {
 
 /// Whether the leaves have all triangles, one after another, and every triangle has a material that is counted.
 priv fn is_sound_mesh(mesh: Mesh) -> bool {
+    if !mesh.aabb.lower_bound.is_valid() || !mesh.aabb.upper_bound.is_valid() || !mesh.surface_area.is_finite() { return false }
     let known: u64 = 0
     for node in mesh.nodes {
+        if !node.lower_bound.is_valid() || !node.upper_bound.is_valid() { return false }
         if !node.is_leaf() { continue }
         if node.link.to_u64() != known || node.count() == 0 { return false }
         known += node.count().to_u64()
@@ -146,6 +151,7 @@ priv fn is_field_of(field: HeightField, bytes: [u8]) -> bool {
     let again = std.bytes.Bytes.with_capacity(bytes.len)
     field.write_bytes(mut again)
     if again.view_of() != bytes { return false }
+    if !field.max_height.is_finite() { return false }
     let copy = field.clone()
     set_height_field_hash(mut copy)
     copy.hash == field.hash

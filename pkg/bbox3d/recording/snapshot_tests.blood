@@ -154,6 +154,105 @@ test "a world that goes back has the names of then" {
     }
 }
 
+/// A bad image must leave even a nonempty destination as it was.
+priv fn expect_broken(mut w: World, mut shapes: GeometryTable, bad: std.bytes.Bytes) {
+    let before = image_of(w, mut shapes)
+    assert (try { w.load_state(mut shapes, bad.view_of())? }) is .Err(.Broken)
+    assert(image_of(w, mut shapes).view_of() == before.view_of())
+}
+
+test "a snapshot refuses nonfinite settings, body sims and solver states" {
+    // The stack and fields from issue #9. Find the awake set after the six id pools.
+    let w = World.new(WorldDef { enable_sleep: false })?
+    let floor = w.create_body(BodyDef { position: Pos.new(0.0, -1.0, 0.0) })?
+    let _ = w.create_hull(floor, ShapeDef {}, Hull.from_box(30.0, 1.0, 30.0))?
+    for k in 0..3i32 {
+        let b = w.create_body(BodyDef { body_type: .Dynamic, position: Pos.new(0.3 * k.to_f32(), 0.5 + 1.1 * k.to_f32(), 0.0) })?
+        let _ = w.create_hull(b, ShapeDef { density: 1.0 }, Hull.from_cube(0.5))?
+    }
+    for _i in 0..30 { w.step(1.0 / 60.0, 4)? }
+    let shapes = GeometryTable.new()
+    let good = image_of(w, mut shapes)
+    let at: u64 = 16 + 97
+    for _i in 0..6 { at += 8 + 4 * u32_at(good.view_of(), at + 4).to_u64() }
+    // One static sim, no disabled bodies.
+    let sim = at + 4 + 2 * 24 + SIM_SIZE + 8
+    let state = sim + 3 * SIM_SIZE + 4
+    let other = World.new(WorldDef {})?
+    other.load_state(mut shapes, good.view_of())?
+    other.step(1.0 / 60.0, 4)?
+    for run in [
+        (16u64, 5u64), (40, 6), (76, 2), (sim, 10), (sim + 44, 51),
+        (state, 3), (state + 16, 3), (state + 32, 3), (state + 48, 4),
+    ] {
+        for i in 0..run.1 {
+            for bits in [0x7FC00000u32, 0x7F800000, 0xFF800000] {
+                let bad = good.clone()
+                bad.put_u32_le(run.0 + 4 * i, bits)
+                expect_broken(mut other, mut shapes, bad)
+            }
+        }
+    }
+}
+
+test "a snapshot checks sleeping sims, shapes, contacts, tree nodes and joints" {
+    let w = World.new(WorldDef {})?
+    let floor = w.create_body(BodyDef {})?
+    let _ = w.create_sphere(floor, ShapeDef {}, Sphere { radius: 1.0 })?
+    let ball = w.create_body(BodyDef { body_type: .Dynamic, position: Pos.new(0.0, 1.9, 0.0) })?
+    let _ = w.create_sphere(ball, ShapeDef {}, Sphere { radius: 1.0 })?
+    w.step(1.0 / 60.0, 4)?
+    let sleeper = w.create_body(BodyDef { body_type: .Dynamic, is_awake: false })?
+    let shapes = GeometryTable.new()
+    let good = image_of(w, mut shapes)
+    let other = World.new(WorldDef {})?
+    let _ = other.create_body(BodyDef { name: "keep" })?
+    let set = FIRST_SLEEPING_SET.to_u64()
+    assert(w.sets[set].sims.len() == 1 && w.contact_surfaces[0].manifold_count == 1)
+    for i in 0..9 {
+        w.load_state(mut shapes, good.view_of())?
+        match i {
+            0 => w.sets[set].sims[0].force.y = std.f32.NAN,
+            1 => w.bodies[0].sleep_time = std.f32.INFINITY,
+            2 => w.shapes[0].material.friction = std.f32.NAN,
+            3 => w.shapes[0].geometry = .Sphere { sphere: Sphere { radius: std.f32.INFINITY } },
+            4 => w.fat_aabbs[0].lower_bound.z = std.f32.NEG_INFINITY,
+            5 => w.broad_phase.trees[0].nodes[0].aabb.upper_bound.x = std.f32.NAN,
+            6 => w.contact_surfaces[0].restitution = std.f32.INFINITY,
+            7 => w.contacts[0].simplex_cache.metric = std.f32.NAN,
+            _ => w.manifolds.all[0].points[0].normal_impulse = std.f32.NEG_INFINITY,
+        }
+        let bad = image_of(w, mut shapes)
+        expect_broken(mut other, mut shapes, bad)
+    }
+    w.load_state(mut shapes, good.view_of())?
+    let _ = w.create_revolute_joint(RevoluteJointDef { base: JointDef { body_a: floor, body_b: sleeper } })?
+    let joint = image_of(w, mut shapes)
+    w.load_state(mut shapes, joint.view_of())?
+    w.joints.sims[0].local_frame_b.q.s = std.f32.NAN
+    let frame = image_of(w, mut shapes)
+    expect_broken(mut other, mut shapes, frame)
+    w.load_state(mut shapes, joint.view_of())?
+    w.joints.revolutes.items[0].perp_y.z = std.f32.INFINITY
+    let axis = image_of(w, mut shapes)
+    expect_broken(mut other, mut shapes, axis)
+}
+
+test "a snapshot refuses nonfinite geometry even with the right hash" {
+    let w = World.new(WorldDef {})?
+    let floor = w.create_body(BodyDef {})?
+    let _ = w.create_hull(floor, ShapeDef {}, Hull.from_cube(1.0))?
+    let shapes = GeometryTable.new()
+    let good = image_of(w, mut shapes)
+    let hull = Hull.from_cube(1.0)
+    hull.central_inertia.cy.z = std.f32.NAN
+    set_hash(mut hull)
+    let bad = GeometryTable.new()
+    let _ = intern_hull(mut bad, hull)
+    expect_broken(mut w, mut bad, good)
+    w.load_state(mut shapes, good.view_of())?
+}
+
 test "a snapshot that was spoiled is refused, or is a world that can be used" {
     let w = busy_world()?
     for step in 0u32..60 { go_on(mut w, step)? }

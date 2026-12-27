@@ -49,6 +49,7 @@ priv fn body_type_of(index: i32) -> BodyType fails { RecordingError } {
 
 /// The name is a number of the list of names.
 priv fn read_body(b: [u8]) -> (Body, u32) fails { RecordingError } {
+    check_floats(b[52..72])?
     let body = Body {
         user_data: u64_at(b, 0), set_index: i32_at(b, 8), local_index: i32_at(b, 12), head_contact_key: i32_at(b, 16), contact_count: i32_at(b, 20),
         head_shape: i32_at(b, 24), shape_count: i32_at(b, 28), head_joint_key: i32_at(b, 36), joint_count: i32_at(b, 40), island: i32_at(b, 44),
@@ -80,7 +81,9 @@ priv fn write_sim(mut b: [u8], s: BodySim) {
     put_i32(mut b, 248, s.body)
 }
 
-priv fn read_sim(b: [u8]) -> BodySim {
+priv fn read_sim(b: [u8]) -> BodySim fails { RecordingError } {
+    check_floats(b[0..40])?
+    check_floats(b[44..248])?
     BodySim {
         transform: world_transform_at(b, 0), center: pos_at(b, 28), flags: u32_at(b, 40), min_extent: f32_at(b, 44), max_extent: vec3_at(b, 48),
         rotation0: quat_at(b, 60), center0: pos_at(b, 76), local_center: vec3_at(b, 88), force: vec3_at(b, 100), torque: vec3_at(b, 112), inv_mass: f32_at(b, 124),
@@ -97,7 +100,11 @@ priv fn write_state(mut b: [u8], s: BodyState) {
     put_quat(mut b, 48, s.delta_rotation())
 }
 
-priv fn read_state(b: [u8]) -> BodyState {
+priv fn read_state(b: [u8]) -> BodyState fails { RecordingError } {
+    check_floats(b[0..12])?
+    check_floats(b[16..28])?
+    check_floats(b[32..44])?
+    check_floats(b[48..64])?
     let s = BodyState.new(vec3_at(b, 0), vec3_at(b, 16), 0)
     s.set_deltas(vec3_at(b, 32), quat_at(b, 48), u32_at(b, 44))
     s
@@ -112,7 +119,8 @@ priv fn write_material(mut b: [u8], m: SurfaceMaterial) {
     put_u32(mut b, 32, m.custom_color.bits)
 }
 
-priv fn read_material(b: [u8]) -> SurfaceMaterial {
+priv fn read_material(b: [u8]) -> SurfaceMaterial fails { RecordingError } {
+    check_floats(b[0..24])?
     SurfaceMaterial {
         friction: f32_at(b, 0), restitution: f32_at(b, 4), rolling_resistance: f32_at(b, 8), tangent_velocity: vec3_at(b, 12), user_material_id: u64_at(b, 24),
         custom_color: Color { bits: u32_at(b, 32) },
@@ -159,12 +167,13 @@ priv fn write_shape(mut b: [u8], s: Shape, name: u32) {
     b[174] = s.flags.to_u8()
 }
 
-priv fn read_shape(b: [u8]) -> (Shape, u32) {
+priv fn read_shape(b: [u8]) -> (Shape, u32) fails { RecordingError } {
+    check_floats(b[28..76])?
     let sensor = i32_at(b, 16)
     let shape = Shape {
         id: i32_at(b, 0), body: i32_at(b, 4), prev_shape: i32_at(b, 8), next_shape: i32_at(b, 12), sensor_index: sensor, proxy_key: i32_at(b, 20),
         density: f32_at(b, 28), explosion_scale: f32_at(b, 32), aabb_margin: f32_at(b, 36), aabb: aabb_at(b, 40), local_centroid: vec3_at(b, 64),
-        material_count: i32_at(b, 76), material: read_material(b[80..120]),
+        material_count: i32_at(b, 76), material: read_material(b[80..120])?,
         filter: Filter { category_bits: u64_at(b, 128), mask_bits: u64_at(b, 136), group_index: i32_at(b, 144) }, user_data: u64_at(b, 152),
         generation: std.bytes.load_u16_le(b, 172), flags: b[174].to_u32() | (if sensor != NONE { SHAPE_SENSOR } else { 0 }),
     }
@@ -206,11 +215,13 @@ priv fn write_cache_bytes(mut b: [u8], sat: SatCache, simplex: SimplexCache, is_
 }
 
 priv fn read_sat(b: [u8]) -> SatCache fails { RecordingError } {
+    check_floats(b[0..4])?
     if b[4] >= 9 { fail .Broken }
     SatCache { separation: f32_at(b, 0), kind: FEATURE_KINDS[b[4].to_u64()], index_a: b[5], index_b: b[6] }
 }
 
-priv fn read_simplex(b: [u8]) -> SimplexCache {
+priv fn read_simplex(b: [u8]) -> SimplexCache fails { RecordingError } {
+    check_floats(b[0..4])?
     let c = SimplexCache { metric: f32_at(b, 0), count: std.bytes.load_u16_le(b, 4).to_u32() }
     for i in 0..std.num.min(c.count, 4).to_u64() {
         c.index_a[i] = b[6 + i]
@@ -258,11 +269,12 @@ priv fn read_contact(b: [u8]) -> Contact {
     }
 }
 
-priv fn read_contact_sim(b: [u8]) -> ContactSim {
+priv fn read_contact_sim(b: [u8]) -> ContactSim fails { RecordingError } {
     let sim = ContactSim {
         shape_a: i32_at(b, 36), shape_b: i32_at(b, 40), sim_code_a: i32_at(b, 60), sim_code_b: i32_at(b, 64), flags: u32_at(b, 68) & ~OWN_CONTACT_FLAGS,
     }
     if sim.flags & SIM_RELATIVE_TRANSFORM_VALID != 0 {
+        check_floats(b[84..128])?
         sim.cached_rotation_a = quat_at(b, 84)
         sim.cached_rotation_b = quat_at(b, 100)
         sim.cached_position = vec3_at(b, 116)
@@ -271,7 +283,9 @@ priv fn read_contact_sim(b: [u8]) -> ContactSim {
 }
 
 /// Without its manifolds.
-priv fn read_contact_surface(b: [u8]) -> ContactSurface {
+priv fn read_contact_surface(b: [u8]) -> ContactSurface fails { RecordingError } {
+    check_floats(b[144..148])?
+    check_floats(b[192..212])?
     ContactSurface { friction: f32_at(b, 144), restitution: f32_at(b, 192), rolling_resistance: f32_at(b, 196), tangent_velocity: vec3_at(b, 200) }
 }
 
@@ -300,10 +314,12 @@ priv fn write_manifold(mut b: [u8], m: Manifold) {
 }
 
 priv fn read_manifold(b: [u8]) -> Manifold fails { RecordingError } {
+    check_floats(b[224..264])?
     let m = Manifold { normal: vec3_at(b, 224), twist_impulse: f32_at(b, 236), friction_impulse: vec3_at(b, 240), rolling_impulse: vec3_at(b, 252), point_count: i32_at(b, 264) }
     if m.point_count < 1 || m.point_count > 4 { fail .Broken }
     for i in 0..4u64 {
         let at = POINT_SIZE * i
+        check_floats(b[at..at + 44])?
         if b[at + 53] >= 9 { fail .Broken }
         m.points[i] = ManifoldPoint {
             anchor_a: vec3_at(b, at), anchor_b: vec3_at(b, at + 12), separation: f32_at(b, at + 24), normal_impulse: f32_at(b, at + 28),

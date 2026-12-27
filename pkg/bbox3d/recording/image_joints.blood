@@ -39,7 +39,8 @@ priv fn write_joint(mut b: [u8], j: Joint, kind: JointType) {
     put_bool(mut b, 66, j.collide_connected)
 }
 
-priv fn read_joint(b: [u8]) -> Joint {
+priv fn read_joint(b: [u8]) -> Joint fails { RecordingError } {
+    check_floats(b[56..60])?
     Joint {
         user_data: u64_at(b, 0), set_index: i32_at(b, 8), color_index: i32_at(b, 12), local_index: i32_at(b, 16),
         edges: [
@@ -81,25 +82,28 @@ priv fn write_joint_sim(mut b: [u8], joints: JointStore, id: i32) {
 
 /// Reads a joint sim and puts what its kind has in the list of that.
 priv fn read_joint_sim(b: [u8], mut joints: JointStore) fails { RecordingError } {
+    check_floats(b[16..72])?
+    check_floats(b[152..160])?
+    check_floats(b[172..180])?
     let id = i32_at(b, 0)
     // Each joint is in one set or in one color.
     if id < 0 || id >= count_of(joints.sims) || joints.list[id.to_u64()].id != id || joints.sims[id.to_u64()].body_a != NONE { fail .Broken }
     let kind = joint_type_of(i32_at(b, 12))?
     let own: [u8] = b[KIND_AT..JOINT_SIM_SIZE]
     let slot = match kind {
-        .Parallel => joints.parallels.add(read_parallel(own)),
-        .Distance => joints.distances.add(read_distance(own)),
+        .Parallel => joints.parallels.add(read_parallel(own)?),
+        .Distance => joints.distances.add(read_distance(own)?),
         .Filter => NONE,
-        .Motor => joints.motors.add(read_motor(own)),
-        .Prismatic => joints.prismatics.add(read_prismatic(own)),
-        .Revolute => joints.revolutes.add(read_revolute(own)),
-        .Spherical => joints.sphericals.add(read_spherical(own)),
-        .Weld => joints.welds.add(read_weld(own)),
-        .Wheel => joints.wheels.add(read_wheel(own)),
-        .Mover => joints.movers.add(read_mover(own)),
-        .Pogo => joints.pogos.add(read_pogo(own)),
-        .MotionLock => joints.motion_locks.add(read_motion_lock(own)),
-        .Tire => joints.tires.add(read_tire(own)),
+        .Motor => joints.motors.add(read_motor(own)?),
+        .Prismatic => joints.prismatics.add(read_prismatic(own)?),
+        .Revolute => joints.revolutes.add(read_revolute(own)?),
+        .Spherical => joints.sphericals.add(read_spherical(own)?),
+        .Weld => joints.welds.add(read_weld(own)?),
+        .Wheel => joints.wheels.add(read_wheel(own)?),
+        .Mover => joints.movers.add(read_mover(own)?),
+        .Pogo => joints.pogos.add(read_pogo(own)?),
+        .MotionLock => joints.motion_locks.add(read_motion_lock(own)?),
+        .Tire => joints.tires.add(read_tire(own)?),
     }
     joints.sims[id.to_u64()] = JointSim {
         joint_type: kind, slot: slot, body_a: i32_at(b, 4), body_b: i32_at(b, 8), local_frame_a: transform_at(b, 16), local_frame_b: transform_at(b, 44),
@@ -114,7 +118,8 @@ priv fn write_parallel(mut b: [u8], j: ParallelJoint) {
     put_vec3_at(mut b, 32, j.perp_y)
 }
 
-priv fn read_parallel(b: [u8]) -> ParallelJoint {
+priv fn read_parallel(b: [u8]) -> ParallelJoint fails { RecordingError } {
+    check_floats(b[0..44])?
     ParallelJoint { hertz: f32_at(b, 0), damping_ratio: f32_at(b, 4), max_torque: f32_at(b, 8), perp_impulse: vec2_at(b, 12), perp_x: vec3_at(b, 20), perp_y: vec3_at(b, 32) }
 }
 
@@ -128,7 +133,8 @@ priv fn write_distance(mut b: [u8], j: DistanceJoint) {
     put_bool(mut b, 114, j.enable_motor)
 }
 
-priv fn read_distance(b: [u8]) -> DistanceJoint {
+priv fn read_distance(b: [u8]) -> DistanceJoint fails { RecordingError } {
+    check_floats(b[0..52])?
     DistanceJoint {
         length: f32_at(b, 0), hertz: f32_at(b, 4), damping_ratio: f32_at(b, 8), lower_spring_force: f32_at(b, 12), upper_spring_force: f32_at(b, 16),
         min_length: f32_at(b, 20), max_length: f32_at(b, 24), max_motor_force: f32_at(b, 28), motor_speed: f32_at(b, 32), impulse: f32_at(b, 36),
@@ -150,7 +156,8 @@ priv fn write_motor(mut b: [u8], j: MotorJoint) {
     put_vec3_at(mut b, 92, j.angular_spring_impulse)
 }
 
-priv fn read_motor(b: [u8]) -> MotorJoint {
+priv fn read_motor(b: [u8]) -> MotorJoint fails { RecordingError } {
+    check_floats(b[0..104])?
     MotorJoint {
         linear_velocity: vec3_at(b, 0), angular_velocity: vec3_at(b, 12), max_velocity_force: f32_at(b, 24), max_velocity_torque: f32_at(b, 28),
         linear_hertz: f32_at(b, 32), linear_damping_ratio: f32_at(b, 36), max_spring_force: f32_at(b, 40), angular_hertz: f32_at(b, 44),
@@ -171,7 +178,8 @@ priv fn write_prismatic(mut b: [u8], j: PrismaticJoint) {
     put_bool(mut b, 230, j.enable_motor)
 }
 
-priv fn read_prismatic(b: [u8]) -> PrismaticJoint {
+priv fn read_prismatic(b: [u8]) -> PrismaticJoint fails { RecordingError } {
+    check_floats(b[0..64])?
     PrismaticJoint {
         perp_impulse: vec2_at(b, 0), angular_impulse: vec3_at(b, 8), spring_impulse: f32_at(b, 20), motor_impulse: f32_at(b, 24), lower_impulse: f32_at(b, 28),
         upper_impulse: f32_at(b, 32), hertz: f32_at(b, 36), damping_ratio: f32_at(b, 40), max_motor_force: f32_at(b, 44), motor_speed: f32_at(b, 48),
@@ -195,7 +203,9 @@ priv fn write_revolute(mut b: [u8], j: RevoluteJoint) {
     put_bool(mut b, 202, j.enable_limit)
 }
 
-priv fn read_revolute(b: [u8]) -> RevoluteJoint {
+priv fn read_revolute(b: [u8]) -> RevoluteJoint fails { RecordingError } {
+    check_floats(b[0..68])?
+    check_floats(b[132..168])?
     RevoluteJoint {
         linear_impulse: vec3_at(b, 0), perp_impulse: vec2_at(b, 12), spring_impulse: f32_at(b, 20), motor_impulse: f32_at(b, 24), lower_impulse: f32_at(b, 28),
         upper_impulse: f32_at(b, 32), hertz: f32_at(b, 36), damping_ratio: f32_at(b, 40), max_spring_torque: f32_at(b, 44), max_motor_torque: f32_at(b, 48),
@@ -220,7 +230,9 @@ priv fn write_spherical(mut b: [u8], j: SphericalJoint) {
     put_bool(mut b, 259, j.enable_twist_limit)
 }
 
-priv fn read_spherical(b: [u8]) -> SphericalJoint {
+priv fn read_spherical(b: [u8]) -> SphericalJoint fails { RecordingError } {
+    check_floats(b[0..100])?
+    check_floats(b[176..200])?
     SphericalJoint {
         linear_impulse: vec3_at(b, 0), spring_impulse: vec3_at(b, 12), motor_impulse: vec3_at(b, 24), lower_twist_impulse: f32_at(b, 36),
         upper_twist_impulse: f32_at(b, 40), swing_impulse: f32_at(b, 44), hertz: f32_at(b, 48), damping_ratio: f32_at(b, 52), max_motor_torque: f32_at(b, 56),
@@ -236,7 +248,9 @@ priv fn write_weld(mut b: [u8], j: WeldJoint) {
     put_vec3_at(mut b, 52, j.angular_impulse)
 }
 
-priv fn read_weld(b: [u8]) -> WeldJoint {
+priv fn read_weld(b: [u8]) -> WeldJoint fails { RecordingError } {
+    check_floats(b[0..16])?
+    check_floats(b[40..64])?
     WeldJoint {
         linear_hertz: f32_at(b, 0), linear_damping_ratio: f32_at(b, 4), angular_hertz: f32_at(b, 8), angular_damping_ratio: f32_at(b, 12),
         linear_impulse: vec3_at(b, 40), angular_impulse: vec3_at(b, 52),
@@ -259,7 +273,8 @@ priv fn write_wheel(mut b: [u8], j: WheelJoint) {
     put_bool(mut b, 208, j.enable_steering_limit)
 }
 
-priv fn read_wheel(b: [u8]) -> WheelJoint {
+priv fn read_wheel(b: [u8]) -> WheelJoint fails { RecordingError } {
+    check_floats(b[0..92])?
     WheelJoint {
         line_impulse: vec2_at(b, 0), lean_impulse: vec2_at(b, 8), spin_impulse: f32_at(b, 16), max_spin_torque: f32_at(b, 20), spin_speed: f32_at(b, 24),
         suspension_spring_impulse: f32_at(b, 28), lower_suspension_impulse: f32_at(b, 32), upper_suspension_impulse: f32_at(b, 36),
@@ -279,7 +294,8 @@ priv fn write_mover(mut b: [u8], j: MoverJoint) {
     put_vec2(mut b, 40, j.impulse)
 }
 
-priv fn read_mover(b: [u8]) -> MoverJoint {
+priv fn read_mover(b: [u8]) -> MoverJoint fails { RecordingError } {
+    check_floats(b[0..48])?
     MoverJoint { linear_velocity: vec3_at(b, 0), max_force: f32_at(b, 12), axis_x: vec3_at(b, 16), axis_z: vec3_at(b, 28), impulse: vec2_at(b, 40) }
 }
 
@@ -289,7 +305,9 @@ priv fn write_pogo(mut b: [u8], j: PogoJoint) {
     put_f32(mut b, 116, j.velocity)
 }
 
-priv fn read_pogo(b: [u8]) -> PogoJoint {
+priv fn read_pogo(b: [u8]) -> PogoJoint fails { RecordingError } {
+    check_floats(b[0..36])?
+    check_floats(b[116..120])?
     PogoJoint {
         normal: vec3_at(b, 0), rest_length: f32_at(b, 12), hertz: f32_at(b, 16), damping_ratio: f32_at(b, 20), max_tension_force: f32_at(b, 24),
         max_compression_force: f32_at(b, 28), impulse: f32_at(b, 32), velocity: f32_at(b, 116),
@@ -305,7 +323,8 @@ priv fn write_motion_lock(mut b: [u8], j: MotionLockJoint) {
     put_bool(mut b, 123, j.lock_angular_xy)
 }
 
-priv fn read_motion_lock(b: [u8]) -> MotionLockJoint {
+priv fn read_motion_lock(b: [u8]) -> MotionLockJoint fails { RecordingError } {
+    check_floats(b[68..112])?
     MotionLockJoint {
         linear_impulse: vec3_at(b, 68), angular_impulse: vec2_at(b, 80), perp_x: vec3_at(b, 88), perp_y: vec3_at(b, 100),
         lock_linear: [bool_at(b, 120), bool_at(b, 121), bool_at(b, 122)], lock_angular_xy: bool_at(b, 123),
@@ -325,7 +344,9 @@ priv fn write_tire(mut b: [u8], j: TireJoint) {
     put_bool(mut b, 272, j.saturated)
 }
 
-priv fn read_tire(b: [u8]) -> TireJoint {
+priv fn read_tire(b: [u8]) -> TireJoint fails { RecordingError } {
+    check_floats(b[0..88])?
+    check_floats(b[144..180])?
     TireJoint {
         local_normal: vec3_at(b, 0), radius: f32_at(b, 12), half_width: f32_at(b, 16), max_length: f32_at(b, 20), rest_length: f32_at(b, 24), hertz: f32_at(b, 28),
         damping_ratio: f32_at(b, 32), bump_damping_ratio: f32_at(b, 36), max_suspension_force: f32_at(b, 40), stop_hertz: f32_at(b, 44),
