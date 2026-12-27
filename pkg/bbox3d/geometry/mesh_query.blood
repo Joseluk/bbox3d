@@ -220,6 +220,13 @@ pub fn Mesh.shape_cast(m: Mesh, scale: Vec3, input: ShapeCastInput) -> CastOutpu
 pub fn Mesh.collide_mover(m: Mesh, scale: Vec3, mover: Capsule, mut planes: Vec<PlaneResult>, capacity: u64) {
     planes.clear()
     if capacity == 0 { return }
+    visit_mesh_planes(m, scale, mover, { p =>
+        planes.push(p)
+        planes.len() < capacity
+    })
+}
+
+priv fn visit_mesh_planes(m: Mesh, scale: Vec3, mover: Capsule, f: |PlaneResult| -> bool) {
     let r = Vec3.splat(mover.radius)
     let box = AABB { lower_bound: mover.center1.min(mover.center2).sub(r), upper_bound: mover.center1.max(mover.center2).add(r) }
     let center = mover.center1.lerp(mover.center2, 0.5)
@@ -231,12 +238,12 @@ pub fn Mesh.collide_mover(m: Mesh, scale: Vec3, mover: Capsule, mut planes: Vec<
             let d = shape_distance(ShapeProxy.new(triangle, 0.0), ShapeProxy.new(segment, 0.0), Transform.IDENTITY, false, mut cache)
             // With none the character is deep inside, and there is no telling which way is out.
             if d.distance != 0.0 && d.distance <= mover.radius {
-                planes.push(PlaneResult {
+                return f(PlaneResult {
                     plane: Plane { normal: d.normal, offset: mover.radius - d.distance }, point: d.point_a, triangle_index: t.to_i32(),
                     material_index: m.material_indices[t].to_i32(),
                 })
             }
         }
-        planes.len() < capacity
+        true
     })
 }

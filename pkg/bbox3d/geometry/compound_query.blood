@@ -91,27 +91,36 @@ pub fn Compound.shape_cast(c: Compound, input: ShapeCastInput) -> CastOutput {
 pub fn Compound.collide_mover(c: Compound, mover: Capsule, mut planes: Vec<PlaneResult>, capacity: u64) {
     planes.clear()
     if capacity == 0 { return }
+    visit_compound_planes(c, mover, { p =>
+        planes.push(p)
+        planes.len() < capacity
+    })
+}
+
+priv fn visit_compound_planes(c: Compound, mover: Capsule, f: |PlaneResult| -> bool) {
     let r = Vec3.splat(mover.radius)
     let box = AABB { lower_bound: mover.center1.min(mover.center2).sub(r), upper_bound: mover.center1.max(mover.center2).add(r) }
-    // Of one child. Only a mesh has several.
-    let some: Vec<PlaneResult> = []
     c.query(box, { index =>
         let child = c.child(index.to_u64())
         let local = Capsule { center1: child.transform.inv_point(mover.center1), center2: child.transform.inv_point(mover.center2), radius: mover.radius }
-        some.clear()
-        match child.kind {
-            .Capsule { capsule } => if capsule.collide_mover(local) is .Some(p) { some.push(p) }
-            .Hull { hull } => if c.shared_hulls[hull.to_u64()].collide_mover(local) is .Some(p) { some.push(p) }
-            .Mesh { mesh, scale } => c.shared_meshes[mesh.to_u64()].collide_mover(scale, local, mut some, capacity - planes.len())
-            .Sphere { sphere } => if sphere.collide_mover(local) is .Some(p) { some.push(p) }
-        }
-        for p in some {
+        let more = true
+        visit_child_planes(c, child.kind, local, { p =>
             let material = if child.kind is .Mesh { .. } { c.mesh_materials[child.material.to_u64() + p.material_index.to_u64()].to_i32() } else { child.material.to_i32() }
-            planes.push(PlaneResult {
+            more = f(PlaneResult {
                 plane: Plane { normal: child.transform.q.rotate(p.plane.normal), offset: p.plane.offset }, point: child.transform.point(p.point),
                 triangle_index: p.triangle_index, child_index: index, material_index: material,
             })
-        }
-        planes.len() < capacity
+            more
+        })
+        more
     })
+}
+
+priv fn visit_child_planes(c: Compound, kind: ChildKind, local: Capsule, f: |PlaneResult| -> bool) {
+    match kind {
+        .Capsule { capsule } => if capsule.collide_mover(local) is .Some(p) { let _ = f(p) }
+        .Hull { hull } => if c.shared_hulls[hull.to_u64()].collide_mover(local) is .Some(p) { let _ = f(p) }
+        .Mesh { mesh, scale } => visit_mesh_planes(c.shared_meshes[mesh.to_u64()], scale, local, f)
+        .Sphere { sphere } => if sphere.collide_mover(local) is .Some(p) { let _ = f(p) }
+    }
 }

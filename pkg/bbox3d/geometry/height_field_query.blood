@@ -270,6 +270,13 @@ priv fn shape_at_triangle(mut cast: FieldCast, mut best: CastOutput, t: [Vec3; 3
 pub fn HeightField.collide_mover(field: HeightField, mover: Capsule, mut planes: Vec<PlaneResult>, capacity: u64) {
     planes.clear()
     if capacity == 0 { return }
+    visit_height_field_planes(field, mover, { p =>
+        planes.push(p)
+        planes.len() < capacity
+    })
+}
+
+priv fn visit_height_field_planes(field: HeightField, mover: Capsule, f: |PlaneResult| -> bool) {
     let middle = mover.center1.lerp(mover.center2, 0.5)
     let (c1, c2, r) = (Vec3V.from_vec3(mover.center1), Vec3V.from_vec3(mover.center2), Vec3V.splat(mover.radius))
     let lower = c1.min(c2).sub(r)
@@ -280,20 +287,22 @@ pub fn HeightField.collide_mover(field: HeightField, mover: Capsule, mut planes:
         let (v11, v12, v21, v22) = (Vec3V.from_vec3(c.p11), Vec3V.from_vec3(p12), Vec3V.from_vec3(p21), Vec3V.from_vec3(c.p22))
         let first = 2 * cell.to_i32()
         let material = field.material_indices[cell].to_i32()
-        if test_bounds_triangle_overlap(center, extent, v11, v21, v12) { mover_at_triangle(mut planes, [c.p11, p21, p12], mover, middle, first, material) }
-        if planes.len() < capacity && test_bounds_triangle_overlap(center, extent, v21, v22, v12) {
-            mover_at_triangle(mut planes, [c.p22, p12, p21], mover, middle, first + 1, material)
+        if test_bounds_triangle_overlap(center, extent, v11, v21, v12) {
+            if mover_at_triangle([c.p11, p21, p12], mover, middle, first, material) is .Some(p) && !f(p) { return false }
         }
-        planes.len() < capacity
+        if test_bounds_triangle_overlap(center, extent, v21, v22, v12) {
+            if mover_at_triangle([c.p22, p12, p21], mover, middle, first + 1, material) is .Some(p) { return f(p) }
+        }
+        true
     })
 }
 
-priv fn mover_at_triangle(mut planes: Vec<PlaneResult>, triangle: [Vec3; 3], mover: Capsule, middle: Vec3, index: i32, material: i32) {
-    if !(signed_volume(triangle[0], triangle[1], triangle[2], middle) >= 0.0) { return }
+priv fn mover_at_triangle(triangle: [Vec3; 3], mover: Capsule, middle: Vec3, index: i32, material: i32) -> Option<PlaneResult> {
+    if !(signed_volume(triangle[0], triangle[1], triangle[2], middle) >= 0.0) { return .None }
     let segment: [Vec3; 2] = [mover.center1, mover.center2]
     let cache = SimplexCache {}
     let d = shape_distance(ShapeProxy.new(triangle, 0.0), ShapeProxy.new(segment, 0.0), Transform.IDENTITY, false, mut cache)
     // With none the character is deep inside, and there is no telling which way is out.
-    if d.distance == 0.0 || !(d.distance <= mover.radius) { return }
-    planes.push(PlaneResult { plane: Plane { normal: d.normal, offset: mover.radius - d.distance }, point: d.point_a, triangle_index: index, material_index: material })
+    if d.distance == 0.0 || !(d.distance <= mover.radius) { return .None }
+    .Some(PlaneResult { plane: Plane { normal: d.normal, offset: mover.radius - d.distance }, point: d.point_a, triangle_index: index, material_index: material })
 }

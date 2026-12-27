@@ -22,6 +22,37 @@ priv fn small_village() -> Compound {
     built(move b)
 }
 
+test "a mover collects planes without allocating on meshes, height fields and compounds" {
+    let w = World.new(WorldDef {})?
+    let ground = w.create_body(BodyDef {})?
+    let mesh = w.create_mesh(ground, ShapeDef {}, made(Mesh.from_grid(8, 8, 1.0, 1, true)), Vec3.ONE)?
+    let field = w.create_height_field(ground, ShapeDef {}, flat_field([0, 0, 0, 0], false))?
+    let b = CompoundBuilder.new()
+    b.add_mesh(made(Mesh.from_grid(8, 8, 1.0, 1, true)), Transform.IDENTITY, Vec3.ONE, [SurfaceMaterial {}])
+    let compound = w.create_compound(ground, ShapeDef {}, built(move b))?
+    w.step(DT, 1)?
+    // Reach all 128 triangles of each mesh, well past the limit per shape.
+    let mover = Capsule { center1: Vec3.new(0.0, 0.5, 0.0), center2: Vec3.new(0.0, 1.0, 0.0), radius: 6.0 }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100 {
+        let hits: u64 = 0
+        w.collide_mover(Pos.ZERO, mover, QueryFilter {}, { shape, planes =>
+            if shape == field { assert planes.len == 8 }
+            else { assert (shape == mesh || shape == compound) && planes.len == 64 }
+            hits += 1
+            true
+        })?
+        assert hits == 3
+    }
+    assert std.perf.heap_allocs() == before
+    let visited: u64 = 0
+    w.collide_mover(Pos.ZERO, mover, QueryFilter {}, { _shape, _planes =>
+        visited += 1
+        false
+    })?
+    assert visited == 1
+}
+
 test "a character learns the triangle and the material of a height field" {
     let f = flat_field([1, 2, 0, 0], false)
     let planes: Vec<PlaneResult> = []
