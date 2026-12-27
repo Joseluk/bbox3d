@@ -42,14 +42,7 @@ pub fn World.collide_mover(w: World, origin: Pos, mover: Capsule, filter: QueryF
                 let transform = w.sim_at(shape.body).transform.relative_to(origin)
                 if !shape.geometry.is_convex() {
                     let many: [PlaneResult; 64] = [PlaneResult {}; 64]
-                    let count: u64 = 0
-                    visit_local_planes(shape.geometry, w.solids, transform, mover, { p =>
-                        let plane = place_plane(transform, p)
-                        plane.material_index = std.num.clamp(plane.material_index, 0, shape.material_count - 1)
-                        many[count] = plane
-                        count += 1
-                        count < many.len
-                    })
+                    let count = collect_mover_planes(shape, w.solids, transform, mover, mut many)
                     count == 0 || f(w.shape_id(index), many[0..count])
                 } else if shape.geometry.collide_mover(w.solids, transform, mover) is .Some(plane) {
                     let planes: [PlaneResult; 1] = [plane]
@@ -58,4 +51,16 @@ pub fn World.collide_mover(w: World, origin: Pos, mover: Capsule, filter: QueryF
             }
         })
     }
+}
+
+priv fn collect_mover_planes(shape: Shape, solids: Solids, transform: Transform, mover: Capsule, mut planes: [PlaneResult]) -> u64 {
+    let count: u64 = 0
+    visit_local_planes(shape.geometry, solids, transform, mover, { p =>
+        let plane = place_plane(transform, p)
+        plane.material_index = std.num.clamp(plane.material_index, 0, shape.material_count - 1)
+        planes[count] = plane
+        count += 1
+        count < planes.len
+    })
+    count
 }
