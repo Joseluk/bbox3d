@@ -66,7 +66,7 @@ large worlds. The API may still change.
 With [Blood 0.0.22](https://github.com/anomalyco/blood#get-started) or later:
 
 ```sh
-blood pkg add github:Joseluk/bbox3d@v0.2.3 --name=bbox3d --path=pkg/bbox3d --caps=Scheduler
+blood pkg add github:Joseluk/bbox3d@v0.2.4 --name=bbox3d --path=pkg/bbox3d --caps=Scheduler
 ```
 
 This drops a box on the ground, and says how high its center is after a second and a half:
