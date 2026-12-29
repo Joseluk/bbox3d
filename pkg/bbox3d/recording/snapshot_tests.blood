@@ -121,6 +121,55 @@ test "a world that is taken back goes on as if it had never stopped" {
     assert(w.user_data() == 77)
 }
 
+/// Four boxes falling on the uneven mesh from issue #12.
+test "loading before each step on an uneven mesh preserves poses and snapshot bytes" {
+    let w = World.new(WorldDef { enable_sleep: false })?
+    let ground = w.create_body(BodyDef {})?
+    let (points, triangles): (Vec<Vec3>, Vec<u32>) = ([], [])
+    for i in 0..11u32 {
+        for j in 0..11u32 {
+            let height = 0.15 * ((i * 3 + j * 5) % 4).to_f32()
+            points.push(Vec3.new(i.to_f32() - 5.0, height, j.to_f32() - 5.0))
+        }
+    }
+    for i in 0..10u32 {
+        for j in 0..10u32 {
+            let a = i * 11 + j
+            for k in [a, a + 1, a + 12, a, a + 12, a + 11] { triangles.push(k) }
+        }
+    }
+    let .Some(mesh) = Mesh.from_triangles(points, triangles, MeshOptions { weld_tolerance: 0.001, use_median_split: true, identify_edges: true }) else { fail WorldError.InvalidInput }
+    let _ = w.create_mesh(ground, ShapeDef {}, mesh, Vec3.ONE)?
+    let boxes: Vec<BodyId> = []
+    for i in 0..4u32 {
+        let id = w.create_body(BodyDef {
+            body_type: .Dynamic, position: Pos.new(i.to_f32() * 0.9 - 2.0, 1.0, -2.0),
+            angular_velocity: Vec3.new(1.0, 0.1 * i.to_f32(), 2.0),
+        })?
+        let _ = w.create_hull(id, ShapeDef { density: 500.0 }, Hull.from_box(0.4, 0.4, 0.4))?
+        boxes.push(id)
+    }
+    let shapes = GeometryTable.new()
+    let saw_hit = false
+    for _ in 0..200 {
+        let before = std.bytes.Bytes.new()
+        w.save_state(mut shapes, mut before)
+        let back = w.clone()
+        back.load_state(mut shapes, before.view_of())?
+        w.step(1.0 / 60.0, 4)?
+        back.step(1.0 / 60.0, 4)?
+        for id in boxes {
+            let (a, b) = (w.body_transform(id)?, back.body_transform(id)?)
+            assert(a.p.x.to_bits() == b.p.x.to_bits() && a.p.y.to_bits() == b.p.y.to_bits() && a.p.z.to_bits() == b.p.z.to_bits())
+            assert(a.q.v.x.to_bits() == b.q.v.x.to_bits() && a.q.v.y.to_bits() == b.q.v.y.to_bits() && a.q.v.z.to_bits() == b.q.v.z.to_bits() && a.q.s.to_bits() == b.q.s.to_bits())
+        }
+        assert(w.counters().sat_cache_hit_count == back.counters().sat_cache_hit_count)
+        if w.counters().sat_cache_hit_count > 0 { saw_hit = true }
+        assert(image_of(w, mut shapes).view_of() == image_of(back, mut shapes).view_of())
+    }
+    assert(saw_hit)
+}
+
 test "a world keeps its names and the data of the user" {
     let w = busy_world()?
     let shapes = GeometryTable.new()

@@ -196,7 +196,7 @@ priv fn place_in<T: std.Eq>(list: [T], item: T) -> u8 {
 }
 
 /// Two shapes have only one of the two, in the same 16 bytes: hulls the first, and round things the other.
-priv fn write_cache_bytes(mut b: [u8], sat: SatCache, simplex: SimplexCache, is_round: bool) {
+priv fn write_cache_bytes(mut b: [u8], sat: SatCache, simplex: SimplexCache, is_round: bool, triangle: bool) {
     if is_round {
         put_f32(mut b, 0, simplex.metric)
         std.bytes.store_u16_le_slice(mut b, 4, simplex.count.to_u16())
@@ -210,8 +210,9 @@ priv fn write_cache_bytes(mut b: [u8], sat: SatCache, simplex: SimplexCache, is_
     put_f32(mut b, 0, sat.separation)
     b[4] = place_in(FEATURE_KINDS, sat.kind)
     b[5] = sat.index_a
-    // Whether it served is only for the counters of the step.
     b[6] = sat.index_b
+    // Both backside returns in Box3D keep the previous hit for the next step's counters.
+    if triangle { put_bool(mut b, 7, sat.hit) }
 }
 
 priv fn read_sat(b: [u8]) -> SatCache fails { RecordingError } {
@@ -250,7 +251,7 @@ priv fn write_contact(mut b: [u8], c: Contact, sim: ContactSim, surface: Contact
         put_quat(mut b, 128, sim.cached_rotation_a.inv_mul(sim.cached_rotation_b))
     }
     put_f32(mut b, 144, surface.friction)
-    if sim.flags & SIM_MESH != 0 { put_aabb(mut b, 168, box) } else { write_cache_bytes(mut b[152..168], c.sat_cache, c.simplex_cache, is_round) }
+    if sim.flags & SIM_MESH != 0 { put_aabb(mut b, 168, box) } else { write_cache_bytes(mut b[152..168], c.sat_cache, c.simplex_cache, is_round, false) }
     put_f32(mut b, 192, surface.restitution)
     put_f32(mut b, 196, surface.rolling_resistance)
     put_vec3_at(mut b, 200, surface.tangent_velocity)
