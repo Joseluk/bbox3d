@@ -249,7 +249,7 @@ priv fn write_contacts(w: World, mut out: std.bytes.Bytes) {
         for k in patch.start.to_u64()..(patch.start + patch.count).to_u64() {
             let place = make_place(mut out, TRIANGLE_CACHE_SIZE)
             out.put_u32_le(place, w.patches.caches.triangles[k].to_u32())
-            write_cache_bytes(mut out.slice_mut(place + 4, place + TRIANGLE_CACHE_SIZE), w.patches.caches.sat[k], w.patches.caches.simplex[k], is_round)
+            write_cache_bytes(mut out.slice_mut(place + 4, place + TRIANGLE_CACHE_SIZE), w.patches.caches.sat[k], w.patches.caches.simplex[k], is_round, true)
         }
     }
 }

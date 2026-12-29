@@ -218,8 +218,7 @@ pub fn collide_surface<S: TriangleSurface>(
                 if options.is_fast && caches.sat[at].kind == .EdgePair { caches.sat[at] = SatCache {} }
                 let found = collide_triangle_and_hull(mut s.points[total..total + room], mut caches.sat[at], mut s.hulls, corners, toucher.hull, options.speculative)
                 s.sat_calls += 1
-                // Both backside returns leave Box3D's hit flag from the previous call untouched.
-                if caches.sat[at].hit && caches.sat[at].kind != .Backside { s.sat_cache_hits += 1 }
+                if caches.sat[at].hit { s.sat_cache_hits += 1 }
                 found
             }
             .Capsule { capsule } => collide_triangle_and_capsule(mut s.points[total..total + room], mut caches.simplex[at], corners, capsule)
