@@ -1,3 +1,5 @@
+[![BloodPkg](https://bloodpkg.org/badge/joseluk/bbox3d.svg)](https://bloodpkg.org/pkg/joseluk/bbox3d/)
+
 <p align="center">
   <img src="assets/cover.svg" width="830" alt="bbox3d: boxes in a pile, with blood">
 </p>
